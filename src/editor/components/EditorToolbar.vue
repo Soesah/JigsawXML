@@ -40,7 +40,6 @@ export default Vue.extend({
   box-sizing: border-box;
   display: flex;
   background-color: rgb(121, 156, 187);
-  border-radius: 2px;
   font-family: Verdana, Geneva, Tahoma, sans-serif;
   font-size: 12px;
   position: fixed;
