@@ -23,9 +23,8 @@ export class SchemaDocument {
     return element;
   }
 
-  // temp
   public isMixed(name: string): boolean {
-    return false;
+    return this.getElement(name).complexType?.mixed === true;
   }
 
   private hasElement(name: string): boolean {

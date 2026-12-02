@@ -1,75 +1,59 @@
-import { VNode } from 'vue';
+import { h, VNode } from 'vue';
 import { SchemaDocument } from '../schema/schema-document';
-import { getElementByXpath } from '../util/dom.util';
 import { NodeType } from '../core/info';
 import { ComplexDocument } from '../document/complex-document';
 
 export class VNodeRenderer {
-  private h: any;
-  private xml: Document;
+  private document: ComplexDocument;
   private schema: SchemaDocument;
 
-  constructor(h: any, document: ComplexDocument) {
-    this.h = h;
-    this.xml = document.getXML(true);
+  constructor(document: ComplexDocument) {
+    this.document = document;
     this.schema = document.schema;
   }
 
   public nodeToVNode(
     node: Element,
     handler: (evt: KeyboardEvent) => void,
-    parent: null | Element,
+    inputHandler: (evt: Event) => void,
   ): VNode {
     const tagName = node.localName;
-    const className = node.getAttribute ? node.getAttribute('class') : null;
-    const classes: any = {};
-    if (className) {
-      classes[className] = true;
+    const options: Record<string, unknown> = {};
+    for (const attr of Array.from(node.attributes)) {
+      options[attr.name] = attr.value;
     }
-
-    const options = {
-      class: {
-        ...classes,
-      },
-      domProps: {},
-      attrs: {},
-      on: {},
-    };
 
     const children = [...node.childNodes]
       .map((child: ChildNode) => {
-        if (child && child.nodeType === NodeType.PROCESSING_INSTRUCTION) {
+        if (child.nodeType === NodeType.PROCESSING_INSTRUCTION) {
+          if ((child as ProcessingInstruction).target !== 'editor-id') return undefined;
           const nodeId = child.textContent ? child.textContent : '';
-          Object.assign(options.attrs, {
-            'data-editor-node-id': nodeId,
-          });
+          if (!nodeId) return undefined;
+          options['data-editor-node-id'] = nodeId;
 
           if (nodeId && this.isContentEditable(nodeId)) {
-            Object.assign(options.domProps, {
-              contentEditable: true,
-            });
-            Object.assign(options, {
-              on: {
-                keydown: handler,
-              },
-            });
+            options.contenteditable = 'true';
+            options.tabindex = 0;
+            options.onKeydown = handler;
+            options.onInput = inputHandler;
+          } else {
+            options.contenteditable = 'false';
           }
           return undefined;
         }
 
-        return child.nodeType === NodeType.TEXT
-          ? child.textContent
-          : this.nodeToVNode(child as Element, handler, node);
+        if (child.nodeType === NodeType.TEXT) return child.textContent;
+        if (child.nodeType === NodeType.ELEMENT) {
+          return this.nodeToVNode(child as Element, handler, inputHandler);
+        }
+        return undefined;
       })
       .filter((n) => n);
 
-    return this.h(tagName, options, children);
+    return h(tagName, options, children);
   }
 
   private isContentEditable(nodeId: string): boolean {
-    const node = getElementByXpath(this.xml, `//*[@*[. = "${nodeId}"]]`);
-    const nodeName = node.nodeName;
-
-    return this.schema.isMixed(nodeName);
+    return this.schema.isMixed(this.document.getComplexNode(nodeId).name);
   }
 }

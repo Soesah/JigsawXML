@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { markRaw, onUnmounted, ref } from 'vue';
 import { useStore } from 'vuex';
 import { Mutations } from './store';
 import { JigsawEditor } from './jigsaw';
@@ -28,28 +28,41 @@ const { xml, stylesheet, schema, config } = defineProps({
   },
 });
 
-const ready = ref<boolean>(true);
+const ready = ref(false);
+const error = ref<string | null>(null);
 
-const editor = new JigsawEditor(
+const editor = markRaw(new JigsawEditor(
   xml as string,
   stylesheet as string,
   schema as string,
   config as string,
-);
-
-editor.on('initialized', () => {
-  ready.value = true;
-});
+));
 
 const store = useStore();
 
 store.commit(`jigsaw/${[Mutations.SetEditor]}`, editor);
 
 editor.on('changedSelection', (selection: EditorEvent) => {
-  store.commit(`jigsaw/${[Mutations.SetSelection]}`, selection);
+  store.commit(`jigsaw/${[Mutations.SetSelection]}`, selection.data);
 });
 editor.on('changedFocus', (evt: EditorEvent) => {
   store.commit(`jigsaw/${[Mutations.SetContext]}`, evt.data);
+});
+
+let mounted = true;
+editor.ready.then(() => {
+  if (mounted) ready.value = true;
+}).catch((reason: unknown) => {
+  console.error('Jigsaw initialization failed', reason);
+  if (mounted) error.value = reason instanceof Error ? reason.message : String(reason);
+});
+onUnmounted(() => {
+  mounted = false;
+  if (store.state.jigsaw.editor === editor) {
+    store.commit(`jigsaw/${Mutations.SetEditor}`, null);
+    store.commit(`jigsaw/${Mutations.SetSelection}`, null);
+    store.commit(`jigsaw/${Mutations.SetContext}`, null);
+  }
 });
 </script>
 <template>
@@ -59,4 +72,5 @@ editor.on('changedFocus', (evt: EditorEvent) => {
     <JigsawContextMenu></JigsawContextMenu>
     <JigsawNodeToolbar></JigsawNodeToolbar>
   </div>
+  <div v-else-if="error" role="alert">Editor initialization failed: {{ error }}</div>
 </template>

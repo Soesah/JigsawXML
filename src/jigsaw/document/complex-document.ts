@@ -4,7 +4,6 @@ import { ComplexNode } from './elements/complex-node';
 import { ComplexAttribute } from './elements/complex-attribute';
 import { SchemaParser } from '../schema/parser/schema-parser';
 import { SchemaDocument } from '../schema/schema-document';
-import { SchemaContentTypes } from '../schema/definition/schema-complex-type';
 
 export class ComplexDocument {
   public root: ComplexNode;
@@ -44,18 +43,17 @@ export class ComplexDocument {
     const schema = this.schema.getElement(name);
     const complexNode = new ComplexNode(name, parent, schema, childIndex);
 
-    // if (schema.isChoice) {
-    // }
-
     complexNode.setChildNodes(
       [...node.childNodes]
-        .filter(
-          (child: ChildNode) =>
-            child.nodeType !== NodeType.PROCESSING_INSTRUCTION,
+        .filter((child: ChildNode) =>
+          child.nodeType === NodeType.ELEMENT ||
+          child.nodeType === NodeType.TEXT ||
+          child.nodeType === NodeType.CDATA_SECTION,
         )
         .map((child: ChildNode, index: number) => {
           switch (child.nodeType) {
             case NodeType.TEXT:
+            case NodeType.CDATA_SECTION:
               return new ComplexText(
                 child.textContent || '',
                 complexNode,

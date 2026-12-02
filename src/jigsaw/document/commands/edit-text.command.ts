@@ -14,6 +14,6 @@ export class EditTextCommand {
   }
 
   public modifiesDocument(): boolean {
-    return false;
+    return true;
   }
 }

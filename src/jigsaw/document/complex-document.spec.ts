@@ -127,11 +127,11 @@ describe('Complex Document', () => {
       }
     });
 
-    fit('should tell if the first paragraph node can be removed', () => {
+    it('should tell if the first paragraph node can be removed', () => {
       expect(document.root.elementChildNodes[2].canBeRemoved()).toBe(true);
     });
 
-    fit('should tell if the last paragraph node can be removed', () => {
+    it('should tell if the last paragraph node can be removed', () => {
       expect(document.root.elementChildNodes[3].canBeRemoved()).toBe(true);
     });
   });

@@ -28,4 +28,10 @@ export class EventEmitter {
       handler: subscriber,
     });
   }
+
+  public off(eventName: string, subscriber: (evt: EditorEvent) => any) {
+    this.subscribers = this.subscribers.filter(
+      (sub) => sub.eventName !== eventName || sub.handler !== subscriber,
+    );
+  }
 }

@@ -1,31 +1,67 @@
 <script lang="ts">
-import { defineComponent } from 'vue';
+import { cloneVNode, defineComponent, nextTick } from 'vue';
 import { JigsawState } from '../store';
 import { mapState } from 'vuex';
 import { JigsawEditor } from '../jigsaw';
+import { EditorEvent } from '../core/event-emitter';
 
 export default defineComponent({
   name: 'EditableContent',
+  data: () => ({ revision: 0 }),
   computed: {
     ...mapState('jigsaw', {
       editor: (state: any) => (state as JigsawState).editor as JigsawEditor,
     }),
   },
-  render(h: any) {
-    const renderer = this.editor.getRenderer(h);
-    const xhtml = this.editor.getXHTML();
-    const handler = this.editor.handleDomEvent.bind(this.editor);
-
-    // bind to selection change
-    document.addEventListener(
-      'selectionchange',
-      this.editor.handleSelectionChange.bind(this.editor),
-    );
-
-    // convert the XHTML output to VNodes so that vue can render them
-    return renderer.nodeToVNode(xhtml.documentElement, handler, null);
+  mounted() {
+    document.addEventListener('selectionchange', this.onSelectionChange);
+    this.editor.on('changedDocument', this.onDocumentChange);
   },
-  methods: {},
+  beforeUnmount() {
+    document.removeEventListener('selectionchange', this.onSelectionChange);
+    this.editor.off('changedDocument', this.onDocumentChange);
+  },
+  render() {
+    void this.revision;
+    const renderer = this.editor.getRenderer();
+    const xhtml = this.editor.getXHTML();
+    return cloneVNode(
+      renderer.nodeToVNode(xhtml.documentElement,
+        this.editor.handleDomEvent.bind(this.editor),
+        this.editor.handleInput.bind(this.editor)),
+      { key: this.revision },
+    );
+  },
+  methods: {
+    onSelectionChange(event: Event) {
+      this.editor.handleSelectionChange(event);
+    },
+    onDocumentChange(event: EditorEvent) {
+      this.revision++;
+      const { id, offset } = event.data;
+      nextTick(() => {
+        const element = Array.from(document.querySelectorAll('[data-editor-node-id]'))
+          .find((el) => el.getAttribute('data-editor-node-id') === id);
+        if (!(element instanceof HTMLElement)) return;
+        element.focus();
+        const range = document.createRange();
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let text = walker.nextNode();
+        let remaining = offset;
+        while (text && remaining > (text.textContent?.length ?? 0)) {
+          remaining -= text.textContent?.length ?? 0;
+          text = walker.nextNode();
+        }
+        if (text) range.setStart(text, remaining);
+        else range.selectNodeContents(element);
+        if (!text) range.collapse(false);
+        range.collapse(true);
+        const selection = document.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      });
+    },
+  },
 });
 </script>
 

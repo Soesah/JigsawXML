@@ -56,10 +56,15 @@ export class SchemaParser {
   }
 
   public parse(schema: Document): SchemaDocument {
+    this.document = new SchemaDocument();
+    this.abstractElements = [];
     this.schema = schema;
     // collect abstract elements from substitution grouped elements
     this.abstractElements = this.parseAbstractElements();
     this.parseElements(true);
+    this.abstractElements.forEach((group) =>
+      group.elements.forEach((element) => this.document.addElement(element)),
+    );
 
     return this.document;
   }
@@ -88,8 +93,9 @@ export class SchemaParser {
       const attributes = this.parseAttributes(def.complexNode);
       element.setAttributes(attributes);
 
-      const mixed =
-        el.getAttribute(SchemaAttributes.Mixed) === SchemaConstants.True;
+      const mixed = ['true', '1'].includes(
+        def.complexNode.getAttribute(SchemaAttributes.Mixed) || '',
+      );
 
       const complexType = this.parseComplexType(
         def.complexNode.firstElementChild,
@@ -158,16 +164,22 @@ export class SchemaParser {
               (abs) => abs.name === def.name,
             );
             if (abstractContent && abstractContent.elements.length) {
-              structure = [
-                ...structure,
-                ...abstractContent.elements.map((abs) => {
-                  return {
-                    name: abs.name,
-                    min: def.minOccurs,
-                    max: def.maxOccurs,
-                  };
-                }),
-              ];
+              const alternatives = abstractContent.elements.map((abs) => ({
+                name: abs.name,
+                min: 1,
+                max: 1,
+              }));
+              if (el.nodeName === SchemaElements.Choice && def.minOccurs === 1 && def.maxOccurs === 1) {
+                structure = [...structure, ...alternatives];
+              } else {
+                structure = [...structure, {
+                  type: SchemaContentTypes.Choice,
+                  mixed: false,
+                  min: def.minOccurs,
+                  max: def.maxOccurs,
+                  structure: alternatives,
+                }];
+              }
             } else {
               structure = [
                 ...structure,
@@ -301,32 +313,26 @@ export class SchemaParser {
   }
 
   private parseAbstractElements(): AbstractElement[] {
-    // add all elements that point to this abstract to the definition
-    return this.getChildElements(
-      this.schema.documentElement,
-      SchemaElements.Element,
-    )
+    const rootElements = this.getChildElements(this.schema.documentElement, SchemaElements.Element);
+    const groups = rootElements
       .filter(
         (el) =>
           el.getAttribute(SchemaAttributes.Abstract) === SchemaConstants.True,
       )
-      .map((el) => {
-        const name = el.getAttribute('name') || '';
-        const elements = this.getChildElements(
-          this.schema.documentElement,
-          SchemaElements.Element,
-        )
-          .filter(
-            (child) =>
-              child.getAttribute(SchemaAttributes.SubstitutionGroup) === name,
-          )
-          .map((child) => this.parseElement(child));
-
-        return {
-          name,
-          elements,
-        };
-      });
+      .map((el) => ({ name: el.getAttribute('name') || '', elements: [] as SchemaElement[] }));
+    this.abstractElements = groups;
+    // Populate names before resolving the content models of substitution members.
+    groups.forEach((group) => {
+      group.elements = rootElements
+        .filter((child) => child.getAttribute(SchemaAttributes.SubstitutionGroup) === group.name)
+        .map((child) => new SchemaElement(child.getAttribute('name') || '', SchemaType.Complex));
+    });
+    groups.forEach((group) => {
+      group.elements = rootElements
+        .filter((child) => child.getAttribute(SchemaAttributes.SubstitutionGroup) === group.name)
+        .map((child) => this.parseElement(child));
+    });
+    return groups;
   }
 
   // gets child elements by type, or all if no type is provided

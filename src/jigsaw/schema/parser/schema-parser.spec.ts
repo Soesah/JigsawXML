@@ -182,7 +182,7 @@ describe('Schema Parser', () => {
       expect(document.getElement('paragraph').complexType).toEqual({
         max: Infinity,
         min: 1,
-        mixed: false,
+        mixed: true,
         structure: [
           {
             max: 1,
@@ -236,7 +236,7 @@ describe('Schema Parser', () => {
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'introduction',
           },
           {
@@ -263,7 +263,7 @@ describe('Schema Parser', () => {
       expect(document.getElement('paragraph').complexType).toEqual({
         max: Infinity,
         min: 1,
-        mixed: false,
+        mixed: true,
         structure: [
           {
             max: 1,
@@ -306,7 +306,7 @@ describe('Schema Parser', () => {
     });
     it('should parse the schema for elements', () => {
       expect(document.rootElements.length).toBe(3);
-      expect(document.elements.length).toBe(6); // 8 if you could substitution elements
+      expect(document.elements.length).toBe(8);
     });
     it('should parse elements complex type', () => {
       expect(document.getElement('doc').complexType).toEqual({
@@ -348,7 +348,7 @@ describe('Schema Parser', () => {
       expect(document.getElement('paragraph').complexType).toEqual({
         max: Infinity,
         min: 1,
-        mixed: false,
+        mixed: true,
         structure: [
           {
             max: 1,
@@ -391,7 +391,7 @@ describe('Schema Parser', () => {
     });
     it('should parse the schema for elements', () => {
       expect(document.rootElements.length).toBe(18);
-      expect(document.elements.length).toBe(18);
+      expect(document.elements.length).toBe(25);
     });
     it('should parse recipe element complex type', () => {
       expect(document.getElement('recipe').complexType).toEqual({
@@ -401,7 +401,7 @@ describe('Schema Parser', () => {
         structure: [
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'image',
           },
           {
@@ -411,37 +411,37 @@ describe('Schema Parser', () => {
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'cook',
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'servings',
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'preparation-time',
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'description',
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'ingredients',
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'preparation',
           },
           {
             max: 1,
-            min: 1,
+            min: 0,
             name: 'notes',
           },
         ],

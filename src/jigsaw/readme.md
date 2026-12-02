@@ -80,15 +80,15 @@ Perhaps you can let the VNode register a listener on document to update itself..
    - It creates a `ComplexDocument` out of the `xml` and `xsd`
    - It creates a `NodeConfiguration` for the `config`
    - It _transforms_ the loaded `xsl` to enrich it. This is done so the `xsl` with output `node-id` _processing-instructions_ on certain elements in the DOM.
-6. The `initialized` event is emitted from the editor. This signals `Jigsaw.vue` to render its child components.
+6. The editor's `ready` promise resolves after initialization; `Jigsaw.vue` then renders its child components. A failed load is reported instead.
 7. `EditableContent.vue`
    - Uses the Vuex state to get the editor
    - The `render` function gets the `VNodeRender` from the editor.
    - It gets the XHTML output from the editor, which is a transformation of the `xml` with the `xsl`.
    - It binds the `selectionChange` event from the DOM document to the editor.
-8. The `VNodeRender` provides the `nodeToVNode` method, which used the Vue `CreateElement` function to render the XHTML.
+8. The `VNodeRenderer` provides the `nodeToVNode` method, which uses Vue 3's `h` function to render the XHTML.
    - It has access the schema from the provided `ComplexDocument`
-   - And uses this to create an element with a `tag`, `attributes`, `domProps` and the `on` property to listen to events.
+   - It passes attributes and event listeners as Vue 3 VNode props.
    - `contentEditable` is set to `true` for the element when the schema says the element should be so.
    - The `nodeToVNode` is recursive. It is started with the `documentElement` of the XHTML output.
    - It maps the element's child nodes: The previous transformation to XHTML transformed the `xml` (which was generated from the `ComplexDocument` to include the `editor:node-id` namespaced attributes in the XML) with the enriched `xsl` to output these attributes as the afore-mentioned _processing-instructions_.
@@ -98,3 +98,11 @@ Perhaps you can let the VNode register a listener on document to update itself..
    - The recursion thus builds a tree of `VNodes` and this is rendered by Vue.
 9. `JigsawToolbar.vue` and `JigsawNodeToolbar.Vue` react to the Vuex store.
    - They pick up on the active element/node and use the config to show.
+
+## Editing
+
+Only XSD mixed-content elements are editable. Input updates the XML model,
+including edits around inline elements. Enter splits a mixed-content block at
+the selection; Backspace and Delete merge adjacent compatible blocks at their
+boundaries. These structural changes are applied only when the parsed schema
+allows the resulting content. Tab uses normal browser focus navigation.

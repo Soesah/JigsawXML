@@ -7,6 +7,12 @@ import { UUIDUtil } from '../../util/uuid.util';
 import { SchemaElement } from '../../schema/definition/schema-element';
 import { SchemaType } from '../../schema/definition/schema-definition';
 import {
+  isSchemaElementOccurance,
+  SchemaContentTypes,
+  SchemaComplexType,
+  SchemaComplexTypeStructure,
+} from '../../schema/definition/schema-complex-type';
+import {
   ComplexNodeBase,
   isText,
   isComment,
@@ -45,9 +51,7 @@ export class ComplexNode extends ComplexNodeBase {
     );
   }
 
-  get childNodes(): ComplexNode[] {
-    return this.structure ? this.structure.nodes : [];
-  }
+  public childNodes: ComplexNodes[] = [];
 
   get firstChild(): ComplexNodes {
     return this.childNodes[0];
@@ -82,9 +86,7 @@ export class ComplexNode extends ComplexNodeBase {
     } else if (isElement(child)) {
       // verify with the schema if a child can be removed from a complexType
       if (this.schema.isComplexType) {
-        const min = this.schema.getMinOccurs(child.name);
-        // console.log({ min });
-        return min === 0;
+        return this.acceptsChildren(this.childNodes.filter((node) => node !== child));
       }
     }
 
@@ -93,6 +95,48 @@ export class ComplexNode extends ComplexNodeBase {
 
   public canInsertChild(): boolean {
     return true;
+  }
+
+  public acceptsChildren(children: ComplexNodes[]): boolean {
+    const names = children.filter(isElement).map((child) => child.name);
+    const type = this.schema.complexType;
+    if (!type || type.type === SchemaContentTypes.Empty) return names.length === 0;
+    const match = (item: SchemaComplexTypeStructure, start: number): Set<number> => {
+      const min = item.min;
+      const max = Math.min(item.max, names.length + min + 1);
+      let positions = new Set([start]);
+      const accepted = new Set<number>();
+      for (let count = 0; count <= max && positions.size; count++) {
+        if (count >= min) positions.forEach((position) => accepted.add(position));
+        if (count === max) break;
+        const next = new Set<number>();
+        positions.forEach((position) => {
+          if (isSchemaElementOccurance(item)) {
+            if (names[position] === item.name) next.add(position + 1);
+          } else {
+            matchOnce(item, position).forEach((end) => next.add(end));
+          }
+        });
+        if (count >= min && [...next].every((position) => positions.has(position))) break;
+        positions = next;
+      }
+      return accepted;
+    };
+    const matchOnce = (group: SchemaComplexType, start: number): Set<number> => {
+      if (group.type === SchemaContentTypes.Choice) {
+        const ends = new Set<number>();
+        group.structure.forEach((item) => match(item, start).forEach((end) => ends.add(end)));
+        return ends;
+      }
+      let positions = new Set([start]);
+      group.structure.forEach((item) => {
+        const next = new Set<number>();
+        positions.forEach((position) => match(item, position).forEach((end) => next.add(end)));
+        positions = next;
+      });
+      return positions;
+    };
+    return match(type, 0).has(names.length);
   }
 
   get canMoveUp(): boolean {
@@ -130,7 +174,11 @@ export class ComplexNode extends ComplexNodeBase {
   }
 
   public setChildNodes(childNodes: ComplexNodes[]) {
-    // this.childNodes = [...childNodes];
+    this.childNodes = [...childNodes];
+    this.childNodes.forEach((child, index) => {
+      child.parentNode = this;
+      child.index = index;
+    });
   }
 
   public setAttributes(attributes: ComplexAttribute[]) {

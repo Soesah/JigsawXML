@@ -1,25 +1,23 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import { mapState, useStore } from 'vuex';
-import { JigsawEditor } from '../../jigsaw';
+import { useStore } from 'vuex';
+import { JigsawState } from '../../store';
 import JigsawToolbarItem from './JigsawToolbarItem.vue';
 
 const store = useStore();
-const editor = computed<JigsawEditor>(() => store.state.editor);
-const context = computed(() => store.state.context);
+const state = computed<JigsawState>(() => store.state.jigsaw);
+const editor = computed(() => state.value.editor);
+const context = computed(() => state.value.context);
 
 const path = computed(() => {
-  if (context) {
+  if (context.value) {
     return context.value.getPath().map((n) => n.name);
   }
-  return editor.value.getPath().map((n) => n.name);
+  return editor.value?.getPath().map((n) => n.name) ?? [];
 });
 
-const getPrettyName = (node) => {
-  return editor.value.nodeConfig.getNodePrettyName(node);
-};
-const activate = (f) => {
-  // console.log(f);
+const getPrettyName = (node: string) => {
+  return editor.value?.nodeConfig.getNodePrettyName(node) ?? node;
 };
 </script>
 <template>
