@@ -2,7 +2,11 @@ import { EDITOR_NAMESPACE } from '../core/info';
 
 export const parseXMLDocument = (contents: string): Document => {
   const parser = new DOMParser();
-  return parser.parseFromString(contents, 'text/xml');
+  const document = parser.parseFromString(contents, 'text/xml');
+  if (document.getElementsByTagName('parsererror').length) {
+    throw new Error('Invalid XML document.');
+  }
+  return document;
 };
 
 export const getElementsByXpath = (doc: Document, xpath: string): Node[] => {

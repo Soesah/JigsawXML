@@ -28,7 +28,13 @@ export default defineComponent({
     return cloneVNode(
       renderer.nodeToVNode(xhtml.documentElement,
         this.editor.handleDomEvent.bind(this.editor),
-        this.editor.handleInput.bind(this.editor)),
+        this.editor.handleInput.bind(this.editor),
+        this.editor.handlePaste.bind(this.editor),
+        {
+          beforeInput: this.editor.handleBeforeInput.bind(this.editor),
+          compositionStart: this.editor.handleCompositionStart.bind(this.editor),
+          compositionEnd: this.editor.handleCompositionEnd.bind(this.editor),
+        }),
       { key: this.revision },
     );
   },

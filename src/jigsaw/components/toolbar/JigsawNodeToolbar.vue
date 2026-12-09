@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useStore } from 'vuex';
 import { JigsawState } from '../../store';
-import JigsawToolbarItem from './JigsawToolbarItem.vue';
+import { Mutations } from '../../store';
 
 const store = useStore();
 const state = computed<JigsawState>(() => store.state.jigsaw);
@@ -11,9 +11,9 @@ const context = computed(() => state.value.context);
 
 const path = computed(() => {
   if (context.value) {
-    return context.value.getPath().map((n) => n.name);
+    return context.value.getPath();
   }
-  return editor.value?.getPath().map((n) => n.name) ?? [];
+  return editor.value?.getPath() ?? [];
 });
 
 const getPrettyName = (node: string) => {
@@ -22,9 +22,10 @@ const getPrettyName = (node: string) => {
 </script>
 <template>
   <nav class="node-toolbar">
-    <JigsawToolbarItem v-for="item in path" :key="item">
-      <span v-text="getPrettyName(item)"></span>
-    </JigsawToolbarItem>
+    <button v-for="item in path" :key="item.uuid" type="button"
+      @click="store.commit(`jigsaw/${Mutations.SetContext}`, item)">
+      {{ getPrettyName(item.name) }}
+    </button>
   </nav>
 </template>
 <style scoped lang="less">

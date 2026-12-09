@@ -13,6 +13,12 @@ import { ComplexNode, ComplexNodes } from './document/elements/complex-node';
 import { ComplexText } from './document/elements/complex-text';
 import { isElement, isText } from './document/elements/complex-node-base';
 import { ComplexAttribute } from './document/elements/complex-attribute';
+import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
+
+interface EditorSnapshot {
+  root: ComplexNode;
+  selection: { id: string; offset: number } | null;
+}
 
 export class JigsawEditor extends EventEmitter {
   public document!: ComplexDocument;
@@ -23,6 +29,11 @@ export class JigsawEditor extends EventEmitter {
   public readonly ready: Promise<void>;
 
   private http: HTTPService = new HTTPService();
+  private undoStack: EditorSnapshot[] = [];
+  private redoStack: EditorSnapshot[] = [];
+  private pendingInput: EditorSnapshot | null = null;
+  private composing = false;
+  private compositionRecorded = false;
 
   constructor(
     file: string,
@@ -75,11 +86,20 @@ export class JigsawEditor extends EventEmitter {
       }
     }
 
-    this.emit('changedFocus', null);
   }
 
   public handleDomEvent(evt: KeyboardEvent) {
     const el = evt.currentTarget as HTMLElement;
+    if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.isComposing) {
+      const key = evt.key.toLowerCase();
+      if (key === 'z' || key === 'y') {
+        evt.preventDefault();
+        evt.stopPropagation();
+        if (key === 'y' || evt.shiftKey) this.redo();
+        else this.undo();
+        return;
+      }
+    }
     const key = evt.keyCode || ({ Enter: KeyUtil.EnterKey, Backspace: KeyUtil.BackspaceKey,
       Delete: KeyUtil.DeleteKey, Tab: KeyUtil.TabKey } as Record<string, number>)[evt.key];
     const id = el.getAttribute('data-editor-node-id');
@@ -167,9 +187,25 @@ export class JigsawEditor extends EventEmitter {
       return true;
     };
     if (!collect(node, el)) {
+      this.pendingInput = null;
       this.emit('changedDocument', { id, offset: 0 });
-      throw new Error('Unsupported edit would change the document structure');
+      this.emit('editError', 'This edit would change unsupported document structure.');
+      return;
     }
+    const signature = (children: Array<string | ComplexNode>) => JSON.stringify(children.map((child) =>
+      typeof child === 'string' ? ['text', child] : ['element', child.uuid]));
+    const changed = updates.some((update) => signature(update.children) !== signature(
+      update.node.childNodes.map((child) => isText(child) ? child.value : child),
+    ));
+    if (!changed) {
+      this.pendingInput = null;
+      return;
+    }
+    if (!this.composing || !this.compositionRecorded) {
+      this.recordHistory(this.pendingInput ?? this.snapshot());
+      if (this.composing) this.compositionRecorded = true;
+    }
+    this.pendingInput = null;
     const command = new EditTextCommand();
     updates.forEach((update) => {
       const existing = update.node.childNodes.filter(isText);
@@ -182,6 +218,101 @@ export class JigsawEditor extends EventEmitter {
       });
       update.node.setChildNodes(children);
     });
+    this.emit('editError', null);
+  }
+
+  public handleBeforeInput(evt: InputEvent) {
+    evt.stopPropagation();
+    if (evt.inputType === 'historyUndo' || evt.inputType === 'historyRedo') {
+      evt.preventDefault();
+      if (evt.inputType === 'historyUndo') this.undo();
+      else this.redo();
+      return;
+    }
+    const element = evt.currentTarget as HTMLElement;
+    const selection = document.getSelection();
+    if (selection?.rangeCount) {
+      const range = selection.getRangeAt(0);
+      if (!element.contains(range.startContainer) || !element.contains(range.endContainer)) {
+        evt.preventDefault();
+        this.emit('editError', 'The selection must be inside one editable element.');
+        return;
+      }
+    }
+    this.pendingInput = this.snapshot();
+  }
+
+  public handleCompositionStart() {
+    this.composing = true;
+    this.compositionRecorded = false;
+  }
+
+  public handleCompositionEnd() {
+    this.composing = false;
+    this.compositionRecorded = false;
+  }
+
+  public handlePaste(evt: ClipboardEvent) {
+    evt.preventDefault();
+    evt.stopPropagation();
+    const element = evt.currentTarget as HTMLElement;
+    const selection = document.getSelection();
+    const text = evt.clipboardData?.getData('text/plain');
+    if (text === undefined || !selection || !selection.rangeCount) {
+      this.emit('editError', 'Unable to paste plain text.');
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    if (!element.contains(range.startContainer) || !element.contains(range.endContainer)) {
+      this.emit('editError', 'The selection must be inside one editable element.');
+      return;
+    }
+    this.pendingInput = this.snapshot();
+    range.deleteContents();
+    const inserted = document.createTextNode(text);
+    range.insertNode(inserted);
+    range.setStartAfter(inserted);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    this.handleInput({ currentTarget: element, stopPropagation() {} } as unknown as Event);
+  }
+
+  public getInsertableNames(parent: ComplexNode): string[] {
+    return this.document.schema.elements
+      .filter((schema) => {
+        const child = createInsertableNode(this.document.schema, schema.name, parent);
+        return child !== null && insertionIndex(parent, child) !== null;
+      })
+      .map((schema) => schema.name);
+  }
+
+  public insertChild(parent: ComplexNode, name: string): boolean {
+    const child = createInsertableNode(this.document.schema, name, parent);
+    const index = child && insertionIndex(parent, child);
+    if (!child || index === null) return false;
+    const children = [...parent.childNodes];
+    children.splice(index, 0, child);
+    this.recordHistory(this.snapshot());
+    parent.setChildNodes(children);
+    this.emit('changedDocument', { id: child.uuid, offset: 0 });
+    this.emit('changedFocus', child);
+    return true;
+  }
+
+  public removeNode(node: ComplexNode): boolean {
+    const parent = node.parentNode;
+    if (!parent || !parent.canRemoveChild(node)) return false;
+    this.recordHistory(this.snapshot());
+    parent.setChildNodes(parent.childNodes.filter((child) => child !== node));
+    this.emit('changedDocument', { id: parent.uuid, offset: 0 });
+    this.emit('changedFocus', parent);
+    return true;
+  }
+
+  public save() {
+    this.emit('save', new XMLSerializer().serializeToString(this.document.getXML()));
   }
 
   private textValue(node: ComplexNode): string {
@@ -190,7 +321,7 @@ export class JigsawEditor extends EventEmitter {
     ).join('');
   }
 
-  private cloneNode(node: ComplexNode, parent: ComplexNode): ComplexNode {
+  private cloneNode(node: ComplexNode, parent: ComplexNode | null): ComplexNode {
     const copy = new ComplexNode(node.name, parent, node.schema, node.index);
     copy.uuid = node.uuid;
     copy.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema)));
@@ -198,6 +329,62 @@ export class JigsawEditor extends EventEmitter {
       ? new ComplexText(child.value, copy, child.index)
       : this.cloneNode(child, copy)));
     return copy;
+  }
+
+  public get canUndo(): boolean {
+    return (this.undoStack?.length ?? 0) > 0;
+  }
+
+  public get canRedo(): boolean {
+    return (this.redoStack?.length ?? 0) > 0;
+  }
+
+  private snapshot(): EditorSnapshot {
+    const selection = document.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const element = range?.startContainer.nodeType === Node.ELEMENT_NODE
+      ? range.startContainer as Element : range?.startContainer.parentElement;
+    const mapped = element?.closest('[data-editor-node-id]');
+    const id = mapped?.getAttribute('data-editor-node-id');
+    let position: EditorSnapshot['selection'] = null;
+    if (range && mapped && id) {
+      const prefix = range.cloneRange();
+      prefix.selectNodeContents(mapped);
+      prefix.setEnd(range.startContainer, range.startOffset);
+      position = { id, offset: prefix.toString().length };
+    }
+    return { root: this.cloneNode(this.document.root, null), selection: position };
+  }
+
+  private recordHistory(snapshot: EditorSnapshot) {
+    (this.undoStack ??= []).push(snapshot);
+    this.redoStack = [];
+    this.emit('changedHistory');
+  }
+
+  private restore(snapshot: EditorSnapshot) {
+    this.document.root = snapshot.root;
+    this.pendingInput = null;
+    this.emit('editError', null);
+    const target = snapshot.selection ?? { id: snapshot.root.uuid, offset: 0 };
+    const node = this.document.root.getComplexNode(target.id) ?? this.document.root;
+    this.emit('changedFocus', node);
+    this.emit('changedDocument', { id: node.uuid, offset: Math.min(target.offset, this.textValue(node).length) });
+    this.emit('changedHistory');
+  }
+
+  public undo() {
+    const previous = this.undoStack?.pop();
+    if (!previous) return;
+    (this.redoStack ??= []).push(this.snapshot());
+    this.restore(previous);
+  }
+
+  public redo() {
+    const next = this.redoStack?.pop();
+    if (!next) return;
+    (this.undoStack ??= []).push(this.snapshot());
+    this.restore(next);
   }
 
   private splitChildren(node: ComplexNode, offset: number): [ComplexNodes[], ComplexNodes[]] | null {
@@ -244,6 +431,7 @@ export class JigsawEditor extends EventEmitter {
     const children = [...parent.childNodes];
     children.splice(node.index + 1, 0, next);
     if (!parent.acceptsChildren(children)) return false;
+    this.recordHistory(this.snapshot());
     node.setChildNodes(head[0]);
     next.setChildNodes(tail[1]);
     parent.setChildNodes(children);
@@ -267,6 +455,7 @@ export class JigsawEditor extends EventEmitter {
     const children = [...first.childNodes, ...second.childNodes];
     const siblingsAfter = parent.childNodes.filter((child) => child !== second);
     if (!first.acceptsChildren(children) || !parent.acceptsChildren(siblingsAfter)) return false;
+    this.recordHistory(this.snapshot());
     first.setChildNodes(children);
     parent.setChildNodes(siblingsAfter);
     this.emit('changedDocument', { id: first.uuid, offset: offset.length });

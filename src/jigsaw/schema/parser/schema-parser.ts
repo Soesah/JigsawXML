@@ -197,8 +197,10 @@ export class SchemaParser {
             }
             break;
           case SchemaElements.Choice:
+          case SchemaElements.Sequence:
             const content = this.parseComplexType(child);
             structure = [...structure, content];
+            break;
           default:
             break;
         }

@@ -10,6 +10,20 @@ export class ComplexDocument {
   public schema: SchemaDocument;
 
   constructor(document: Document, xsd: Document) {
+    const inspect = (node: Node) => {
+      if (node.nodeType === Node.COMMENT_NODE || node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) {
+        throw new Error('XML comments and processing instructions are not supported by the editor.');
+      }
+      if (node.nodeType === Node.DOCUMENT_TYPE_NODE) {
+        throw new Error('XML document types are not supported by the editor.');
+      }
+      if (node instanceof Element && (node.namespaceURI ||
+          Array.from(node.attributes).some((attribute) => attribute.namespaceURI))) {
+        throw new Error('Namespaced XML is not supported by the editor.');
+      }
+      node.childNodes.forEach(inspect);
+    };
+    inspect(document);
     const parser = new SchemaParser();
 
     this.schema = parser.parse(xsd);

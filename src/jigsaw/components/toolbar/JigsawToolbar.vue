@@ -1,84 +1,60 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
-import { toolbarConfig, ToolbarConfig } from '../toolbar.config';
-import { mapState, useStore } from 'vuex';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useStore } from 'vuex';
 import { JigsawState } from '../../store';
 
-const config = ref<ToolbarConfig>(toolbarConfig);
-
 const store = useStore();
-const editor = computed(() => store.state.editor);
+const state = computed<JigsawState>(() => store.state.jigsaw);
+const editor = computed(() => state.value.editor);
+const context = computed(() => state.value.context ?? editor.value?.document.root ?? null);
+const revision = ref(0);
+const selected = ref('');
+const update = () => { revision.value++; };
+const insertable = computed(() => {
+  void revision.value;
+  return editor.value && context.value ? editor.value.getInsertableNames(context.value) : [];
+});
+const canUndo = computed(() => { void revision.value; return editor.value?.canUndo ?? false; });
+const canRedo = computed(() => { void revision.value; return editor.value?.canRedo ?? false; });
+const canRemove = computed(() => { void revision.value; return context.value?.canBeRemoved() ?? false; });
 
-const activate = (commandName: string) => {
-  // console.log(commandName);
+onMounted(() => editor.value?.on('changedHistory', update));
+onUnmounted(() => editor.value?.off('changedHistory', update));
+
+const insert = () => {
+  if (editor.value && context.value && selected.value) {
+    editor.value.insertChild(context.value, selected.value);
+    selected.value = '';
+  }
 };
 </script>
+
 <template>
-  <nav class="toolbar">
-    <template v-for="group in config" :key="group.name">
-      <div class="toolbar-group">
-        <template v-for="item in group.items" :key="item.label">
-          <a
-            href="#"
-            class="toolbar-item"
-            :title="item.label"
-            @click.prevent="activate(item.command)"
-          >
-            <span :class="`icon-${item.icon}`"></span>
-          </a>
-        </template>
-      </div>
-    </template>
+  <nav class="toolbar" aria-label="Editor tools">
+    <button type="button" @click="editor?.save()">Save</button>
+    <button type="button" :disabled="!canUndo" @click="editor?.undo()">Undo</button>
+    <button type="button" :disabled="!canRedo" @click="editor?.redo()">Redo</button>
+    <label>
+      Add to {{ context?.name }}
+      <select v-model="selected" :disabled="insertable.length === 0">
+        <option value="">Select an element</option>
+        <option v-for="name in insertable" :key="name" :value="name">
+          {{ editor?.nodeConfig.getNodePrettyName(name) ?? name }}
+        </option>
+      </select>
+    </label>
+    <button type="button" :disabled="!selected || !insertable.includes(selected)" @click="insert">Add</button>
+    <button type="button" :disabled="!canRemove" @click="context && editor?.removeNode(context)">Remove selected</button>
   </nav>
 </template>
-<style scoped lang="less">
+
+<style scoped>
 .toolbar {
-  box-sizing: border-box;
   display: flex;
-  background-color: rgb(121, 156, 187);
-  font-family: Verdana, Geneva, Tahoma, sans-serif;
-  font-size: 12px;
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  z-index: 1;
-
-  &:before {
-    position: absolute;
-    top: 0;
-    left: -20px;
-    width: calc(100% + 40px);
-    content: '';
-    box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
-    height: 100%;
-    z-index: -1;
-  }
-}
-
-.toolbar-group {
-  display: flex;
-  margin: 2px 2px 2px;
-  padding-right: 2px;
-  border: solid 1px rgb(87, 123, 156);
-  border-top-color: rgb(142, 177, 204);
-  border-left-color: rgb(142, 177, 204);
-}
-
-.toolbar-item {
-  padding: 2px 2px 2px;
-  text-align: center;
-  border-radius: 2px;
-  margin: 3px;
-  margin-right: 0px;
-  color: white;
-  background: rgb(87, 123, 156);
-  font-size: 20px;
-  line-height: 20px;
-  text-decoration: none;
-}
-.toolbar-item:hover {
-  opacity: 1;
-  background: rgb(48, 84, 117);
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem;
+  background: rgb(121, 156, 187);
 }
 </style>

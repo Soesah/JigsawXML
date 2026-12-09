@@ -5,7 +5,6 @@ import { Mutations } from './store';
 import { JigsawEditor } from './jigsaw';
 import JigsawToolbar from '@/jigsaw/components/toolbar/JigsawToolbar.vue';
 import EditableContent from '@/jigsaw/components/EditableContent.vue';
-import JigsawContextMenu from '@/jigsaw/components/menu/JigsawContextMenu.vue';
 import JigsawNodeToolbar from '@/jigsaw/components/toolbar/JigsawNodeToolbar.vue';
 import { EditorEvent } from './core/event-emitter';
 
@@ -27,9 +26,11 @@ const { xml, stylesheet, schema, config } = defineProps({
     required: true,
   },
 });
+const emit = defineEmits<{ save: [xml: string] }>();
 
 const ready = ref(false);
 const error = ref<string | null>(null);
+const editError = ref<string | null>(null);
 
 const editor = markRaw(new JigsawEditor(
   xml as string,
@@ -47,6 +48,12 @@ editor.on('changedSelection', (selection: EditorEvent) => {
 });
 editor.on('changedFocus', (evt: EditorEvent) => {
   store.commit(`jigsaw/${[Mutations.SetContext]}`, evt.data);
+});
+editor.on('editError', (evt: EditorEvent) => {
+  editError.value = evt.data == null ? null : String(evt.data);
+});
+editor.on('save', (evt: EditorEvent) => {
+  emit('save', evt.data as string);
 });
 
 let mounted = true;
@@ -68,8 +75,8 @@ onUnmounted(() => {
 <template>
   <div class="editor" v-if="ready">
     <JigsawToolbar></JigsawToolbar>
+    <div v-if="editError" role="alert">{{ editError }}</div>
     <EditableContent></EditableContent>
-    <JigsawContextMenu></JigsawContextMenu>
     <JigsawNodeToolbar></JigsawNodeToolbar>
   </div>
   <div v-else-if="error" role="alert">Editor initialization failed: {{ error }}</div>
