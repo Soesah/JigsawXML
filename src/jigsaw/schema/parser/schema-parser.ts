@@ -110,23 +110,71 @@ export class SchemaParser {
     const def = this.parseElementDefinition(el);
     const element = new SchemaElement(def.name, def.type, def.namespaceURI);
     if (element.type === SchemaType.Complex && def.complexNode) {
-      const attributes = this.parseAttributes(def.complexNode);
+      const { content, attributes } = this.parseTypeDefinition(def.complexNode, []);
       element.setAttributes(attributes);
-
-      const mixed = ['true', '1'].includes(
-        def.complexNode.getAttribute(SchemaAttributes.Mixed) || '',
-      );
-
-      const complexType = this.parseComplexType(
-        def.complexNode.firstElementChild,
-        mixed,
-      );
-      element.setComplexType(complexType);
+      element.setComplexType(content);
     }
 
     element.setRoot(root);
-
     return element;
+  }
+
+  private parseTypeDefinition(type: Element, ancestors: Element[]): {
+    content: SchemaComplexType;
+    attributes: SchemaAttribute[];
+  } {
+    if (ancestors.includes(type)) throw new Error('Circular complex type extension is not supported');
+    const children = this.getChildElements(type).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+    const complexContent = children.find((child) => this.schemaTag(child) === 'xs:complexContent');
+    if (complexContent) {
+      if (children.length !== 1) throw new Error('Unsupported content alongside complexContent');
+      const actions = this.getChildElements(complexContent).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+      if (actions.length !== 1 || this.schemaTag(actions[0]) !== 'xs:extension') {
+        throw new Error('Only complexContent extension is supported; restriction is not supported');
+      }
+      const extension = actions[0];
+      const base = extension.getAttribute('base');
+      if (!base) throw new Error('Complex content extension requires a base type');
+      const baseName = this.qname(extension, base);
+      if (baseName.namespaceURI !== this.targetNamespace) {
+        throw new Error(`External or built-in complex content base '${base}' is not supported`);
+      }
+      const baseType = this.getNamedComplexType('extension', baseName.name);
+      const inherited = this.parseTypeDefinition(baseType, [...ancestors, type]);
+      const parts = this.getChildElements(extension).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+      const unsupported = parts.find((child) =>
+        !['xs:sequence', 'xs:choice', 'xs:attribute'].includes(this.schemaTag(child)));
+      if (unsupported) throw new Error(`Unsupported extension content '${unsupported.nodeName}'`);
+      const particles = parts.filter((child) => ['xs:sequence', 'xs:choice'].includes(this.schemaTag(child)));
+      if (particles.length > 1) throw new Error('Multiple extension content particles are not supported');
+      const attributes = [...inherited.attributes, ...this.parseAttributes(extension)];
+      const seen = new Set<string>();
+      attributes.forEach((attribute) => {
+        const key = `${attribute.namespaceURI ?? ''}|${attribute.name}`;
+        if (seen.has(key)) throw new Error(`Duplicate inherited attribute '${attribute.name}'`);
+        seen.add(key);
+      });
+      const explicitMixed = complexContent.getAttribute('mixed') ?? type.getAttribute('mixed');
+      const mixed = explicitMixed === null ? inherited.content.mixed : ['true', '1'].includes(explicitMixed);
+      if (mixed !== inherited.content.mixed) {
+        throw new Error('Changing mixed content in a complex extension is not supported');
+      }
+      if (!particles.length) return { content: inherited.content, attributes };
+      const additional = this.parseComplexType(particles[0], mixed);
+      const structure = inherited.content.type === SchemaContentTypes.Empty
+        ? [additional] : [inherited.content, additional];
+      return {
+        content: { type: SchemaContentTypes.Sequence, mixed, min: 1, max: 1, structure },
+        attributes,
+      };
+    }
+
+    const unsupported = children.find((child) => !['xs:sequence', 'xs:choice', 'xs:attribute'].includes(this.schemaTag(child)));
+    if (unsupported) throw new Error(`Unsupported complex type content '${unsupported.nodeName}'`);
+    const particles = children.filter((child) => ['xs:sequence', 'xs:choice'].includes(this.schemaTag(child)));
+    if (particles.length > 1) throw new Error('Multiple complex type content particles are not supported');
+    const mixed = ['true', '1'].includes(type.getAttribute(SchemaAttributes.Mixed) || '');
+    return { content: this.parseComplexType(particles[0] ?? null, mixed), attributes: this.parseAttributes(type) };
   }
 
   private parseComplexType(
@@ -224,7 +272,9 @@ export class SchemaParser {
             structure = [...structure, content];
             break;
           default:
-            break;
+            if (this.schemaTag(child) !== 'xs:annotation') {
+              throw new Error(`Unsupported schema particle '${child.nodeName}'`);
+            }
         }
         return structure;
       },
@@ -306,7 +356,8 @@ export class SchemaParser {
     // assuming named complex types are root children
     this.getChildElements(this.schema.documentElement).forEach(
       (child: Element) => {
-        if (child.getAttribute(SchemaAttributes.Name) === type) {
+        if (this.schemaTag(child) === SchemaElements.ComplexType &&
+            child.getAttribute(SchemaAttributes.Name) === type) {
           el = child;
         }
       },
@@ -324,8 +375,11 @@ export class SchemaParser {
   private parseAttributeDefinition(el: Element): SchemaAttributeDefinition {
     const name = el.getAttribute(SchemaAttributes.Name);
     const ref = el.getAttribute(SchemaAttributes.Reference);
-    const type = el.getAttribute(SchemaAttributes.Type);
+    let type = el.getAttribute(SchemaAttributes.Type);
     const use = el.getAttribute(SchemaAttributes.Use);
+    if (use && use !== 'optional' && use !== 'required') {
+      throw new Error(`Unsupported attribute use '${use}'`);
+    }
 
     const resolvedName = ref ? this.qname(el, ref) :
       { name: name || '', namespaceURI: this.declarationNamespace(el, 'attribute') };
@@ -333,7 +387,15 @@ export class SchemaParser {
         resolvedName.namespaceURI !== 'http://www.w3.org/XML/1998/namespace') {
       throw new Error(`External schema attribute reference '${ref}' is not supported`);
     }
-    const resolvedType = type ? this.qname(el, type) : null;
+    let typeContext = el;
+    if (ref && resolvedName.namespaceURI === this.targetNamespace) {
+      const declaration = this.getChildElements(this.schema.documentElement, SchemaElements.Attribute)
+        .find((child) => child.getAttribute('name') === resolvedName.name);
+      if (!declaration) throw new Error(`Schema attribute reference '${ref}' not found`);
+      type = declaration.getAttribute(SchemaAttributes.Type);
+      typeContext = declaration;
+    }
+    const resolvedType = type ? this.qname(typeContext, type) : null;
 
     return {
       name: resolvedName.name,

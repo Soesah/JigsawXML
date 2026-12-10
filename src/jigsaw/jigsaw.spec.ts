@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { createApp, h, nextTick } from 'vue';
 import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
@@ -6,6 +7,10 @@ import { VNodeRenderer } from './renderer/vnode-renderer';
 import { HTTPService } from './services/http.service';
 import { parseXMLDocument } from './util/dom.util';
 import { schemaDocument1 } from './schema/parser/schema-parser.unit';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { createInsertableNode } from './document/insertable-nodes';
+import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 
 const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="doc"><xs:complexType><xs:sequence>
@@ -23,6 +28,98 @@ const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 const model = (xml: string) => new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd));
 
 describe('Jigsaw editor regressions', () => {
+  it('initializes recipe notes with author ids and inherited inline content', () => {
+    const schema = readFileSync(join(process.cwd(), 'public/recipe.xsd'), 'utf8');
+    const xml = '<recipe id="21" slug="brownies" servings="4" preparation_time="40" category_id="9"><title>Brownies</title><notes><note><paragraph>Note</paragraph><author id="1">Carl <strong>Jr.</strong></author></note></notes></recipe>';
+    const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+    const author = doc.root.elementChildNodes[1].firstElementChild.elementChildNodes[1];
+    expect(author.attributes[0].value).toBe('1');
+    expect(author.mixed).toBe(true);
+    expect(author.acceptsChildren(author.childNodes)).toBe(true);
+    expect(author.acceptsChildren([doc.root.firstElementChild])).toBe(false);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(xml);
+    const invalid = xml.replace('id="1">Carl', 'unknown="1">Carl');
+    expect(() => new ComplexDocument(parseXMLDocument(invalid), parseXMLDocument(schema)))
+      .toThrow("Attribute 'unknown' not declared on element 'author'");
+  });
+
+  it('initializes a real recipe note from the recipe collection', () => {
+    const schema = readFileSync(join(process.cwd(), 'public/recipe.xsd'), 'utf8');
+    const recipes = parseXMLDocument(readFileSync(join(process.cwd(), 'recipes.xml'), 'utf8'));
+    const note = recipes.querySelector('note:has(author[id])');
+    expect(note).not.toBeNull();
+    const recipe = parseXMLDocument('<recipe id="21" slug="example" servings="4" preparation_time="40" category_id="9"><title>Example</title><notes/></recipe>');
+    recipe.querySelector('notes')!.appendChild(recipe.importNode(note!, true));
+    const doc = new ComplexDocument(recipe, parseXMLDocument(schema));
+    const author = doc.root.elementChildNodes[1].firstElementChild.elementChildNodes
+      .find((node) => node.name === 'author')!;
+    expect(author.attributes.find((attribute) => attribute.name === 'id')?.value).toBe(note!.querySelector('author')!.getAttribute('id'));
+    expect(author.mixed).toBe(true);
+    expect(author.acceptsChildren(author.childNodes)).toBe(true);
+    const sourceRecipe = note!.closest('recipe')!;
+    expect(() => new ComplexDocument(
+      parseXMLDocument(new XMLSerializer().serializeToString(sourceRecipe)),
+      parseXMLDocument(schema),
+    )).toThrow("Attribute 'creation_date' not declared on element 'recipe'");
+  });
+
+  it('combines inherited and extended particles and attributes without weakening constraints', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
+      <xs:attribute name="marker" type="xs:integer"/>
+      <xs:element name="root" type="t:derived2"/>
+      <xs:element name="one" type="xs:string"/>
+      <xs:element name="two" type="xs:string"/>
+      <xs:element name="three" type="xs:string"/>
+      <xs:complexType name="base"><xs:sequence><xs:element ref="t:one" minOccurs="1" maxOccurs="2"/></xs:sequence>
+        <xs:attribute name="required" type="xs:string" use="required"/>
+        <xs:attribute ref="t:marker"/>
+      </xs:complexType>
+      <xs:complexType name="derived"><xs:complexContent><xs:extension base="t:base">
+        <xs:choice><xs:element ref="t:two"/><xs:element ref="t:three"/></xs:choice>
+        <xs:attribute name="extra" type="xs:string"/>
+      </xs:extension></xs:complexContent></xs:complexType>
+      <xs:complexType name="derived2"><xs:complexContent><xs:extension base="t:derived">
+        <xs:sequence><xs:element ref="t:three"/></xs:sequence>
+      </xs:extension></xs:complexContent></xs:complexType>
+    </xs:schema>`;
+    const xsd = parseXMLDocument(schema);
+    const xml = '<t:root xmlns:t="urn:test" required="yes" t:marker="4" extra="ok"><t:one>A</t:one><t:two>B</t:two><t:three>C</t:three></t:root>';
+    const doc = new ComplexDocument(parseXMLDocument(xml), xsd);
+    const root = doc.root;
+    expect(root.schema.attributes.map((attribute) => [attribute.name, attribute.namespaceURI, attribute.use, attribute.type]))
+      .toEqual([
+        ['required', null, SchemaAttributeUse.Required, SchemaType.String],
+        ['marker', 'urn:test', SchemaAttributeUse.Optional, SchemaType.Number],
+        ['extra', null, SchemaAttributeUse.Optional, SchemaType.String],
+      ]);
+    expect(root.acceptsChildren(root.childNodes)).toBe(true);
+    expect(root.acceptsChildren(root.childNodes.slice(1))).toBe(false);
+    expect(root.acceptsChildren([root.childNodes[1], root.childNodes[0], root.childNodes[2]])).toBe(false);
+    expect(root.acceptsChildren([...root.childNodes, root.childNodes[2]])).toBe(false);
+    expect(createInsertableNode(doc.schema, 'root', root, [], 'urn:test')).toBeNull();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(xml);
+    expect(() => new ComplexDocument(parseXMLDocument(xml.replace('extra="ok"', 'unknown="bad"')), xsd))
+      .toThrow("Attribute 'unknown' not declared");
+  });
+
+  it('rejects unsupported and cyclic complex-content inheritance explicitly', () => {
+    const make = (content: string) => `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="root" type="derived"/>
+      <xs:complexType name="base"><xs:sequence/></xs:complexType>
+      <xs:complexType name="derived"><xs:complexContent>${content}</xs:complexContent></xs:complexType>
+    </xs:schema>`;
+    const load = (schema: string) => new ComplexDocument(parseXMLDocument('<root/>'), parseXMLDocument(schema));
+    expect(() => load(make('<xs:restriction base="base"/>'))).toThrow('restriction is not supported');
+    expect(() => load(make('<xs:extension base="derived"/>'))).toThrow('Circular complex type extension');
+    expect(() => load(make('<xs:extension base="base"><xs:attributeGroup ref="x"/></xs:extension>')))
+      .toThrow("Unsupported extension content 'xs:attributeGroup'");
+    expect(() => load(make('<xs:extension base="base"><xs:sequence><xs:any/></xs:sequence></xs:extension>')))
+      .toThrow("Unsupported schema particle 'xs:any'");
+    expect(() => load(make('<xs:extension base="base"><xs:attribute ref="missing"/></xs:extension>')))
+      .toThrow("Schema attribute reference 'missing' not found");
+    expect(() => load(make('<xs:extension base="base"><xs:attribute name="x" use="prohibited"/></xs:extension>')))
+      .toThrow("Unsupported attribute use 'prohibited'");
+  });
   it('round-trips mixed content and resolves substitution and named mixed types', () => {
     const doc = model('<doc><p>one<b>two</b>three</p></doc>');
     expect(new XMLSerializer().serializeToString(doc.getXML())).toBe('<doc><p>one<b>two</b>three</p></doc>');

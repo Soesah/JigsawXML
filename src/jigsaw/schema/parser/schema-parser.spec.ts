@@ -457,10 +457,7 @@ describe('Schema Parser', () => {
     });
     it('should parse image element complex type', () => {
       expect(document.getElement('image').complexType).toEqual({
-        max: 1,
-        min: 1,
         mixed: false,
-        structure: [],
         type: 'empty',
       });
       expect(document.getElement('image').attributes).toEqual([

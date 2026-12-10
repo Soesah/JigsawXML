@@ -42,7 +42,12 @@ supplied stylesheets.
 XSD support is partial: structural checks use the parser's supported element,
 sequence, choice, occurrence and substitution-group rules; they are not full
 XSD validation of values, facets, attributes or all schema constructs. Elements
-are matched by namespace URI and local name, including qualified or unqualified
+may extend a named complex type via `complexContent/extension`, inheriting its
+mixed content, particles and attributes; extension particles follow the base
+particles. `complexContent/restriction`, `simpleContent`, attribute groups,
+wildcards and cyclic or external base types are not supported. Existing XML is
+not fully schema-validated on load; structural constraints govern editing.
+Elements are matched by namespace URI and local name, including qualified or unqualified
 local declarations; schema references to external namespaces are unsupported
 except XML-namespace attributes. Existing declared attributes and XML-namespace
 attributes such as `xml:lang` are preserved, as are namespace declarations and
