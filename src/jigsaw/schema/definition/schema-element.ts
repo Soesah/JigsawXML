@@ -12,10 +12,12 @@ export class SchemaElement {
   public complexType?: SchemaComplexType;
   public attributes: SchemaAttribute[] = [];
   public root: boolean = false;
+  public namespaceURI: string | null;
 
-  constructor(name: string, type: SchemaType) {
+  constructor(name: string, type: SchemaType, namespaceURI: string | null = null) {
     this.name = name;
     this.type = type;
+    this.namespaceURI = namespaceURI;
   }
 
   get isComplexType(): boolean {
@@ -26,8 +28,8 @@ export class SchemaElement {
     this.attributes = attributes;
   }
 
-  public getAttribute(name: string): SchemaAttribute {
-    const attribute = this.attributes.find((attr) => attr.name === name);
+  public getAttribute(name: string, namespaceURI: string | null = null): SchemaAttribute {
+    const attribute = this.attributes.find((attr) => attr.name === name && attr.namespaceURI === namespaceURI);
 
     if (!attribute) {
       throw new Error(

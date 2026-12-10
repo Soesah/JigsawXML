@@ -41,9 +41,18 @@ supplied stylesheets.
 
 XSD support is partial: structural checks use the parser's supported element,
 sequence, choice, occurrence and substitution-group rules; they are not full
-XSD validation of values, facets, attributes or all schema constructs.
+XSD validation of values, facets, attributes or all schema constructs. Elements
+are matched by namespace URI and local name, including qualified or unqualified
+local declarations; schema references to external namespaces are unsupported
+except XML-namespace attributes. Existing declared attributes and XML-namespace
+attributes such as `xml:lang` are preserved, as are namespace declarations and
+`xsi:schemaLocation`/`xsi:noNamespaceSchemaLocation` metadata. `xsi:type` and
+`xsi:nil` are not supported.
+Imports and scoped declarations with conflicting names are not generally
+supported; ambiguous insertion choices are disabled.
 Insertion is unavailable when required content or attributes cannot be
-constructed unambiguously. XML namespaces, document types, comments and
-processing instructions are rejected rather than silently discarded. CDATA is
-serialized as text.
+constructed unambiguously. XML document types, comments and processing
+instructions are rejected rather than silently discarded. CDATA is serialized
+as text. The editor reserves the `editor` prefix in XSL stylesheets and the
+`node-id` attribute in `https://www.front-crafter.nl/jigsaw` in XML.
 Use trusted XML and stylesheets.

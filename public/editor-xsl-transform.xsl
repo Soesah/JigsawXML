@@ -24,20 +24,19 @@
     </xsl:copy>
   </xsl:template>
 
-  <xsl:template match="xsl:stylesheet" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-    <xsl:element name="xsl:stylesheet" namespace="http://www.w3.org/1999/XSL/Transform">
-      <!-- <xsl:attribute name="test">test</xsl:attribute> -->
+  <xsl:template match="xsl:stylesheet|xsl:transform" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+    <xsl:copy>
       <xsl:attribute name="editor:editor" namespace="https://www.front-crafter.nl/jigsaw">https://www.front-crafter.nl/jigsaw</xsl:attribute>
       <xsl:apply-templates select="@*"/>
       <xsl:apply-templates select="node()"/>
-    </xsl:element>
+    </xsl:copy>
   </xsl:template>
 
 
   <xsl:template match="xsl:*" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-    <xsl:element name="xsl:{local-name()}" namespace="http://www.w3.org/1999/XSL/Transform">
+    <xsl:copy>
       <xsl:apply-templates select="@*|node()"/>
-    </xsl:element>
+    </xsl:copy>
   </xsl:template>
 
 </xsl:stylesheet>

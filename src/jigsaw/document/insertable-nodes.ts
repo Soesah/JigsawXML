@@ -12,13 +12,17 @@ export function createInsertableNode(
   name: string,
   parent: ComplexNode,
   ancestors: string[] = [],
+  namespaceURI: string | null = null,
 ): ComplexNode | null {
-  const definition = schema.elements.find((element) => element.name === name);
-  if (!definition || ancestors.includes(name) || ancestors.length >= 32 ||
+  const definition = schema.elements.find((element) => element.name === name && element.namespaceURI === namespaceURI);
+  const key = `${namespaceURI ?? ''}|${name}`;
+  if (!definition || ancestors.includes(key) || ancestors.length >= 32 ||
       definition.type === SchemaType.Number ||
       definition.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required)) return null;
 
-  const node = new ComplexNode(name, parent, definition, 0);
+  const prefix = namespaceURI && namespaceURI === parent.namespaceURI && parent.name.includes(':')
+    ? `${parent.name.split(':')[0]}:` : '';
+  const node = new ComplexNode(`${prefix}${name}`, parent, definition, 0, namespaceURI);
   if (definition.type === SchemaType.String) return node;
   const type = definition.complexType;
   if (!type) return null;
@@ -29,7 +33,7 @@ export function createInsertableNode(
     const result: ComplexNode[] = [];
     for (let i = 0; i < item.min; i++) {
       if (isSchemaElementOccurance(item)) {
-        const child = createInsertableNode(schema, item.name, node, [...ancestors, name]);
+        const child = createInsertableNode(schema, item.name, node, [...ancestors, key], item.namespaceURI ?? null);
         if (!child) return null;
         result.push(child);
       } else if (item.type === SchemaContentTypes.Sequence) {

@@ -8,11 +8,13 @@ export class ComplexAttribute {
   public name: string;
   public value: string;
   public schema: SchemaAttribute;
+  public namespaceURI: string | null;
 
-  constructor(name: string, value: string, schema: SchemaAttribute) {
+  constructor(name: string, value: string, schema: SchemaAttribute, namespaceURI: string | null = null) {
     this.name = name;
     this.value = value;
     this.schema = schema;
+    this.namespaceURI = namespaceURI;
   }
 
   get type(): SchemaType {

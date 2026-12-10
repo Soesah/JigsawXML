@@ -1,5 +1,4 @@
 import { h, VNode } from 'vue';
-import { SchemaDocument } from '../schema/schema-document';
 import { NodeType } from '../core/info';
 import { ComplexDocument } from '../document/complex-document';
 import { ComplexNode } from '../document/elements/complex-node';
@@ -8,11 +7,9 @@ import { SchemaType } from '../schema/definition/schema-definition';
 
 export class VNodeRenderer {
   private document: ComplexDocument;
-  private schema: SchemaDocument;
 
   constructor(document: ComplexDocument) {
     this.document = document;
-    this.schema = document.schema;
   }
 
   public nodeToVNode(
@@ -88,7 +85,7 @@ export class VNodeRenderer {
 
   private isContentEditable(nodeId: string, element: Element): boolean {
     const model = this.document.getComplexNode(nodeId);
-    if (!this.schema.isMixed(model.name) && model.schema.type !== SchemaType.String) return false;
+    if (!model.mixed && model.schema.type !== SchemaType.String) return false;
     const matches = (current: ComplexNode, rendered: Element): boolean => {
       const modelElements = current.childNodes.filter(isElement);
       const renderedElements = Array.from(rendered.children);

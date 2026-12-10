@@ -38,9 +38,133 @@ describe('Jigsaw editor regressions', () => {
   it('refuses XML content that the model cannot preserve', () => {
     expect(() => model('<doc><!-- note --><p>one</p></doc>')).toThrow('comments and processing instructions');
     expect(() => model('<?note value?><doc><p>one</p></doc>')).toThrow('comments and processing instructions');
-    expect(() => model('<doc xmlns="urn:example"><p>one</p></doc>')).toThrow('Namespaced XML');
     expect(() => model('<!DOCTYPE doc><doc><p>one</p></doc>')).toThrow('document types');
     expect(() => parseXMLDocument('<doc>')).toThrow('Invalid XML');
+  });
+
+  it('preserves xml:lang on editable XML', () => {
+    const doc = model('<doc xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="schema.xsd" xml:lang="nl"><p>one</p></doc>');
+    expect(doc.getXML().documentElement.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang')).toBe('nl');
+    expect(doc.getXML().documentElement.getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'noNamespaceSchemaLocation')).toBe('schema.xsd');
+  });
+
+  it('preserves expanded names and prefixes through text edits, undo and insertion', () => {
+    const schema = `<x:schema xmlns:x="http://www.w3.org/2001/XMLSchema"
+      xmlns:t="urn:article" xmlns:xml="http://www.w3.org/XML/1998/namespace"
+      targetNamespace="urn:article" elementFormDefault="qualified" attributeFormDefault="qualified">
+      <x:element name="doc"><x:complexType><x:sequence>
+        <x:element ref="t:p" minOccurs="1" maxOccurs="2"/>
+      </x:sequence><x:attribute name="version" type="x:string"/><x:attribute ref="xml:lang"/></x:complexType></x:element>
+      <x:element name="p" type="t:text"/>
+      <x:complexType name="text" mixed="true"><x:choice minOccurs="0" maxOccurs="unbounded">
+        <x:element ref="t:b"/>
+      </x:choice></x:complexType>
+      <x:element name="b" type="t:text"/>
+    </x:schema>`;
+    const input = '<a:doc xmlns:a="urn:article" xmlns:alt="urn:article" xmlns:editor="urn:other" xmlns:editor1="urn:third" a:version="1" xml:lang="nl"><alt:p>one<a:b>two</a:b></alt:p></a:doc>';
+    const doc = new ComplexDocument(parseXMLDocument(input), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [] });
+    const p = doc.root.firstElementChild;
+    const el = document.createElement('p');
+    el.setAttribute('data-editor-node-id', p.uuid);
+    el.innerHTML = `ONE<b data-editor-node-id="${p.firstElementChild.uuid}">two</b>`;
+    editor.handleInput({ currentTarget: el, stopPropagation() {} } as unknown as Event);
+    const check = () => {
+      const xml = doc.getXML();
+      const root = xml.documentElement;
+      expect(root.namespaceURI).toBe('urn:article');
+      expect(root.nodeName).toBe('a:doc');
+      expect(root.getAttributeNS('urn:article', 'version')).toBe('1');
+      expect(root.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang')).toBe('nl');
+      expect(root.getAttributeNS('http://www.w3.org/2000/xmlns/', 'editor')).toBe('urn:other');
+      expect(root.firstElementChild?.nodeName).toBe('alt:p');
+      expect(root.firstElementChild?.firstElementChild?.nodeName).toBe('a:b');
+      expect(root.firstElementChild?.namespaceURI).toBe('urn:article');
+      const serialized = new XMLSerializer().serializeToString(xml);
+      expect(parseXMLDocument(serialized).documentElement.firstElementChild?.namespaceURI).toBe('urn:article');
+    };
+    check();
+    expect(doc.root.firstElementChild.childNodes[0]).toHaveProperty('value', 'ONE');
+    editor.undo();
+    check();
+    expect(doc.root.firstElementChild.childNodes[0]).toHaveProperty('value', 'one');
+    editor.redo();
+    check();
+    expect(editor.insertChild(doc.root, 'p')).toBe(true);
+    expect(doc.root.elementChildNodes[1].namespaceURI).toBe('urn:article');
+    expect(doc.root.acceptsChildren(doc.root.childNodes)).toBe(true);
+    const enriched = doc.getXML(true);
+    expect(enriched.documentElement.getAttributeNodeNS('https://www.front-crafter.nl/jigsaw', 'node-id')?.prefix).toBe('editor2');
+    const withIds = parseXMLDocument(new XMLSerializer().serializeToString(enriched));
+    expect(withIds.documentElement.getAttributeNS('http://www.w3.org/2000/xmlns/', 'editor')).toBe('urn:other');
+    expect(withIds.documentElement.getAttributeNS('http://www.w3.org/2000/xmlns/', 'editor1')).toBe('urn:third');
+    expect(withIds.documentElement.getAttributeNS('https://www.front-crafter.nl/jigsaw', 'node-id')).toBe(doc.root.uuid);
+  });
+
+  it('enforces schema namespace identity for local elements and attributes', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+      targetNamespace="urn:doc" elementFormDefault="unqualified">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="item" type="xs:string"/>
+      </xs:sequence><xs:attribute name="id" type="xs:string"/></xs:complexType></xs:element>
+    </xs:schema>`;
+    const xsd = parseXMLDocument(schema);
+    const doc = new ComplexDocument(parseXMLDocument('<doc xmlns="urn:doc" id="a"><item xmlns="">text</item></doc>'), xsd);
+    expect(doc.root.firstElementChild.namespaceURI).toBeNull();
+    expect(doc.root.acceptsChildren(doc.root.childNodes)).toBe(true);
+    expect(() => new ComplexDocument(parseXMLDocument('<doc xmlns="urn:doc"><item>text</item></doc>'), xsd))
+      .toThrow("Element 'item' not found");
+    expect(() => new ComplexDocument(parseXMLDocument('<doc xmlns="urn:doc" xmlns:p="urn:other" p:id="a"><item xmlns="">text</item></doc>'), xsd))
+      .toThrow("Attribute 'id' not declared");
+  });
+
+  it('rejects references to unsupported external schema namespaces', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:ext="urn:external">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element ref="ext:item"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>`;
+    expect(() => new ComplexDocument(parseXMLDocument('<doc/>'), parseXMLDocument(schema)))
+      .toThrow("External schema element reference 'ext:item' is not supported");
+  });
+
+  it('retains locally declared prefixes and namespace URIs when splitting a block', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+      xmlns:t="urn:test" targetNamespace="urn:test">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element ref="t:p" minOccurs="1" maxOccurs="2"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p"><xs:complexType mixed="true"/></xs:element>
+    </xs:schema>`;
+    const doc = new ComplexDocument(
+      parseXMLDocument('<d:doc xmlns:d="urn:test"><p:p xmlns:p="urn:test">hello</p:p></d:doc>'),
+      parseXMLDocument(schema),
+    );
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [] });
+    const block = doc.root.firstElementChild;
+    const el = document.createElement('p');
+    el.setAttribute('data-editor-node-id', block.uuid);
+    el.textContent = 'hello';
+    document.body.appendChild(el);
+    const range = document.createRange();
+    range.setStart(el.firstChild!, 2);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    el.addEventListener('keydown', editor.handleDomEvent.bind(editor), { once: true });
+    el.dispatchEvent(event);
+    const xml = doc.getXML();
+    expect(Array.from(xml.documentElement.children).map((child) =>
+      [child.nodeName, child.namespaceURI, child.lookupNamespaceURI('p'), child.textContent]))
+      .toEqual([['p:p', 'urn:test', 'urn:test', 'he'], ['p:p', 'urn:test', 'urn:test', 'llo']]);
+    editor.undo();
+    expect(doc.root.firstElementChild.name).toBe('p:p');
+    expect(doc.root.firstElementChild.namespaceURI).toBe('urn:test');
+    el.remove();
   });
 
   it('renders Vue 3 attributes and listeners only for mixed content', async () => {

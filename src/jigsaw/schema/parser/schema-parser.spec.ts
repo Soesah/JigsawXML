@@ -448,11 +448,11 @@ describe('Schema Parser', () => {
         type: 'sequence',
       });
       expect(document.getElement('recipe').attributes).toEqual([
-        { name: 'id', type: 1, use: 0 },
-        { name: 'slug', type: 0, use: 0 },
-        { name: 'servings', type: 0, use: 0 },
-        { name: 'preparation_time', type: 0, use: 0 },
-        { name: 'category_id', type: 1, use: 0 },
+        { name: 'id', type: 1, use: 0, namespaceURI: null },
+        { name: 'slug', type: 0, use: 0, namespaceURI: null },
+        { name: 'servings', type: 0, use: 0, namespaceURI: null },
+        { name: 'preparation_time', type: 0, use: 0, namespaceURI: null },
+        { name: 'category_id', type: 1, use: 0, namespaceURI: null },
       ]);
     });
     it('should parse image element complex type', () => {
@@ -464,7 +464,7 @@ describe('Schema Parser', () => {
         type: 'empty',
       });
       expect(document.getElement('image').attributes).toEqual([
-        { name: 'source', type: 0, use: 0 },
+        { name: 'source', type: 0, use: 0, namespaceURI: null },
       ]);
     });
   });

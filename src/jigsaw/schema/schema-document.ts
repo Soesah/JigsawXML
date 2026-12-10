@@ -8,13 +8,13 @@ export class SchemaDocument {
   }
 
   public addElement(element: SchemaElement) {
-    if (!this.hasElement(element.name)) {
+    if (!this.hasElement(element.name, element.namespaceURI)) {
       this.elements = [...this.elements, element];
     }
   }
 
-  public getElement(name: string): SchemaElement {
-    const element = this.elements.find((el) => el.name === name);
+  public getElement(name: string, namespaceURI: string | null = null): SchemaElement {
+    const element = this.elements.find((el) => el.name === name && el.namespaceURI === namespaceURI);
 
     if (!element) {
       throw new Error(`getElement Error: Element '${name}' not found.`);
@@ -27,7 +27,7 @@ export class SchemaDocument {
     return this.getElement(name).complexType?.mixed === true;
   }
 
-  private hasElement(name: string): boolean {
-    return !!this.elements.find((el) => el.name === name);
+  private hasElement(name: string, namespaceURI: string | null): boolean {
+    return !!this.elements.find((el) => el.name === name && el.namespaceURI === namespaceURI);
   }
 }

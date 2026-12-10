@@ -22,6 +22,7 @@ export enum SchemaAttributeUse {
 
 export interface SchemaElementDefinition {
   name: string;
+  namespaceURI: string | null;
   type: SchemaType;
   typeName: string;
   isRef: boolean;
@@ -32,6 +33,7 @@ export interface SchemaElementDefinition {
 
 export interface SchemaAttributeDefinition {
   name: string;
+  namespaceURI: string | null;
   type: SchemaType;
   isRef: boolean;
   use: SchemaAttributeUse;

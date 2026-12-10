@@ -27,12 +27,14 @@ export class ComplexNode extends ComplexNodeBase {
   public structure: ComplexChoice | ComplexSequence | null = null;
   public attributes: ComplexAttribute[] = [];
   public schema: SchemaElement;
+  public namespaceURI: string | null;
 
   constructor(
     name: string,
     parent: ComplexNode | null,
     schema: SchemaElement,
     index: number,
+    namespaceURI: string | null = schema.namespaceURI,
   ) {
     super();
     this.type = NodeType.ELEMENT;
@@ -41,6 +43,7 @@ export class ComplexNode extends ComplexNodeBase {
     this.uuid = UUIDUtil.uuid4();
     this.name = name;
     this.schema = schema;
+    this.namespaceURI = namespaceURI;
   }
 
   get mixed(): boolean {
@@ -98,7 +101,7 @@ export class ComplexNode extends ComplexNodeBase {
   }
 
   public acceptsChildren(children: ComplexNodes[]): boolean {
-    const names = children.filter(isElement).map((child) => child.name);
+    const names = children.filter(isElement).map((child) => child.schema);
     const type = this.schema.complexType;
     if (!type || type.type === SchemaContentTypes.Empty) return names.length === 0;
     const match = (item: SchemaComplexTypeStructure, start: number): Set<number> => {
@@ -112,7 +115,8 @@ export class ComplexNode extends ComplexNodeBase {
         const next = new Set<number>();
         positions.forEach((position) => {
           if (isSchemaElementOccurance(item)) {
-            if (names[position] === item.name) next.add(position + 1);
+            if (names[position]?.name === item.name &&
+                names[position]?.namespaceURI === (item.namespaceURI ?? null)) next.add(position + 1);
           } else {
             matchOnce(item, position).forEach((end) => next.add(end));
           }
@@ -150,7 +154,7 @@ export class ComplexNode extends ComplexNodeBase {
   }
 
   get hasAttributes(): boolean {
-    return this.attributes.length !== 0;
+    return this.attributes.some((attribute) => attribute.namespaceURI !== 'http://www.w3.org/2000/xmlns/');
   }
 
   get allowedChildren(): ComplexNode[] {
@@ -200,19 +204,18 @@ export class ComplexNode extends ComplexNodeBase {
     );
   }
 
-  public buildXML(document: Document, includeUUIDs: boolean): HTMLElement {
-    const el = document.createElement(this.name);
-
-    if (includeUUIDs) {
-      el.setAttributeNS(EDITOR_NAMESPACE, 'editor:node-id', this.uuid);
-    }
+  public buildXML(document: Document, includeUUIDs: boolean, editorPrefix: string = 'editor'): Element {
+    const el = document.createElementNS(this.namespaceURI, this.name);
 
     this.attributes.forEach((ca: ComplexAttribute) => {
-      el.setAttribute(ca.name, ca.value);
+      el.setAttributeNS(ca.namespaceURI, ca.name, ca.value);
     });
+    if (includeUUIDs) {
+      el.setAttributeNS(EDITOR_NAMESPACE, `${editorPrefix}:node-id`, this.uuid);
+    }
 
     this.childNodes.forEach((cn: ComplexNodes) => {
-      el.appendChild(cn.buildXML(document, includeUUIDs));
+      el.appendChild(isText(cn) ? cn.buildXML(document) : cn.buildXML(document, includeUUIDs, editorPrefix));
     });
 
     return el;

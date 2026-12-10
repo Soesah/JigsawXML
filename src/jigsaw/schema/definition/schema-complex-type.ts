@@ -6,6 +6,7 @@ export enum SchemaContentTypes {
 
 interface SchemaElementOccurance {
   name: string;
+  namespaceURI?: string | null;
   min: number;
   max: number;
 }

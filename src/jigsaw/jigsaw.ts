@@ -1,6 +1,7 @@
 import { HTTPService } from './services/http.service';
 import { VNodeRenderer } from './renderer/vnode-renderer';
 import { EventEmitter } from './core/event-emitter';
+import { EDITOR_NAMESPACE } from './core/info';
 import { ComplexDocument } from './document/complex-document';
 import {
   NodeConfiguration,
@@ -282,14 +283,17 @@ export class JigsawEditor extends EventEmitter {
   public getInsertableNames(parent: ComplexNode): string[] {
     return this.document.schema.elements
       .filter((schema) => {
-        const child = createInsertableNode(this.document.schema, schema.name, parent);
-        return child !== null && insertionIndex(parent, child) !== null;
+        const child = createInsertableNode(this.document.schema, schema.name, parent, [], schema.namespaceURI);
+        return this.document.schema.elements.filter((item) => item.name === schema.name).length === 1 &&
+          child !== null && insertionIndex(parent, child) !== null;
       })
       .map((schema) => schema.name);
   }
 
   public insertChild(parent: ComplexNode, name: string): boolean {
-    const child = createInsertableNode(this.document.schema, name, parent);
+    if (!this.getInsertableNames(parent).includes(name)) return false;
+    const schema = this.document.schema.elements.find((element) => element.name === name)!;
+    const child = createInsertableNode(this.document.schema, name, parent, [], schema.namespaceURI);
     const index = child && insertionIndex(parent, child);
     if (!child || index === null) return false;
     const children = [...parent.childNodes];
@@ -322,9 +326,9 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private cloneNode(node: ComplexNode, parent: ComplexNode | null): ComplexNode {
-    const copy = new ComplexNode(node.name, parent, node.schema, node.index);
+    const copy = new ComplexNode(node.name, parent, node.schema, node.index, node.namespaceURI);
     copy.uuid = node.uuid;
-    copy.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema)));
+    copy.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
     copy.setChildNodes(node.childNodes.map((child) => isText(child)
       ? new ComplexText(child.value, copy, child.index)
       : this.cloneNode(child, copy)));
@@ -405,10 +409,12 @@ export class JigsawEditor extends EventEmitter {
         if (child.hasAttributes) return null;
         const halves = this.splitChildren(child, remaining);
         if (!halves || !child.acceptsChildren(halves[0]) || !child.acceptsChildren(halves[1])) return null;
-        const first = new ComplexNode(child.name, node, child.schema, 0);
+        const first = new ComplexNode(child.name, node, child.schema, 0, child.namespaceURI);
+        first.setAttributes(child.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
         first.uuid = child.uuid;
         first.setChildNodes(halves[0]);
-        const second = new ComplexNode(child.name, node, child.schema, 0);
+        const second = new ComplexNode(child.name, node, child.schema, 0, child.namespaceURI);
+        second.setAttributes(child.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
         second.setChildNodes(halves[1]);
         left.push(first);
         right.push(second);
@@ -423,11 +429,12 @@ export class JigsawEditor extends EventEmitter {
     if (!parent || parent.mixed || !node.mixed || node.hasAttributes) return false;
     const tail = this.splitChildren(node, end);
     if (!tail) return false;
-    const prefix = new ComplexNode(node.name, null, node.schema, 0);
+    const prefix = new ComplexNode(node.name, null, node.schema, 0, node.namespaceURI);
     prefix.setChildNodes(tail[0]);
     const head = this.splitChildren(prefix, start);
     if (!head || !node.acceptsChildren(head[0]) || !node.acceptsChildren(tail[1])) return false;
-    const next = new ComplexNode(node.name, parent, node.schema, node.index + 1);
+    const next = new ComplexNode(node.name, parent, node.schema, node.index + 1, node.namespaceURI);
+    next.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
     const children = [...parent.childNodes];
     children.splice(node.index + 1, 0, next);
     if (!parent.acceptsChildren(children)) return false;
@@ -444,11 +451,11 @@ export class JigsawEditor extends EventEmitter {
     if (!parent || parent.mixed || !node.mixed) return false;
     const siblings = parent.elementChildNodes;
     const other = siblings[siblings.indexOf(node) + (previous ? -1 : 1)];
-    if (!other || other.name !== node.name || !other.mixed) return false;
+    if (!other || other.schema !== node.schema || !other.mixed) return false;
     const between = parent.childNodes.slice(Math.min(node.index, other.index) + 1, Math.max(node.index, other.index));
     if (between.some((child) => !isText(child) || child.value.trim() !== '')) return false;
-    if (JSON.stringify(node.attributes.map((a) => [a.name, a.value])) !==
-        JSON.stringify(other.attributes.map((a) => [a.name, a.value]))) return false;
+    if (JSON.stringify(node.attributes.map((a) => [a.namespaceURI, a.name, a.value])) !==
+        JSON.stringify(other.attributes.map((a) => [a.namespaceURI, a.name, a.value]))) return false;
     const first = previous ? other : node;
     const second = previous ? node : other;
     const offset = this.textValue(first);
@@ -487,9 +494,19 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private async enrichStylesheet(xsl: Document): Promise<Document> {
+    const checkPrefix = (element: Element) => {
+      const editorPrefix = element.lookupNamespaceURI('editor');
+      if (editorPrefix && editorPrefix !== EDITOR_NAMESPACE) {
+        throw new Error('The stylesheet prefix "editor" is reserved for Jigsaw.');
+      }
+      Array.from(element.children).forEach(checkPrefix);
+    };
+    checkPrefix(xsl.documentElement);
     const exsl = await this.http.getDocument('/editor-xsl-transform.xsl');
     const p = new XSLTProcessor();
     p.importStylesheet(exsl);
-    return p.transformToDocument(xsl);
+    const result = p.transformToDocument(xsl);
+    if (!result) throw new Error('Failed to enrich the XSL stylesheet.');
+    return result;
   }
 }
