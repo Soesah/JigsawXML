@@ -52,6 +52,11 @@ async function save(page: Page): Promise<string> {
   });
 }
 
+async function chooseValue(page: Page, control: Locator, label: string): Promise<void> {
+  await control.click();
+  await page.getByRole('menu').getByRole('menuitemradio', { name: label, exact: true }).click();
+}
+
 async function selectText(locator: Locator, start: number, end: number): Promise<void> {
   await locator.evaluate((element, offsets) => {
     (element as HTMLElement).focus();
@@ -370,18 +375,22 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(servings).toHaveCount(2);
       await expect(time).toHaveCount(2);
       const summaryText = page.locator('.summary-text');
-      const category = summaryText.getByRole('combobox', { name: 'Edit Category', exact: true });
-      await expect(category).toHaveValue('4');
-      await expect(category.locator('option:checked')).toHaveText('Current value: 4');
+      const category = summaryText.getByRole('button', { name: 'Edit Category', exact: true });
+      await expect(category).toHaveText('Current value: 4');
       expect(await save(page)).toContain('category_id="4"');
       await expect(summaryText).toContainText('van Sam voor 2 personen. De bereidingstijd bedraagt 3.');
-      await category.selectOption({ label: 'Soup' });
+      await category.click();
+      const current = page.getByRole('menu').getByRole('menuitemradio', { name: 'Current value: 4' });
+      await expect(current).toBeDisabled();
+      await expect(current).toHaveAttribute('aria-checked', 'true');
+      expect(await save(page)).toContain('category_id="4"');
+      await page.getByRole('menu').getByRole('menuitemradio', { name: 'Soup', exact: true }).click();
       await expect(category).toBeFocused();
       expect(await save(page)).toContain('category_id="1"');
       await category.press('ControlOrMeta+z');
-      await expect(category).toHaveValue('4');
+      await expect(category).toHaveText('Current value: 4');
       await category.press('ControlOrMeta+Shift+z');
-      await expect(category.locator('option:checked')).toHaveText('Soup');
+      await expect(category).toHaveText('Soup');
       await servings.nth(1).fill('5');
       await expect(servings.nth(0)).toHaveText('5');
       await expect(servings.nth(1)).toBeFocused();
@@ -452,17 +461,84 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('d:value="one"');
     });
 
-    test('automatically maps raw restricted attribute values to configured selects', async ({ localPage: page }) => {
+    test('automatically maps raw restricted attribute values to configured menus', async ({ localPage: page }) => {
       const stylesheet = await page.evaluate(async () => (await (await fetch('/recipe.xsl')).text())
         .replace('<xsl:apply-templates select="."/>', '<xsl:value-of select="."/>'));
       await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"'), stylesheet });
-      const category = page.getByRole('combobox', { name: 'Edit Category', exact: true });
-      await expect(category).toHaveValue('1');
-      await expect(category.locator('option:checked')).toHaveText('Soup');
-      await category.selectOption({ label: 'Dessert' });
+      const category = page.getByRole('button', { name: 'Edit Category', exact: true });
+      await expect(category).toHaveText('Soup');
+      await chooseValue(page, category, 'Dessert');
       expect(await save(page)).toContain('category_id="3"');
       await category.press('ControlOrMeta+z');
-      await expect(category).toHaveValue('1');
+      await expect(category).toHaveText('Soup');
+    });
+
+    test('opens the category menu with keyboard navigation and the owning attributes panel', async ({ localPage: page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"') });
+      const category = page.getByRole('button', { name: 'Edit Category', exact: true });
+      await category.focus();
+      await category.press('Enter');
+      const menu = page.getByRole('menu', { name: 'Edit Category' });
+      const soup = menu.getByRole('menuitemradio', { name: 'Soup', exact: true });
+      await expect(category).toHaveAttribute('aria-expanded', 'true');
+      await expect(soup).toHaveAttribute('aria-checked', 'true');
+      await expect(soup).toBeFocused();
+      const box = await menu.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(4);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(371);
+      await soup.press('ArrowDown');
+      const main = menu.getByRole('menuitemradio', { name: 'Main course', exact: true });
+      await expect(main).toBeFocused();
+      await main.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(category).toBeFocused();
+      await category.press('ArrowDown');
+      await menu.getByRole('menuitem', { name: 'Open attributes panel' }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const panelCategory = panel.getByRole('combobox', { name: 'Category', exact: true });
+      await expect(panelCategory).toBeFocused();
+      await expect(panelCategory).toHaveValue('1');
+      await panelCategory.selectOption('2');
+      expect(await save(page)).toContain('category_id="2"');
+      await panel.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(category).toHaveText('Main course');
+      await expect(category).toBeFocused();
+      await category.click();
+      await menu.getByRole('menuitemradio', { name: 'Main course' }).press('ControlOrMeta+z');
+      await expect(category).toHaveText('Soup');
+      await expect(category).toBeFocused();
+      await category.click();
+      await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
+      await expect(menu).toHaveCount(0);
+      await expect(category).toBeFocused();
+      await category.click();
+      await category.locator('span').click();
+      await expect(menu).toHaveCount(0);
+      await category.click();
+      await page.locator('h1, h2').first().click();
+      await expect(menu).toHaveCount(0);
+      await page.locator('jigsaw-xml').evaluate(element => { element.setAttribute('dir', 'rtl'); });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await category.click();
+      const rtlBox = await menu.boundingBox();
+      expect(rtlBox!.x).toBeGreaterThanOrEqual(4);
+      expect(rtlBox!.x + rtlBox!.width).toBeLessThanOrEqual(371);
+      await page.keyboard.press('Escape');
+      await expect(category).toBeFocused();
+    });
+
+    test('preserves equivalent integer lexical values until a different choice is made', async ({ localPage: page }) => {
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="01"') });
+      const category = page.getByRole('button', { name: 'Edit Category', exact: true });
+      await expect(category).toHaveText('Soup');
+      await chooseValue(page, category, 'Soup');
+      expect(await save(page)).toContain('category_id="01"');
+      await chooseValue(page, category, 'Dessert');
+      expect(await save(page)).toContain('category_id="3"');
+      await category.press('ControlOrMeta+z');
+      expect(await save(page)).toContain('category_id="01"');
+      await expect(category).toHaveText('Soup');
     });
 
     test('maps built-in category dispatch repeatedly and independently across editors', async ({ localPage: page }) => {
@@ -483,15 +559,15 @@ for (const processor of ['fallback', 'native'] as const) {
       });
       const first = page.locator('jigsaw-xml').nth(0);
       const second = page.locator('jigsaw-xml').nth(1);
-      const categories = first.getByRole('combobox', { name: 'Edit Category', exact: true });
+      const categories = first.getByRole('button', { name: 'Edit Category', exact: true });
       await expect(categories).toHaveCount(2);
-      await expect(categories.first().locator('option:checked')).toHaveText('Soup');
-      await categories.nth(1).selectOption({ label: 'Dessert' });
+      await expect(categories.first()).toHaveText('Soup');
+      await chooseValue(page, categories.nth(1), 'Dessert');
       await expect(categories.nth(1)).toBeFocused();
-      await expect(categories.first()).toHaveValue('3');
-      await expect(second.getByRole('combobox', { name: 'Edit Category', exact: true }).first()).toHaveValue('1');
+      await expect(categories.first()).toHaveText('Dessert');
+      await expect(second.getByRole('button', { name: 'Edit Category', exact: true }).first()).toHaveText('Soup');
       await categories.nth(1).press('ControlOrMeta+z');
-      await expect(categories.first()).toHaveValue('1');
+      await expect(categories.first()).toHaveText('Soup');
       await expect(categories.nth(1)).toBeFocused();
       await categories.nth(1).press('ControlOrMeta+Shift+z');
       const xml = await first.evaluate(element => {
@@ -612,11 +688,10 @@ for (const processor of ['fallback', 'native'] as const) {
           { attribute: 'value', namespaceURI: 'urn:direct', name: 'Choice', values: [{ name: 'One', value: 1 }, { name: 'Two', value: 2 }] },
           { attribute: 'value', name: 'Count' },
         ] }] });
-      const select = page.getByRole('combobox', { name: 'Edit Choice', exact: true });
-      await expect(select).toHaveValue('99');
-      await expect(select.locator('option:checked')).toBeDisabled();
+      const select = page.getByRole('button', { name: 'Edit Choice', exact: true });
+      await expect(select).toHaveText('Current value: 99');
       expect(await save(page)).toContain('d:value="99"');
-      await select.selectOption({ label: 'Two' });
+      await chooseValue(page, select, 'Two');
       await expect(select).toBeFocused();
       expect(await save(page)).toContain('d:value="2"');
       const input = page.getByRole('textbox', { name: 'Edit Count', exact: true });
@@ -634,7 +709,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await input.press('ControlOrMeta+z');
       await expect(input).toHaveText('12');
       await input.press('ControlOrMeta+z');
-      await expect(select).toHaveValue('99');
+      await expect(select).toHaveText('Current value: 99');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 

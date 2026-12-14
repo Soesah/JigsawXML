@@ -258,9 +258,11 @@ export class JigsawXML extends HTMLElement {
           command: command => { if (command === 'save') editor.save(); else editor[command](); },
           focus: node => editor.emit('changedFocus', node),
           error: message => editor.emit('editError', message),
+          choices: (node, field, anchor, choose) => controls.openAttributeChoices(node, field, anchor, choose),
         },
         locale: controls.language,
       }, editor.nodeConfig);
+      controls.dismissPopup();
       this.content.replaceChildren(element);
       this.renderAlert?.remove();
       this.renderAlert = null;
@@ -292,7 +294,7 @@ export class JigsawXML extends HTMLElement {
       input.focus();
       if (input instanceof HTMLInputElement) input.setSelectionRange(
         Math.min(data.offset, input.value.length), Math.min(data.selectionEnd ?? data.offset, input.value.length));
-      else if (!(input instanceof HTMLSelectElement)) restoreTextSelection(input, data.offset, data.selectionEnd);
+      else if (input.isContentEditable) restoreTextSelection(input, data.offset, data.selectionEnd);
       return true;
     }
     const elements = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])

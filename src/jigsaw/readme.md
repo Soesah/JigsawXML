@@ -232,7 +232,7 @@ An attribute template with an exact `@name` or `@prefix:name` match may also
 use `<xsl:apply-templates select="."/>` to reach the default-mode built-in
 attribute template, provided no default-mode rule could match that attribute.
 The current node's expanded name is checked again at runtime. Restrictive
-configured values then display their labels as a directly editable select.
+configured values then display their labels as a directly editable choice menu.
 Repeated automatic outputs are synchronized on each edit and support caret-aware
 undo/redo. Only present, editable attributes without line breaks are interactive.
 
@@ -264,7 +264,10 @@ The nearest mapped ancestor must identify its owning XML element. For a
 namespaced attribute, also set `data-jigsaw-edit-attribute-namespace` to its
 namespace URI. A unique plain-text marker whose text exactly equals the raw XML
 attribute becomes a labeled, borderless plain-text contenteditable surface, or
-a select for restricted configured choices. Its typography follows the rendered
+a button for restricted configured choices. Activating that value opens a
+keyboard-accessible choice menu with the current choice marked and an action to
+open the owning element's Attributes panel. Unknown current values are shown
+without changing XML until a new value is chosen. Its typography follows the rendered
 stylesheet; a keyboard focus ring and invalid-draft underline remain visible.
 Advisory value suggestions remain available in the attribute panel. Keep units,
 labels and generated text outside the marker. Duplicate manual markers,

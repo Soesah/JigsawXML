@@ -5,6 +5,7 @@ import { parseXMLDocument } from '../util/dom.util';
 import { EditorControls } from './editor-controls';
 import { EditorToolbar } from './editor-toolbar';
 import { version } from '../../../package.json';
+import { attributeFields } from '../document/attribute-edit';
 
 jest.mock('../assets/front-crafter.svg', () => 'logo.svg');
 
@@ -45,6 +46,37 @@ function setup(restoreSelection?: (selection: EditorSelection) => boolean) {
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+
+it('opens an exclusive keyboard-accessible choice menu and the owning attributes panel', () => {
+  const { editor, controls, host, content, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'count', name: 'Count', values: [{ name: 'Two', value: 2 }, { name: 'Three', value: 3 }] },
+  ] }]);
+  const field = attributeFields(documentModel.root, editor.nodeConfig).find(value => value.name === 'count')!;
+  const opener = document.createElement('button');
+  opener.setAttribute('aria-label', 'Edit Count');
+  content.append(opener);
+  opener.focus();
+  const choose = jest.fn();
+  controls.openAttributeChoices(documentModel.root, field, opener, choose);
+  const menu = host.querySelector<HTMLElement>('[role="menu"]')!;
+  expect(opener.getAttribute('aria-expanded')).toBe('true');
+  const choices = menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
+  expect(choices[0].disabled).toBe(true);
+  expect(choices[0].getAttribute('aria-checked')).toBe('true');
+  expect(document.activeElement).toBe(choices[1]);
+  choices[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  expect(document.activeElement).toBe(choices[2]);
+  choices[2].click();
+  expect(choose).toHaveBeenCalledWith('3');
+  expect(opener.getAttribute('aria-expanded')).toBe('false');
+  controls.openAttributeChoices(documentModel.root, field, opener, choose);
+  const action = host.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+  action.click();
+  expect(host.querySelector('[role="menu"]')).toBeNull();
+  expect(host.querySelector<HTMLSelectElement>('.jigsaw-attribute-panel select')?.value).toBe('4');
+  controls.dispose();
 });
 
 it('uses labeled selects for restricted integer attributes and preserves unknown values while editing other fields', () => {

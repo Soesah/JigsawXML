@@ -2,7 +2,7 @@ import { AttributeField } from '../document/attribute-edit';
 import { ComplexNode } from '../document/elements/complex-node';
 import { EditorSelection } from '../jigsaw-editor';
 import { SchemaType } from '../schema/definition/schema-definition';
-import { valueControl } from './value-control';
+import { matchingChoice } from '../node-config/node-configuration';
 import { readTextSelection, restoreTextSelection } from '../util/text-selection';
 
 export interface DirectAttributeHandlers {
@@ -11,13 +11,16 @@ export interface DirectAttributeHandlers {
   command: (command: 'save' | 'undo' | 'redo') => void;
   focus: (owner: ComplexNode) => void;
   error: (message: string) => void;
+  choices: (owner: ComplexNode, field: AttributeField, anchor: HTMLButtonElement,
+    choose: (value: string) => void) => void;
 }
+
+let nextNoticeId = 0;
 
 export function directAttribute(owner: ComplexNode, field: AttributeField, label: string,
   handlers: DirectAttributeHandlers, locale: 'en' | 'nl', identity?: { source: string; occurrence: number }) {
-  const choices = field.valueOptions?.restrictValues
-    ? valueControl(field.valueOptions, field.value, field.type, locale) : null;
-  const control = choices?.control ?? document.createElement('span');
+  const options = field.valueOptions?.restrictValues ? field.valueOptions : null;
+  const control = options ? document.createElement('button') : document.createElement('span');
   control.classList.add('jigsaw-direct-attribute');
   control.setAttribute('aria-label', label);
   control.dataset.jigsawAttributeOwner = owner.uuid;
@@ -27,7 +30,60 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
     control.dataset.jigsawAttributeSource = identity.source;
     control.dataset.jigsawAttributeOccurrence = String(identity.occurrence);
   }
-  if (!(control instanceof HTMLSelectElement)) {
+  const selection = (): EditorSelection => ({
+    id: owner.uuid,
+    attribute: { name: field.name, namespaceURI: field.namespaceURI,
+      ...(control.dataset.jigsawAttributeSource ? { source: control.dataset.jigsawAttributeSource,
+        occurrence: Number(control.dataset.jigsawAttributeOccurrence ?? 0) } : {}) },
+    ...(control instanceof HTMLButtonElement ? { offset: 0 } : readTextSelection(control) ?? { offset: 0 }),
+  });
+  if (control instanceof HTMLButtonElement && options) {
+    control.type = 'button';
+    control.setAttribute('aria-haspopup', 'menu');
+    control.setAttribute('aria-expanded', 'false');
+    const selected = matchingChoice(options, field.value, field.type);
+    const displayed = document.createElement('span');
+    displayed.id = `jigsaw-direct-choice-value-${++nextNoticeId}`;
+    displayed.textContent = selected < 0
+      ? locale === 'nl' ? `Huidige waarde: ${field.value}` : `Current value: ${field.value}`
+      : options.values[selected].name;
+    control.append(displayed);
+    control.setAttribute('aria-describedby', displayed.id);
+    let extra: HTMLElement | undefined;
+    if (selected < 0) {
+      extra = document.createElement('small');
+      extra.id = `jigsaw-direct-choice-notice-${++nextNoticeId}`;
+      extra.setAttribute('role', 'status');
+      extra.textContent = locale === 'nl'
+        ? 'Deze waarde staat niet in de keuzelijst en blijft behouden totdat u een andere kiest.'
+        : 'This value is not in the configured choices and is preserved until you choose another.';
+      control.setAttribute('aria-describedby', `${displayed.id} ${extra.id}`);
+    }
+    control.addEventListener('focus', () => handlers.focus(owner));
+    const open = () => handlers.choices(owner, field, control, value => {
+      if (value === field.value) { control.focus({ preventScroll: true }); return; }
+      const position = selection();
+      const error = handlers.change(owner, field, value, position, position);
+      if (error) { handlers.error(error); control.focus({ preventScroll: true }); }
+    });
+    control.addEventListener('pointerdown', event => {
+      if (control.getAttribute('aria-expanded') === 'true') event.preventDefault();
+    });
+    control.addEventListener('click', event => { event.stopPropagation(); open(); });
+    control.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y', 'enter'].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        handlers.command(event.key === 'Enter' ? 'save' : event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo');
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        open();
+      }
+    });
+    return { control, extra };
+  }
+  if (!(control instanceof HTMLButtonElement)) {
     control.setAttribute('contenteditable', 'plaintext-only');
     control.setAttribute('role', 'textbox');
     control.setAttribute('aria-multiline', 'false');
@@ -35,31 +91,22 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
     control.textContent = field.value;
     if (field.type === SchemaType.Number) control.inputMode = 'numeric';
   }
-  const value = () => control instanceof HTMLSelectElement ? control.value : control.textContent ?? '';
-  const selection = (): EditorSelection => ({
-    id: owner.uuid,
-    attribute: { name: field.name, namespaceURI: field.namespaceURI,
-      ...(control.dataset.jigsawAttributeSource ? { source: control.dataset.jigsawAttributeSource,
-        occurrence: Number(control.dataset.jigsawAttributeOccurrence ?? 0) } : {}) },
-    ...(control instanceof HTMLSelectElement ? { offset: 0 } : readTextSelection(control) ?? { offset: 0 }),
-  });
+  const value = () => control.textContent ?? '';
   let composing = false;
   let before = selection();
   let accepted = field.value;
   const reset = () => {
     const selected = document.activeElement === control ? readTextSelection(control) : null;
-    if (control instanceof HTMLSelectElement) control.value = accepted;
-    else control.textContent = accepted;
+    control.textContent = accepted;
     if (selected) restoreTextSelection(control, selected.offset, selected.selectionEnd);
     control.removeAttribute('aria-invalid');
     control.removeAttribute('title');
-    choices?.refresh(accepted);
   };
   const commit = (): string | null => {
     control.removeAttribute('aria-invalid');
     control.removeAttribute('title');
     const text = value();
-    const plain = control instanceof HTMLSelectElement || Array.from(control.childNodes).every(node =>
+    const plain = Array.from(control.childNodes).every(node =>
       node.nodeType === Node.TEXT_NODE || (node instanceof HTMLBRElement && !text));
     const error = /[\r\n]/.test(text)
       ? locale === 'nl' ? 'Regeleinden worden niet ondersteund.' : 'Line breaks are not supported.'
@@ -69,7 +116,7 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
       control.setAttribute('aria-invalid', 'true');
       control.title = error;
       handlers.error(error);
-    } else { accepted = text; choices?.refresh(accepted); }
+    } else { accepted = text; }
     return error;
   };
   control.addEventListener('focus', () => { before = selection(); handlers.focus(owner); });
@@ -100,11 +147,7 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
   control.addEventListener('compositionend', event => { event.stopPropagation(); composing = false; commit(); });
   control.addEventListener('input', event => {
     event.stopPropagation();
-    if (!composing && !(event as InputEvent).isComposing && !(control instanceof HTMLSelectElement)) commit();
-  });
-  control.addEventListener('change', event => {
-    event.stopPropagation();
-    if (!composing && control instanceof HTMLSelectElement) commit();
+    if (!composing && !(event as InputEvent).isComposing) commit();
   });
   control.addEventListener('click', event => event.stopPropagation());
   control.addEventListener('keydown', event => {
@@ -150,7 +193,7 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
       return;
     }
     const selected = readTextSelection(control);
-    if (!selected || control instanceof HTMLSelectElement) {
+    if (!selected) {
       handlers.error(locale === 'nl' ? 'Selecteer alleen tekst binnen dit attribuut.' : 'Select only text within this attribute.');
       return;
     }
@@ -165,5 +208,5 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
     event.preventDefault();
     handlers.error(locale === 'nl' ? 'Slepen naar dit veld wordt niet ondersteund.' : 'Dropping text into this field is not supported.');
   });
-  return { control, extra: choices?.extra };
+  return { control };
 }

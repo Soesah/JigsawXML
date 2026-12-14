@@ -111,7 +111,7 @@ it('does not expose fixed or unknown attributes as interactive controls', () => 
 
 it('directly edits only a unique, plain, exact attribute display', () => {
   const { root, handlers, render } = setup();
-  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn() };
+  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn(), choices: jest.fn() };
   const output = render(`<main><?editor-id ${root.uuid}?><span data-jigsaw-edit-attribute="id">one</span></main>`);
   const input = output.querySelector<HTMLElement>('[role="textbox"]')!;
   expect(input.textContent).toBe('one');
@@ -138,22 +138,23 @@ it('directly edits only a unique, plain, exact attribute display', () => {
   }
 });
 
-it('uses a select for configured direct choices without changing an unlisted original value', () => {
+it('opens configured direct choices without changing an unlisted original value', () => {
   const { handlers } = setup();
   const model = new ComplexDocument(parseXMLDocument('<doc id="one"><p>Hello <b>world</b></p></doc>'),
     parseXMLDocument(schema));
-  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn() };
+  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn(), choices: jest.fn() };
   const config = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
     { attribute: 'id', name: 'Identifier', values: [{ name: 'Second', value: 'two' }] },
   ] }]);
   const output = new DOMRenderer(model).render(parseXMLDocument(`<main><?editor-id ${model.root.uuid}?>
     <span data-jigsaw-edit-attribute="id">one</span></main>`).documentElement, handlers, config);
-  const select = output.querySelector('select')!;
-  expect(select.value).toBe('one');
-  expect(select.selectedOptions[0].disabled).toBe(true);
+  const control = output.querySelector('button')!;
+  expect(control.textContent).toBe('Current value: one');
+  expect(control.getAttribute('aria-haspopup')).toBe('menu');
   expect(output.textContent).toContain('preserved until you choose another');
-  select.value = 'two';
-  select.dispatchEvent(new Event('change'));
+  control.click();
+  const choose = jest.mocked(handlers.directAttribute.choices).mock.calls[0][3];
+  choose('two');
   expect(handlers.directAttribute.change).toHaveBeenCalledWith(model.root,
     expect.objectContaining({ name: 'id' }), 'two', expect.any(Object), expect.any(Object));
   expect(model.root.attributes[0].value).toBe('one');
@@ -161,7 +162,7 @@ it('uses a select for configured direct choices without changing an unlisted ori
 
 it('maps repeated automatic outputs to their model owner and rejects nonexistent owners', () => {
   const { root, handlers, render } = setup();
-  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn() };
+  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn(), choices: jest.fn() };
   const mapped = (owner: string) => `<span data-jigsaw-auto-source="source" data-jigsaw-auto-owner="${owner}"
     data-jigsaw-auto-name="id" data-jigsaw-auto-namespace="">one</span>`;
   const output = render(`<main><?editor-id ${root.uuid}?>${mapped(root.uuid)}${mapped(root.uuid)}${mapped('missing')}</main>`);

@@ -11,6 +11,7 @@ import { ToolbarAction } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
 import logo from '../assets/front-crafter.svg';
 import { valueControl } from './value-control';
+import { matchingChoice } from '../node-config/node-configuration';
 
 export class EditorControls {
   readonly element = node('div', undefined, 'jigsaw-controls');
@@ -34,6 +35,7 @@ export class EditorControls {
   private savedRange: Range | null = null;
   private savedSelection: EditorSelection | null = null;
   private popup: HTMLElement | null = null;
+  private popupOpener: HTMLButtonElement | null = null;
   private popupAnchor = { x: 0, y: 0 };
   private readonly popupPointers = new WeakSet<Event>();
   private attributePanel: HTMLElement | null = null;
@@ -48,6 +50,7 @@ export class EditorControls {
   private keyHandler = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
         this.dialogs.querySelector('dialog[open]') ||
+        (this.popupOpener && event.target instanceof Node && this.popup?.contains(event.target)) ||
         (event.target instanceof Element && event.target.closest('input, textarea, select, [data-jigsaw-attribute-owner]'))) return;
     const handled = () => { event.preventDefault(); event.stopPropagation(); };
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'F10' &&
@@ -86,13 +89,20 @@ export class EditorControls {
     }
   };
   private outsideHandler = (event: PointerEvent) => {
-    if (this.popup && !this.popupPointers.has(event)) this.closePopup();
+    const fromOpener = event.target instanceof Node && this.popupOpener?.contains(event.target);
+    if (this.popup && !this.popupPointers.has(event) && !fromOpener) this.closePopup();
   };
   private resizeHandler = () => {
     this.element.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
     this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
     this.positionPopup();
     this.positionNotification();
+  };
+  private scrollHandler = (event: Event) => {
+    if (!this.popupOpener || (event.target instanceof Node && this.popup?.contains(event.target))) return;
+    const opener = this.popupOpener;
+    this.closePopup();
+    opener.focus({ preventScroll: true });
   };
   private toolbarAction = (event: Event) => {
     event.stopPropagation();
@@ -149,6 +159,7 @@ export class EditorControls {
     content.addEventListener('input', this.inputHandler, true);
     content.parentElement?.addEventListener('keydown', this.keyHandler, true);
     document.addEventListener('pointerdown', this.outsideHandler);
+    document.addEventListener('scroll', this.scrollHandler, true);
     window.addEventListener('resize', this.resizeHandler);
     this.colorPreference = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this.colorPreference?.addEventListener('change', this.colorListener);
@@ -161,6 +172,7 @@ export class EditorControls {
     this.content?.removeEventListener('input', this.inputHandler, true);
     this.content?.parentElement?.removeEventListener('keydown', this.keyHandler, true);
     document.removeEventListener('pointerdown', this.outsideHandler);
+    document.removeEventListener('scroll', this.scrollHandler, true);
     window.removeEventListener('resize', this.resizeHandler);
     this.colorPreference?.removeEventListener('change', this.colorListener);
     this.clearNotification();
@@ -296,16 +308,78 @@ export class EditorControls {
       if (group.querySelector('button')) popup.append(group);
     }
     if (!popup.childElementCount) return false;
-    popup.style.left = `${Math.max(4, x)}px`;
-    popup.style.top = `${Math.max(4, y)}px`;
+    this.showPopup(popup, x, y, () => this.restoreSelection());
+    return true;
+  }
+
+  openAttributeChoices(target: ComplexNode, field: AttributeField, opener: HTMLButtonElement,
+    choose: (value: string) => void): void {
+    if (this.popup && this.popupOpener === opener) { this.closePopup(); opener.focus(); return; }
+    if (this.editor.document.root.getComplexNode(target.uuid) !== target || !field.valueOptions?.restrictValues) {
+      this.editor.emit('editError', this.label('This attribute is no longer available.', 'Dit attribuut is niet meer beschikbaar.'));
+      return;
+    }
+    this.closePopup();
+    this.element.querySelectorAll<HTMLDetailsElement>('details[open]').forEach(menu => { menu.open = false; });
+    this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('details[open]').forEach(menu => { menu.open = false; });
+    const popup = node('div', undefined, 'jigsaw-context-menu');
+    popup.setAttribute('role', 'menu');
+    popup.setAttribute('aria-label', opener.getAttribute('aria-label') ?? field.qualifiedName);
+    const selected = matchingChoice(field.valueOptions, field.value, field.type);
+    if (selected < 0) {
+      const current = node('button', this.label(`Current value: ${field.value}`, `Huidige waarde: ${field.value}`));
+      current.type = 'button'; current.disabled = true;
+      current.setAttribute('role', 'menuitemradio');
+      current.setAttribute('aria-checked', 'true');
+      popup.append(current);
+    }
+    field.valueOptions.values.forEach((choice, index) => {
+      const item = button(choice.name, () => {
+        this.closePopup();
+        opener.focus({ preventScroll: true });
+        if (index !== selected) choose(choice.value);
+      });
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(index === selected));
+      popup.append(item);
+    });
+    const group = node('div', undefined, 'jigsaw-context-group');
+    const attributes = button(this.label('Open attributes panel', 'Attributenpaneel openen'), () => {
+      this.closePopup();
+      opener.focus({ preventScroll: true });
+      this.openAttributes(target, field);
+    });
+    attributes.setAttribute('role', 'menuitem');
+    group.append(attributes);
+    popup.append(group);
+    const bounds = opener.getBoundingClientRect();
+    this.popupOpener = opener;
+    opener.setAttribute('aria-expanded', 'true');
+    this.showPopup(popup, bounds.left, bounds.bottom, () => opener.focus({ preventScroll: true }),
+      event => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y', 'enter'].includes(event.key.toLowerCase())) {
+          event.preventDefault(); event.stopPropagation();
+          this.closePopup();
+          opener.focus({ preventScroll: true });
+          if (event.key === 'Enter') this.editor.save();
+          else this.editor[event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo']();
+        }
+      });
+  }
+
+  private showPopup(popup: HTMLElement, x: number, y: number, restore: () => void,
+    onKeydown?: (event: KeyboardEvent) => void): void {
     popup.addEventListener('pointerdown', (event) => this.popupPointers.add(event));
     popup.addEventListener('focusout', (event) => {
-      if (!(event.relatedTarget instanceof Node) || !popup.contains(event.relatedTarget)) this.closePopup();
+      if (event.relatedTarget !== this.popupOpener &&
+          (!(event.relatedTarget instanceof Node) || !popup.contains(event.relatedTarget))) this.closePopup();
     });
     popup.addEventListener('keydown', (event) => {
-      const buttons = Array.from(popup.querySelectorAll<HTMLButtonElement>('button'));
+      onKeydown?.(event);
+      if (event.defaultPrevented) return;
+      const buttons = Array.from(popup.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
       if (event.key === 'Escape') {
-        event.preventDefault(); event.stopPropagation(); this.closePopup(); this.restoreSelection();
+        event.preventDefault(); event.stopPropagation(); this.closePopup(); restore();
       }
       else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && buttons.length) {
         const root = popup.getRootNode();
@@ -322,18 +396,29 @@ export class EditorControls {
     this.popupAnchor = { x, y };
     this.positionPopup();
     popup.querySelectorAll<HTMLButtonElement>('button').forEach((control) => { control.tabIndex = -1; });
-    popup.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
-    return true;
+    (popup.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)') ??
+      popup.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus({ preventScroll: true });
   }
 
   private positionPopup(): void {
     if (!this.popup) return;
+    if (this.popupOpener) {
+      const anchor = this.popupOpener.getBoundingClientRect();
+      this.popupAnchor = { x: anchor.left, y: anchor.bottom };
+    }
     const bounds = this.popup.getBoundingClientRect();
     this.popup.style.left = `${Math.max(4, Math.min(this.popupAnchor.x, window.innerWidth - bounds.width - 4))}px`;
     this.popup.style.top = `${Math.max(4, Math.min(this.popupAnchor.y, window.innerHeight - bounds.height - 4))}px`;
   }
 
-  private closePopup(): void { this.popup?.remove(); this.popup = null; }
+  dismissPopup(): void { this.closePopup(); }
+
+  private closePopup(): void {
+    this.popupOpener?.setAttribute('aria-expanded', 'false');
+    this.popupOpener = null;
+    this.popup?.remove();
+    this.popup = null;
+  }
 
   private rememberSelection(): void {
     this.savedSelection = this.editor.captureSelection();

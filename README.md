@@ -27,8 +27,9 @@ intact and are clearly marked. See [value configuration](src/jigsaw/readme.md#la
 Raw attribute output and provably built-in attribute-template dispatch are
 automatically mapped where their source is unambiguous, including recipe
 servings, time and category; explicit markers remain supported.
-Values are editable as borderless contenteditable text (or restricted-choice selects), with
+Values are editable as borderless contenteditable text (or restricted-choice menus), with
 schema/configured-choice checks and caret-aware history.
+Choice menus include an action to open the owning element's attributes panel.
 Invalid drafts never replace saved XML; see [stylesheet mappings](src/jigsaw/readme.md).
 The active document editing target uses a thin, subtly rounded dashed green
 outline, without a focus background fill. `--document-focus` can adapt its color to host-rendered content;

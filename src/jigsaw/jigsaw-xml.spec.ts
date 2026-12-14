@@ -32,7 +32,7 @@ jest.mock('./ui/editor-controls', () => ({
     element: document.createElement('nav'),
     breadcrumbs: document.createElement('nav'),
     dialogs: document.createElement('div'),
-    connect: jest.fn(), dispose: jest.fn(), update: jest.fn(),
+    connect: jest.fn(), dispose: jest.fn(), update: jest.fn(), dismissPopup: jest.fn(),
     setSaveStatus: jest.fn(), setProjectUrl: jest.fn(), setContext: jest.fn(), showError: jest.fn(),
   })),
 }));

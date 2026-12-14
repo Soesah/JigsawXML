@@ -117,6 +117,8 @@ jigsaw-xml .jigsaw-context-group + .jigsaw-context-group {
 }
 jigsaw-xml .jigsaw-context-menu button { overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-context-menu button:focus-visible { outline-offset: -2px; }
+jigsaw-xml .jigsaw-context-menu [role="menuitemradio"][aria-checked="true"] { border-inline-start: 3px solid var(--selected-border); background: var(--selected); }
+jigsaw-xml .jigsaw-context-menu > .jigsaw-context-group { border-top: 1px solid var(--border-subtle); margin-top: 4px; padding-top: 4px; }
 jigsaw-xml :is(.jigsaw-toolbar, .jigsaw-context-menu) [data-context-action="delete"] { color: var(--error); }
 jigsaw-xml .jigsaw-menu-actions button, jigsaw-xml .jigsaw-context-menu button {
   display: flex; align-items: center; gap: 8px; width: 100%; text-align: start;
@@ -147,6 +149,7 @@ jigsaw-xml .jigsaw-attribute-panel input[type="text"], jigsaw-xml .jigsaw-attrib
 jigsaw-xml .jigsaw-attribute-panel [role="alert"] { color: var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute { font: inherit; color: inherit; background: transparent; padding: 0; border: 0; border-radius: 0; max-width: 100%; }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[contenteditable] { display: inline-block; min-inline-size: 1ch; min-block-size: 1em; white-space: pre-wrap; }
+jigsaw-xml .jigsaw-content button.jigsaw-direct-attribute { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .15em; }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"] { text-decoration: underline wavy var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"]:focus { outline-color: var(--error); }
 @media (forced-colors: active) {

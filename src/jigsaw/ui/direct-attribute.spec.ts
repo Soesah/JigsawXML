@@ -9,7 +9,7 @@ function setup() {
   const field: AttributeField = { name: 'count', namespaceURI: null, qualifiedName: 'count',
     required: true, editable: true, reason: null, type: SchemaType.Number, present: true, value: '12' };
   const handlers: DirectAttributeHandlers = {
-    change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn(),
+    change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn(), choices: jest.fn(),
   };
   const { control } = directAttribute(owner, field, 'Edit count', handlers, 'en');
   const input = control;
