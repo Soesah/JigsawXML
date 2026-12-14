@@ -68,3 +68,31 @@ it('does not offer insertions that cannot initialize a valid constrained value',
   Object.assign(editor, { document: model, nodeConfig: new NodeConfiguration([]) });
   expect(editor.getInsertableNames(model.root)).toEqual([]);
 });
+
+it('allows transient invalid composition text but validates the complete value before committing', () => {
+  const model = new ComplexDocument(parseXMLDocument('<value>good</value>'), parseXMLDocument(schema));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document: model, subscribers: [] });
+  const element = document.createElement('span');
+  element.dataset.editorNodeId = model.root.uuid;
+  element.textContent = 'good';
+  element.addEventListener('input', event => editor.handleInput(event));
+  const render = jest.fn();
+  editor.on('changedDocument', render);
+  editor.handleCompositionStart();
+  element.textContent = 'x';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: 'x' }));
+  expect(render).not.toHaveBeenCalled();
+  expect(model.getXML().documentElement.textContent).toBe('good');
+  element.textContent = 'best';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: 'best' }));
+  editor.handleCompositionEnd();
+  expect(model.getXML().documentElement.textContent).toBe('best');
+  editor.handleCompositionStart();
+  element.textContent = 'too long';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: 'too long' }));
+  editor.handleCompositionEnd();
+  expect(model.getXML().documentElement.textContent).toBe('best');
+  editor.undo();
+  expect(model.getXML().documentElement.textContent).toBe('good');
+});

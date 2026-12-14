@@ -86,10 +86,14 @@ the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
 `public/config.json` and `public/recipe.xsd` provide a working example.
 
-Inline controls wrap a nonempty selection within one XML text node, or unwrap
-supported selections within existing mapped elements without attributes.
-Unsafe selections and unwrapping elements with attributes are rejected rather
-than losing XML; cross-node selections are not generally supported. Block
+Inline controls wrap nonempty selections across text and inline XML nodes within
+one uniquely mapped editable block, or unwrap selected portions of existing
+formats. A selection wholly inside the requested format removes it, including
+across adjacent inline wrappers; other selections apply the format without
+redundant wrappers where the schema permits. Typing and plain-text paste across
+inline nodes use their shared editable block. Unsafe selections and unwrapping
+elements with attributes are rejected rather than losing XML. Selections across
+separate blocks without a shared editable mapping remain unsupported. Block
 controls convert a compatible selected block or wrap it as one list item when the schema permits;
 they do not convert or unwrap existing lists. Conversion is disabled for
 elements with attributes or when required content cannot be preserved. Every
@@ -149,9 +153,11 @@ item, cannot be split this way.
 
 Inline formatting can be removed from a selected portion of a mapped element,
 or toggled off at the caret for subsequent plain typing. Markup or attributes
-that cannot be split without loss remain protected. IME composition directly
-at a newly toggled formatting boundary is not supported; select existing text
-to change its formatting instead.
+that cannot be split without loss remain protected. IME composition, including
+at a newly toggled formatting boundary, stays in the DOM until composition ends;
+then the complete value is checked and committed as one undo action. Synthetic
+composition-event tests cover this path, but do not establish native OS IME
+compatibility across browsers.
 
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,

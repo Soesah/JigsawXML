@@ -179,7 +179,7 @@ it('splits bold at a caret and inserts subsequent text outside the formatting', 
   expect(xml(editor)).toContain('<strong>Hello</strong>');
 });
 
-it('rejects composition at a new formatting boundary without changing XML', () => {
+it('commits boundary composition only when complete and records one undo step', () => {
   const editor = makeEditor(recipe('<paragraph><strong>Hello</strong></paragraph>'));
   const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
   const element = select(paragraph, '<b>Hello</b>', 0, 0);
@@ -191,19 +191,40 @@ it('rejects composition at a new formatting boundary without changing XML', () =
   document.getSelection()!.removeAllRanges();
   document.getSelection()!.addRange(range);
   expect(editor.applyInline('bold')).toBe(true);
+  const [first, second] = paragraph.elementChildNodes;
+  const before = document.createElement('b');
+  before.dataset.editorNodeId = first.uuid; before.textContent = 'He';
+  const after = document.createElement('b');
+  after.dataset.editorNodeId = second.uuid; after.textContent = 'llo';
   const marker = document.createTextNode('');
-  bold.after(marker);
+  element.replaceChildren(before, marker, after);
   range.setStart(marker, 0);
   document.getSelection()!.removeAllRanges();
   document.getSelection()!.addRange(range);
-  const error = jest.fn();
-  editor.on('editError', error);
+  const history = jest.fn();
+  editor.on('changedHistory', history);
+  editor.handleCompositionStart();
   const event = new InputEvent('beforeinput', { inputType: 'insertCompositionText', data: '字', bubbles: true, cancelable: true });
-  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor), { once: true });
+  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  element.addEventListener('input', editor.handleInput.bind(editor));
   element.dispatchEvent(event);
-  expect(event.defaultPrevented).toBe(true);
-  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.stringMatching(/Composition/) }));
+  expect(event.defaultPrevented).toBe(false);
+  marker.data = 'z';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: 'z' }));
+  element.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertCompositionText', data: '字' }));
+  marker.data = '字';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: '字' }));
+  expect(history).not.toHaveBeenCalled();
   expect(xml(editor)).toContain('<strong>He</strong><strong>llo</strong>');
+  editor.handleCompositionEnd();
+  expect(history).toHaveBeenCalledTimes(1);
+  expect(xml(editor)).toContain('<strong>He</strong>字<strong>llo</strong>');
+  editor.undo();
+  expect(xml(editor)).toContain('<strong>He</strong><strong>llo</strong>');
+  editor.undo();
+  expect(xml(editor)).toContain('<strong>Hello</strong>');
+  editor.redo(); editor.redo();
+  expect(xml(editor)).toContain('<strong>He</strong>字<strong>llo</strong>');
 });
 
 it('unwraps a selection nested inside bold while preserving other markup', () => {
@@ -224,7 +245,7 @@ it('unwraps a selection nested inside bold while preserving other markup', () =>
   expect(xml(editor)).toContain('<strong>ab<emphasis>c</emphasis></strong><emphasis>d</emphasis><strong>ef</strong>');
 });
 
-it('rejects selections spanning child boundaries and formats not allowed by the schema', () => {
+it('formats selections spanning inline boundaries but refuses formats not allowed by the schema', () => {
   const editor = makeEditor(recipe('<paragraph>Hello <strong>world</strong></paragraph>'));
   const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
   const element = select(paragraph, 'Hello <b>world</b>', 0, 3);
@@ -233,11 +254,67 @@ it('rejects selections spanning child boundaries and formats not allowed by the 
   range.setEnd(element.lastChild!.firstChild!, 3);
   document.getSelection()!.removeAllRanges();
   document.getSelection()!.addRange(range);
-  expect(editor.applyInline('italic')).toBe(false);
+  expect(editor.applyInline('italic')).toBe(true);
+  expect(xml(editor)).toContain('<paragraph><emphasis>Hello <strong>wor</strong></emphasis><strong>ld</strong></paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>Hello <strong>world</strong></paragraph>');
   const title = editor.document.root.firstElementChild;
   select(title, 'X', 0, 1);
   expect(editor.applyInline('bold')).toBe(false);
   expect(xml(editor)).toContain('<paragraph>Hello <strong>world</strong></paragraph>');
+});
+
+it('removes formatting from a selection spanning adjacent mapped inline nodes without nested duplicates', () => {
+  const editor = makeEditor(recipe('<paragraph><strong>ab</strong><strong>cd</strong></paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, '<b>ab</b><b>cd</b>', 0, 0);
+  const range = document.createRange();
+  range.setStart(element.firstElementChild!.firstChild!, 1);
+  range.setEnd(element.lastElementChild!.firstChild!, 1);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  expect(editor.isInlineActive('bold')).toBe(true);
+  expect(editor.applyInline('bold')).toBe(true);
+  expect(xml(editor)).toContain('<paragraph><strong>a</strong>bc<strong>d</strong></paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph><strong>ab</strong><strong>cd</strong></paragraph>');
+});
+
+it('routes cross-node replacement to its shared editable block and preserves history', () => {
+  const editor = makeEditor(recipe('<paragraph><strong>bold</strong> plain</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, '<b>bold</b> plain', 0, 0);
+  const bold = element.firstElementChild as HTMLElement;
+  bold.setAttribute('contenteditable', 'true');
+  const range = document.createRange();
+  range.setStart(bold.firstChild!, 2);
+  range.setEnd(element.lastChild!, 3);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  bold.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  element.addEventListener('input', editor.handleInput.bind(editor));
+  const before = new InputEvent('beforeinput', { inputType: 'insertText', data: 'X', cancelable: true });
+  bold.dispatchEvent(before);
+  expect(before.defaultPrevented).toBe(false);
+  range.deleteContents(); range.insertNode(document.createTextNode('X'));
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'X' }));
+  expect(xml(editor)).toContain('<paragraph><strong>bo</strong>Xain</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph><strong>bold</strong> plain</paragraph>');
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph><strong>bo</strong>Xain</paragraph>');
+});
+
+it('refuses cross-node formatting that would split attributed markup', () => {
+  const source = recipe('<paragraph>Text <strong xml:lang="en">bold</strong></paragraph>');
+  const editor = makeEditor(source);
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Text <b>bold</b>', 0, 0);
+  const range = document.createRange();
+  range.setStart(element.firstChild!, 1);
+  range.setEnd(element.lastElementChild!.firstChild!, 2);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  expect(editor.applyInline('italic')).toBe(false);
+  expect(xml(editor)).toBe(source);
+  expect(editor.canUndo).toBe(false);
 });
 
 it('rejects selections that split a Unicode surrogate pair', () => {
