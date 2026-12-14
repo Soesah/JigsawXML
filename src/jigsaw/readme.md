@@ -74,6 +74,13 @@ using the `projectUrl` property, a project link.
 
 Node entries may also specify attribute labels:
 `{ "node": "recipe", "name": "Recipe", "attributes": [{ "attribute": "id", "name": "Recipe ID" }] }`.
+An attribute may also specify a plain-text `help` string, such as
+`{ "attribute": "servings", "name": "Servings", "help": "Enter the number of people served." }`.
+An icon beside the field label expands that help below the full-width input.
+Configured element help appears in the element's context and breadcrumb menus;
+configured attribute help appears in its choice menu or its right-click/Shift+F10
+context menu. Menu help expands in place, without changing the XML. Empty or
+unconfigured help is not shown. Help text is displayed as text, not HTML.
 Use an attribute's local name and optional `namespaceURI` to distinguish
 namespaced attributes, and optionally set the node's `namespaceURI` to target
 a namespaced element. Unconfigured attributes retain their XML names.

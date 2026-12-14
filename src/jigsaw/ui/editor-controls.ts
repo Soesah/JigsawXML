@@ -5,13 +5,16 @@ import { countDocumentWords } from '../util/word-count';
 import { countBlockNodes } from '../util/block-node-count';
 import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
-import { button, node, positionMenu } from './control-dom';
+import { button, helpToggle, node, positionMenu } from './control-dom';
 import './editor-toolbar';
 import { ToolbarAction } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
 import logo from '../assets/front-crafter.svg';
 import { valueControl } from './value-control';
 import { matchingChoice } from '../node-config/node-configuration';
+
+const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
+let nextAttributeInputId = 0;
 
 export class EditorControls {
   readonly element = node('div', undefined, 'jigsaw-controls');
@@ -44,14 +47,25 @@ export class EditorControls {
   private inputHandler = () => { queueMicrotask(() => this.update()); };
   private mouseHandler = (event: MouseEvent) => {
     if (event.button === 2 && event.target instanceof Element &&
-        event.target.closest('[data-editor-node-id]')) event.preventDefault();
+        event.target.closest(`[data-editor-node-id], ${attributeTargetSelector}`)) event.preventDefault();
   };
   private contextHandler = (event: MouseEvent) => this.openContextMenu(event);
+  private attributeContextKeyHandler = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing ||
+        !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) ||
+        !(event.target instanceof Element)) return;
+    const anchor = event.target.closest<HTMLElement>(attributeTargetSelector);
+    if (!anchor) return;
+    const bounds = anchor.getBoundingClientRect();
+    if (this.showAttributeContextMenu(anchor, bounds.left, bounds.bottom)) {
+      event.preventDefault(); event.stopPropagation();
+    }
+  };
   private keyHandler = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
         this.dialogs.querySelector('dialog[open]') ||
         (this.popupOpener && event.target instanceof Node && this.popup?.contains(event.target)) ||
-        (event.target instanceof Element && event.target.closest('input, textarea, select, [data-jigsaw-attribute-owner]'))) return;
+        (event.target instanceof Element && event.target.closest(`input, textarea, select, ${attributeTargetSelector}`))) return;
     const handled = () => { event.preventDefault(); event.stopPropagation(); };
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'F10' &&
         event.target instanceof Node && this.content?.contains(event.target)) {
@@ -156,6 +170,7 @@ export class EditorControls {
     content.spellcheck = this.spellcheck;
     content.addEventListener('contextmenu', this.contextHandler);
     content.addEventListener('mousedown', this.mouseHandler, true);
+    content.addEventListener('keydown', this.attributeContextKeyHandler, true);
     content.addEventListener('input', this.inputHandler, true);
     content.parentElement?.addEventListener('keydown', this.keyHandler, true);
     document.addEventListener('pointerdown', this.outsideHandler);
@@ -169,6 +184,7 @@ export class EditorControls {
   dispose(): void {
     this.content?.removeEventListener('contextmenu', this.contextHandler);
     this.content?.removeEventListener('mousedown', this.mouseHandler, true);
+    this.content?.removeEventListener('keydown', this.attributeContextKeyHandler, true);
     this.content?.removeEventListener('input', this.inputHandler, true);
     this.content?.parentElement?.removeEventListener('keydown', this.keyHandler, true);
     document.removeEventListener('pointerdown', this.outsideHandler);
@@ -281,11 +297,52 @@ export class EditorControls {
       if (role) this.restoreSelection();
       this.performContextAction(action);
       done();
-    }, role);
+    }, role, () => this.positionPopup());
   }
 
   private openContextMenu(event: MouseEvent): void {
-    if (event.target instanceof Element && this.showContextMenu(event.target, event.clientX, event.clientY)) event.preventDefault();
+    if (!(event.target instanceof Element)) return;
+    const anchor = event.target.closest<HTMLElement>(attributeTargetSelector);
+    if ((anchor && this.showAttributeContextMenu(anchor, event.clientX, event.clientY)) ||
+        this.showContextMenu(event.target, event.clientX, event.clientY)) event.preventDefault();
+  }
+
+  private showAttributeContextMenu(anchor: HTMLElement, x: number, y: number): boolean {
+    const ownerId = anchor.dataset.jigsawAttributeOwner ?? anchor.dataset.jigsawAutoOwner ??
+      anchor.parentElement?.closest('[data-editor-node-id]')?.getAttribute('data-editor-node-id') ?? '';
+    const target = this.editor.document.root.getComplexNode(ownerId);
+    const name = anchor.dataset.jigsawAttributeName ?? anchor.dataset.jigsawAutoName ?? anchor.dataset.jigsawEditAttribute;
+    const namespace = anchor.dataset.jigsawAttributeNamespace ?? anchor.dataset.jigsawAutoNamespace ??
+      anchor.dataset.jigsawEditAttributeNamespace;
+    const field = target && attributeFields(target, this.editor.nodeConfig).find(candidate =>
+      candidate.name === name && candidate.namespaceURI === (namespace || null));
+    if (!target || !field || !this.content?.contains(anchor)) return false;
+    if (anchor instanceof HTMLButtonElement && anchor.getAttribute('aria-haspopup') === 'menu') {
+      anchor.focus({ preventScroll: true });
+      anchor.click();
+      return true;
+    }
+    const help = this.editor.nodeConfig.getAttributeHelp(target.name, target.namespaceURI, field.name, field.namespaceURI);
+    if (!help) return false;
+    this.rememberSelection();
+    const selected = this.savedSelection;
+    const restore = () => {
+      if (!selected || !this.restoreRenderedSelection?.(selected)) anchor.focus({ preventScroll: true });
+    };
+    this.closePopup();
+    const popup = node('div', undefined, 'jigsaw-context-menu');
+    popup.setAttribute('role', 'menu');
+    popup.setAttribute('aria-label', anchor.getAttribute('aria-label') ?? field.qualifiedName);
+    const { toggle, content } = helpToggle(this.label('Help', 'Hulp'), help, true, () => this.positionPopup());
+    const attributes = button(this.label('Open attributes panel', 'Attributenpaneel openen'), () => {
+      this.closePopup();
+      restore();
+      this.openAttributes(target, field);
+    });
+    attributes.setAttribute('role', 'menuitem');
+    popup.append(toggle, content, attributes);
+    this.showPopup(popup, x, y, restore);
+    return true;
   }
 
   private showContextMenu(target: Element, x: number, y: number): boolean {
@@ -344,6 +401,11 @@ export class EditorControls {
       popup.append(item);
     });
     const group = node('div', undefined, 'jigsaw-context-group');
+    const help = this.editor.nodeConfig.getAttributeHelp(target.name, target.namespaceURI, field.name, field.namespaceURI);
+    if (help) {
+      const { toggle, content } = helpToggle(this.label('Help', 'Hulp'), help, true, () => this.positionPopup());
+      group.append(toggle, content);
+    }
     const attributes = button(this.label('Open attributes panel', 'Attributenpaneel openen'), () => {
       this.closePopup();
       opener.focus({ preventScroll: true });
@@ -394,6 +456,9 @@ export class EditorControls {
     this.dialogs.append(popup);
     this.popup = popup;
     this.popupAnchor = { x, y };
+    popup.style.left = '4px';
+    popup.style.top = '4px';
+    popup.style.width = `${popup.getBoundingClientRect().width}px`;
     this.positionPopup();
     popup.querySelectorAll<HTMLButtonElement>('button').forEach((control) => { control.tabIndex = -1; });
     (popup.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)') ??
@@ -406,6 +471,8 @@ export class EditorControls {
       const anchor = this.popupOpener.getBoundingClientRect();
       this.popupAnchor = { x: anchor.left, y: anchor.bottom };
     }
+    this.popup.style.left = '4px';
+    this.popup.style.top = '4px';
     const bounds = this.popup.getBoundingClientRect();
     this.popup.style.left = `${Math.max(4, Math.min(this.popupAnchor.x, window.innerWidth - bounds.width - 4))}px`;
     this.popup.style.top = `${Math.max(4, Math.min(this.popupAnchor.y, window.innerHeight - bounds.height - 4))}px`;
@@ -571,8 +638,9 @@ export class EditorControls {
     }
     for (const field of fields) {
       const label = node('label');
-      label.append(node('span', this.editor.nodeConfig.getAttributePrettyName(target.name, target.namespaceURI,
-        field.name, field.namespaceURI, field.qualifiedName)));
+      const prettyName = this.editor.nodeConfig.getAttributePrettyName(target.name, target.namespaceURI,
+        field.name, field.namespaceURI, field.qualifiedName);
+      label.append(node('span', prettyName));
       const { control: input, extra, refresh } = valueControl(field.valueOptions, field.value, field.type, this.locale);
       refresh(field.value, field.present);
       controls.set(field, [input]);
@@ -600,8 +668,21 @@ export class EditorControls {
       input.addEventListener('drop', (event) => {
         event.preventDefault(); error.textContent = this.label('Dropping text into this field is not supported.', 'Slepen naar dit veld wordt niet ondersteund.');
       });
-      label.append(input);
-      form.append(label, extra);
+      const help = this.editor.nodeConfig.getAttributeHelp(target.name, target.namespaceURI, field.name, field.namespaceURI);
+      if (help) {
+        const wrapper = node('div', undefined, 'jigsaw-attribute-field');
+        const heading = node('div', undefined, 'jigsaw-attribute-field-heading');
+        const { toggle, content } = helpToggle(this.label(`Help for ${prettyName}`, `Hulp voor ${prettyName}`), help);
+        input.id = `jigsaw-attribute-input-${++nextAttributeInputId}`;
+        label.htmlFor = input.id;
+        heading.append(label, toggle);
+        wrapper.append(heading, input, content);
+        form.append(wrapper);
+      } else {
+        label.append(input);
+        form.append(label);
+      }
+      form.append(extra);
       if (field.namespaceURI) form.append(node('small', field.namespaceURI));
       if (field.reason) form.append(node('small', field.reason));
       if (field.editable && input instanceof HTMLInputElement && /[\r\n]/.test(field.value)) {

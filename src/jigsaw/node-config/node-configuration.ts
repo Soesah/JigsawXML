@@ -23,6 +23,7 @@ export interface NodeConfig extends ValueConfiguration {
 export interface AttributeConfig extends ValueConfiguration {
   attribute: string;
   name: string;
+  help?: string;
   namespaceURI?: string | null;
   index?: number;
 }
@@ -82,6 +83,7 @@ export class NodeConfiguration {
         const value = attribute as Record<string, unknown>;
         return typeof value.attribute !== 'string' || !value.attribute || value.attribute.includes(':') ||
           typeof value.name !== 'string' ||
+          (value.help !== undefined && typeof value.help !== 'string') ||
           (value.index !== undefined && (typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0)) ||
           (value.namespaceURI !== undefined && value.namespaceURI !== null && typeof value.namespaceURI !== 'string');
       }))))) {
@@ -165,6 +167,20 @@ export class NodeConfiguration {
 
   public getNodeHelp(): NodeConfig[] {
     return this.config.filter((entry) => !!entry.help?.trim());
+  }
+
+  public getContextNodeHelp(name: string, namespaceURI: string | null): string | undefined {
+    return this.matchingNodes(name, namespaceURI).find(entry => entry.help?.trim())?.help;
+  }
+
+  public getAttributeHelp(nodeName: string, nodeNamespace: string | null,
+    name: string, namespaceURI: string | null): string | undefined {
+    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
+      const attribute = entry.attributes?.find(item =>
+        item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.help?.trim());
+      if (attribute) return attribute.help;
+    }
+    return undefined;
   }
 
   private matchingNodes(nodeName: string, namespaceURI: string | null): NodeConfig[] {

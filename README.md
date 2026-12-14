@@ -24,6 +24,8 @@ remain in the panel until corrected and do not change the XML.
 Node configuration can supply labeled value choices, including restrictive
 category selects or advisory suggestions. Existing unlisted values remain
 intact and are clearly marked. See [value configuration](src/jigsaw/readme.md#labeled-values-and-restrictions).
+Configured element and attribute help expands inline in context menus; attribute
+help is also available beside full-width fields in the Attributes panel.
 Raw attribute output and provably built-in attribute-template dispatch are
 automatically mapped where their source is unambiguous, including recipe
 servings, time and category; explicit markers remain supported.

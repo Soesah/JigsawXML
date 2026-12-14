@@ -117,6 +117,11 @@ jigsaw-xml .jigsaw-context-group + .jigsaw-context-group {
 }
 jigsaw-xml .jigsaw-context-menu button { overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-context-menu button:focus-visible { outline-offset: -2px; }
+jigsaw-xml .jigsaw-inline-help {
+  min-width: 0; margin: 4px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 5px;
+  background: var(--surface); color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+jigsaw-xml .jigsaw-inline-help[hidden] { display: none; }
 jigsaw-xml .jigsaw-context-menu [role="menuitemradio"][aria-checked="true"] { border-inline-start: 3px solid var(--selected-border); background: var(--selected); }
 jigsaw-xml .jigsaw-context-menu > .jigsaw-context-group { border-top: 1px solid var(--border-subtle); margin-top: 4px; padding-top: 4px; }
 jigsaw-xml :is(.jigsaw-toolbar, .jigsaw-context-menu) [data-context-action="delete"] { color: var(--error); }
@@ -145,6 +150,11 @@ jigsaw-xml .jigsaw-attribute-panel header h3 { margin: 0; }
 jigsaw-xml .jigsaw-attribute-panel label { display: grid; gap: 6px; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-presence { display: flex; align-items: center; gap: 8px; }
 jigsaw-xml .jigsaw-attribute-panel form { display: grid; gap: 10px; }
+jigsaw-xml .jigsaw-attribute-field { display: grid; min-width: 0; gap: 6px; }
+jigsaw-xml .jigsaw-attribute-field-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 6px; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle svg { width: 18px; height: 18px; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-inline-help { margin: 0; }
 jigsaw-xml .jigsaw-attribute-panel input[type="text"], jigsaw-xml .jigsaw-attribute-panel select { width: 100%; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: inherit; }
 jigsaw-xml .jigsaw-attribute-panel [role="alert"] { color: var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute { font: inherit; color: inherit; background: transparent; padding: 0; border: 0; border-radius: 0; max-width: 100%; }

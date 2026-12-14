@@ -70,6 +70,7 @@ describe('editor mappings', () => {
     { nodes: [{ node: 'p', name: 'Paragraph', help: 1 }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'x:a', name: 'A' }] }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 7 }] }] },
+    { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', help: 1 }] }] },
     ...[-1, 0.5, Infinity, NaN, '0'].map(index => ({
       nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', index }] }],
     })),
@@ -122,5 +123,24 @@ describe('editor mappings', () => {
     expect(config.getAttributeIndex('d:doc', 'urn:doc', 'id', null)).toBe(0);
     expect(config.getAttributeIndex('d:doc', 'urn:doc', 'id', 'urn:other')).toBe(2);
     expect(config.getAttributeIndex('doc', null, 'id', null)).toBeUndefined();
+  });
+
+  it('resolves node and attribute help with namespace-aware overrides and ignores empty help', () => {
+    const config = new NodeConfiguration({ nodes: [
+      { node: 'doc', name: 'Document', help: 'General', attributes: [
+        { attribute: 'id', name: 'ID', help: 'Unqualified' },
+        { attribute: 'id', name: 'Other', namespaceURI: 'urn:other', help: 'Qualified' },
+      ] },
+      { node: 'doc', name: 'Scoped', namespaceURI: 'urn:doc', help: 'Scoped help', attributes: [
+        { attribute: 'id', name: 'Scoped ID', help: 'Scoped attribute' },
+        { attribute: 'empty', name: 'Empty', help: '  ' },
+      ] },
+    ] });
+    expect(config.getContextNodeHelp('d:doc', 'urn:doc')).toBe('Scoped help');
+    expect(config.getContextNodeHelp('doc', null)).toBe('General');
+    expect(config.getAttributeHelp('doc', 'urn:doc', 'id', null)).toBe('Scoped attribute');
+    expect(config.getAttributeHelp('doc', 'urn:doc', 'id', 'urn:other')).toBe('Qualified');
+    expect(config.getAttributeHelp('doc', 'urn:doc', 'empty', null)).toBeUndefined();
+    expect(config.getAttributeHelp('doc', 'urn:doc', 'id', 'urn:missing')).toBeUndefined();
   });
 });

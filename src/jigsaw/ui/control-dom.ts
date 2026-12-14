@@ -20,6 +20,27 @@ export function button(label: string, action: () => void, preserveSelection = fa
   return element;
 }
 
+let nextHelpId = 0;
+
+export function helpToggle(label: string, text: string, menu = false, onToggle?: () => void) {
+  const content = node('div', text, 'jigsaw-inline-help');
+  content.id = `jigsaw-inline-help-${++nextHelpId}`;
+  content.hidden = true;
+  content.setAttribute('role', 'status');
+  const toggle = button(label, () => {
+    content.hidden = !content.hidden;
+    toggle.setAttribute('aria-expanded', String(!content.hidden));
+    if (content.hidden) toggle.removeAttribute('aria-describedby');
+    else toggle.setAttribute('aria-describedby', content.id);
+    onToggle?.();
+  }, true, 'help', menu);
+  toggle.className = 'jigsaw-help-toggle';
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', content.id);
+  if (menu) toggle.setAttribute('role', 'menuitem');
+  return { toggle, content };
+}
+
 export function createIcon(name: string): SVGSVGElement {
   const paths: Record<string, string> = {
     save: 'M5 3h12l3 3v15H4V3zm3 0v6h8V3M8 21v-7h8v7',

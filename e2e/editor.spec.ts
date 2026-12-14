@@ -528,6 +528,140 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(category).toBeFocused();
     });
 
+    test('shows configured attribute and element help without narrowing panel fields or losing selection', async ({ localPage: page }) => {
+      await page.setViewportSize({ width: 320, height: 812 });
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"') });
+      const category = page.getByRole('button', { name: 'Edit Category', exact: true });
+      await category.click();
+      const categoryMenu = page.getByRole('menu', { name: 'Edit Category' });
+      const categoryHelp = categoryMenu.getByRole('menuitem', { name: 'Help', exact: true });
+      const originalMenuWidth = (await categoryMenu.boundingBox())!.width;
+      await categoryHelp.focus();
+      await categoryHelp.press('Enter');
+      await expect(categoryHelp).toHaveAttribute('aria-expanded', 'true');
+      await expect(categoryMenu.getByText('Choose the category that best describes this recipe.')).toBeVisible();
+      const menuBox = await categoryMenu.boundingBox();
+      expect(menuBox!.width).toBeCloseTo(originalMenuWidth, 1);
+      expect(menuBox!.x).toBeGreaterThanOrEqual(4);
+      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(316);
+      await categoryHelp.press('Escape');
+      await expect(category).toBeFocused();
+
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first();
+      await selectText(servings, 0, 1);
+      await servings.press('Shift+F10');
+      const servingsMenu = page.getByRole('menu', { name: 'Edit Servings' });
+      const servingsHelp = servingsMenu.getByRole('menuitem', { name: 'Help', exact: true });
+      await servingsHelp.press('Enter');
+      await expect(servingsMenu.getByText('Enter the number of people this recipe serves.')).toBeVisible();
+      await servingsHelp.press('Escape');
+      await expect(servings).toBeFocused();
+      expect(await page.evaluate(() => document.getSelection()!.toString())).toBe('2');
+      await servings.click({ button: 'right' });
+      await page.getByRole('menu', { name: 'Edit Servings' }).getByRole('menuitem', { name: 'Open attributes panel' }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const servingsToggle = panel.getByRole('button', { name: 'Help for Servings', exact: true });
+      const categoryToggle = panel.getByRole('button', { name: 'Help for Category', exact: true });
+      await expect(panel.getByRole('button', { name: 'Help for Preparation time', exact: true })).toHaveCount(0);
+      const servingsInput = panel.getByRole('textbox', { name: 'Servings', exact: true });
+      const timeInput = panel.getByRole('textbox', { name: 'Preparation time', exact: true });
+      const categoryInput = panel.getByRole('combobox', { name: 'Category', exact: true });
+      const before = await Promise.all([servingsInput.boundingBox(), timeInput.boundingBox(), categoryInput.boundingBox()]);
+      expect(before[0]!.width).toBeCloseTo(before[1]!.width, 1);
+      expect(before[2]!.width).toBeCloseTo(before[1]!.width, 1);
+      await servingsToggle.focus();
+      await servingsToggle.press('Enter');
+      await expect(servingsToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(panel.getByText('Enter the number of people this recipe serves.')).toBeVisible();
+      await categoryToggle.click();
+      await expect(panel.getByText('Choose the category that best describes this recipe.')).toBeVisible();
+      expect((await servingsInput.boundingBox())!.width).toBeCloseTo(before[0]!.width, 1);
+      expect((await categoryInput.boundingBox())!.width).toBeCloseTo(before[2]!.width, 1);
+      await panel.getByRole('button', { name: 'Close', exact: true }).click();
+
+      const paragraph = page.locator('.jigsaw-content p').filter({ hasText: 'Fresh.' });
+      await selectText(paragraph, 0, 5);
+      await paragraph.press('Shift+F10');
+      const context = page.getByRole('menu', { name: 'Document actions' });
+      const paragraphGroup = context.getByRole('group', { name: 'Paragraph' });
+      const elementHelp = paragraphGroup.getByRole('menuitem', { name: 'Help', exact: true });
+      const originalContextWidth = (await context.boundingBox())!.width;
+      await elementHelp.click();
+      expect((await context.boundingBox())!.width).toBeCloseTo(originalContextWidth, 1);
+      await expect(paragraphGroup.getByText('Write text and use the formatting controls where appropriate.')).toBeVisible();
+      await expect(context.getByRole('group', { name: 'Recipe' }).getByRole('menuitem', { name: 'Help', exact: true })).toHaveCount(0);
+      await elementHelp.press('Escape');
+      expect(await page.evaluate(() => document.getSelection()!.toString())).toBe('Fresh');
+      expect(await save(page)).toContain('category_id="1"');
+    });
+
+    test('wraps long contextual help without changing menu width', async ({ localPage: page }) => {
+      const config = await page.evaluate(async () => {
+        const config = await (await fetch('/config.json')).json();
+        config.nodes.find((entry: { node: string }) => entry.node === 'recipe').attributes
+          .find((entry: { attribute: string }) => entry.attribute === 'category_id').help = 'Hint: ' + 'x'.repeat(500);
+        config.nodes.find((entry: { node: string }) => entry.node === 'paragraph').help = 'Hint: ' + 'y'.repeat(500);
+        return config;
+      });
+      await page.setViewportSize({ width: 320, height: 812 });
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"'), config });
+      await page.getByRole('button', { name: 'Edit Category', exact: true }).click();
+      const menu = page.getByRole('menu', { name: 'Edit Category' });
+      const width = (await menu.boundingBox())!.width;
+      const help = menu.getByRole('menuitem', { name: 'Help', exact: true });
+      await help.click();
+      expect((await menu.boundingBox())!.width).toBeCloseTo(width, 1);
+      const content = menu.locator('.jigsaw-inline-help');
+      await expect(content).toBeVisible();
+      expect(await content.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      const bounds = await menu.boundingBox();
+      expect(bounds!.x).toBeGreaterThanOrEqual(4);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(316);
+      await help.click();
+      expect((await menu.boundingBox())!.width).toBeCloseTo(width, 1);
+      await page.keyboard.press('Escape');
+
+      const paragraph = page.locator('.jigsaw-content p').filter({ hasText: 'Fresh.' });
+      await selectText(paragraph, 0, 5);
+      const breadcrumb = page.getByRole('navigation', { name: 'Document context' })
+        .locator('details').filter({ has: page.locator('summary', { hasText: 'Paragraph' }) });
+      await breadcrumb.locator('summary').click();
+      const actions = breadcrumb.locator('.jigsaw-menu-actions');
+      await expect.poll(() => actions.evaluate(element => (element as HTMLElement).style.width)).not.toBe('');
+      const breadcrumbWidth = (await actions.boundingBox())!.width;
+      const breadcrumbHelp = actions.getByRole('button', { name: 'Help', exact: true });
+      await breadcrumbHelp.click();
+      expect((await actions.boundingBox())!.width).toBeCloseTo(breadcrumbWidth, 1);
+      const breadcrumbContent = actions.locator('.jigsaw-inline-help');
+      expect(await breadcrumbContent.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    });
+
+    test('keeps contextual help independent between editor instances', async ({ localPage: page }) => {
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"') });
+      await page.evaluate(async () => {
+        const first = document.querySelector('jigsaw-xml') as JigsawXML;
+        const second = document.createElement('jigsaw-xml') as JigsawXML;
+        const ready = new Promise<void>((resolve, reject) => {
+          second.addEventListener('ready', () => resolve(), { once: true });
+          second.addEventListener('error', () => reject(new Error('Second editor failed')), { once: true });
+        });
+        Object.assign(second, { xml: first.xml, schema: first.schema, stylesheet: first.stylesheet, config: first.config });
+        document.querySelector('main')!.append(second);
+        await ready;
+      });
+      const first = page.locator('jigsaw-xml').nth(0);
+      const second = page.locator('jigsaw-xml').nth(1);
+      await first.getByRole('button', { name: 'Edit Category', exact: true }).click();
+      await first.getByRole('menuitem', { name: 'Help', exact: true }).click();
+      await expect(first.getByText('Choose the category that best describes this recipe.')).toBeVisible();
+      await second.getByRole('button', { name: 'Edit Category', exact: true }).click();
+      await expect(first.getByRole('menu')).toHaveCount(0);
+      const help = second.getByRole('menuitem', { name: 'Help', exact: true });
+      await expect(help).toHaveAttribute('aria-expanded', 'false');
+      await help.click();
+      await expect(second.getByText('Choose the category that best describes this recipe.')).toBeVisible();
+    });
+
     test('preserves equivalent integer lexical values until a different choice is made', async ({ localPage: page }) => {
       await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="01"') });
       const category = page.getByRole('button', { name: 'Edit Category', exact: true });

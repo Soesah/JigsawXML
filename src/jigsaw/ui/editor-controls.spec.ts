@@ -79,6 +79,58 @@ it('opens an exclusive keyboard-accessible choice menu and the owning attributes
   controls.dispose();
 });
 
+it('toggles configured attribute help as plain text in the panel and choice menu', () => {
+  const { editor, controls, host, content, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'count', name: 'Count', help: 'Use <b>whole</b> numbers.',
+      values: [{ name: 'Two', value: 2 }, { name: 'Three', value: 3 }] },
+    { attribute: 'id', name: 'ID', help: '   ' },
+  ] }]);
+  controls.openAttributes(documentModel.root);
+  const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Help for Count"]')!;
+  const help = host.querySelector<HTMLElement>(`#${toggle.getAttribute('aria-controls')}`)!;
+  expect(help.hidden).toBe(true);
+  expect(host.querySelector('[aria-label="Help for ID"]')).toBeNull();
+  toggle.click();
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(help.hidden).toBe(false);
+  expect(help.textContent).toBe('Use <b>whole</b> numbers.');
+  expect(help.querySelector('b')).toBeNull();
+  toggle.click();
+  expect(help.hidden).toBe(true);
+  host.querySelector<HTMLButtonElement>('.jigsaw-attribute-panel [aria-label="Close"]')!.click();
+
+  const opener = document.createElement('button');
+  opener.setAttribute('aria-label', 'Edit Count');
+  content.append(opener);
+  const field = attributeFields(documentModel.root, editor.nodeConfig).find(value => value.name === 'count')!;
+  controls.openAttributeChoices(documentModel.root, field, opener, jest.fn());
+  const menu = host.querySelector<HTMLElement>('[role="menu"]')!;
+  const menuHelp = menu.querySelector<HTMLButtonElement>('[aria-label="Help"]')!;
+  menuHelp.click();
+  expect(menuHelp.getAttribute('aria-expanded')).toBe('true');
+  expect(menu.querySelector<HTMLElement>('.jigsaw-inline-help')?.textContent).toBe('Use <b>whole</b> numbers.');
+  expect(menu.isConnected).toBe(true);
+  controls.dispose();
+});
+
+it('shows only the targeted element help in its header-free context group', () => {
+  const { editor, controls, paragraph, host } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'p', name: 'Paragraph', help: 'Write <steps> here.' },
+    { node: 'doc', name: 'Document' }]);
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+  const group = menu.querySelector<HTMLElement>('[aria-label="Paragraph"]')!;
+  const help = group.querySelector<HTMLButtonElement>('[aria-label="Help"]')!;
+  help.click();
+  expect(help.getAttribute('aria-expanded')).toBe('true');
+  expect(group.querySelector('.jigsaw-inline-help')?.textContent).toBe('Write <steps> here.');
+  expect(group.querySelector('.jigsaw-inline-help steps')).toBeNull();
+  expect(menu.querySelector('[aria-label="Document"] [aria-label="Help"]')).toBeNull();
+  expect(menu.querySelector('h2, h3, h4')).toBeNull();
+  controls.dispose();
+});
+
 it('uses labeled selects for restricted integer attributes and preserves unknown values while editing other fields', () => {
   const { editor, controls, host, documentModel } = setup();
   editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
