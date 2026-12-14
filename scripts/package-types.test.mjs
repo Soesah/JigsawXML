@@ -26,7 +26,7 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
       editor.addEventListener('save', event => { const detail: JigsawSaveDetail = event.detail; console.log(detail.xml); });
       editor.addEventListener('error', event => { const detail: JigsawErrorDetail = event.detail; console.log(detail.phase); });
       const config: EditorConfiguration = { nodes: [{ node: 'doc', name: 'Document', attributes: [
-        { attribute: 'id', name: 'ID', index: 0, values: [{ name: 'One', value: 1 }] }
+        { attribute: 'id', name: 'ID', values: [{ name: 'One', value: 1 }] }
       ] }] };
       editor.config = config;
       editor.requestHeaders = { 'X-Editor-Test': 'typed-consumer' };
