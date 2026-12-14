@@ -1,4 +1,15 @@
-import { NodeConfiguration } from './node-configuration';
+import { matchingChoice, NodeConfiguration } from './node-configuration';
+import { SchemaType } from '../schema/definition/schema-definition';
+import { ComplexDocument } from '../document/complex-document';
+import { parseXMLDocument } from '../util/dom.util';
+
+const valueSchema = () => new ComplexDocument(parseXMLDocument('<doc/>'), parseXMLDocument(
+  `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:attribute name="category"><xs:simpleType>
+      <xs:restriction base="xs:integer"><xs:minInclusive value="1"/><xs:maxInclusive value="10"/></xs:restriction>
+    </xs:simpleType></xs:attribute></xs:complexType></xs:element>
+    <xs:element name="value" type="xs:string"/>
+  </xs:schema>`)).schema;
 
 describe('editor mappings', () => {
   it('accepts legacy node labels and optional expanded-name mappings', () => {
@@ -13,6 +24,44 @@ describe('editor mappings', () => {
     expect(config.getMapping('paragraph')).toEqual({ name: 'p', namespaceURI: null });
   });
 
+  it('resolves independent expanded-name value policies and copies caller-owned choices', () => {
+    const choices = [{ name: 'One', value: 1 }];
+    const config = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+      { attribute: 'category', name: 'Category', values: choices },
+      { attribute: 'category', namespaceURI: 'urn:other', name: 'Other', values: [{ name: 'Two', value: 2 }] },
+    ] }]);
+    choices[0].value = 9;
+    expect(config.getAttributeValues('p:doc', 'urn:doc', 'category', null)).toEqual({
+      restrictValues: true, values: [{ name: 'One', value: '1' }],
+    });
+    expect(config.getAttributeValues('q:doc', 'urn:doc', 'category', 'urn:other')?.values[0].value).toBe('2');
+    expect(config.getAttributeValues('doc', null, 'category', 'urn:unknown')).toBeUndefined();
+    expect(matchingChoice({ values: [{ name: 'One', value: ' +01 ' }], restrictValues: true }, '001', SchemaType.Number)).toBe(0);
+  });
+
+  it.each([
+    { values: [] }, { values: [{ name: '', value: 1 }] }, { values: [{ name: 'Bad', value: 1.5 }] },
+    { values: [{ name: 'Bad', value: Number.MAX_SAFE_INTEGER + 1 }] },
+    { values: [{ name: 'Bad', value: '\u0000' }] }, { values: [{ name: 'Bad', value: 'a\nb' }] },
+    { restrictValues: true }, { values: [{ name: 'One', value: 'one' }], restrictValues: 'yes' },
+  ])('rejects malformed or lossy value configuration', options => {
+    expect(() => new NodeConfiguration([{ node: 'value', name: 'Value', ...options }])).toThrow(/editor/i);
+  });
+
+  it('rejects schema conflicts, equivalent duplicate integers and ambiguous policies', () => {
+    const attribute = (values: Array<{ name: string; value: string | number }>, attribute = 'category') =>
+      new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [{ attribute, name: 'Category', values }] }]);
+    expect(() => attribute([{ name: 'Large', value: 11 }]).validateSchema(valueSchema())).toThrow(/at most/);
+    expect(() => attribute([{ name: 'One', value: 1 }, { name: 'Also one', value: '+01' }])
+      .validateSchema(valueSchema())).toThrow(/duplicate/i);
+    expect(() => attribute([{ name: 'Missing', value: 1 }], 'missing').validateSchema(valueSchema())).toThrow(/undeclared/);
+    expect(() => new NodeConfiguration([{ node: 'doc', name: 'Document', values: [{ name: 'Bad', value: 'x' }] }])
+      .validateSchema(valueSchema())).toThrow(/simple/);
+    expect(() => new NodeConfiguration([
+      { node: 'value', name: 'Value', values: [{ name: 'A', value: 'a' }] },
+      { node: 'value', name: 'Again', values: [{ name: 'B', value: 'b' }] },
+    ])).toThrow(/conflicting/i);
+  });
   it.each([
     { nodes: [], mappings: { unknown: { name: 'p' } } },
     { nodes: [], mappings: { bold: { name: 'p:strong' } } },

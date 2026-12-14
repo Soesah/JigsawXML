@@ -56,6 +56,61 @@ Use an attribute's local name and optional `namespaceURI` to distinguish
 namespaced attributes, and optionally set the node's `namespaceURI` to target
 a namespaced element. Unconfigured attributes retain their XML names.
 
+### Labeled values and restrictions
+
+Node and attribute entries accept `values: [{ name, value }]`. `name` is a
+human-readable label; `value` is an XML string or a safe JavaScript integer:
+
+```json
+{
+  "nodes": [{
+    "node": "recipe",
+    "name": "Recipe",
+    "attributes": [{
+      "attribute": "category_id",
+      "name": "Category",
+      "values": [
+        { "name": "Soup", "value": 1 },
+        { "name": "Main course", "value": 2 }
+      ]
+    }]
+  }]
+}
+```
+
+Supplying `values` restricts edits to these choices by default and renders a
+select in the attribute panel. `restrictValues: false` instead offers labeled
+suggestions in a text field while permitting other schema-valid values.
+The same options on a simple-text node add a **Value** picker to its Attributes
+panel and constrain text editing, replacement and structural editing too.
+Values are not labels in the saved XML.
+
+All choices must satisfy the supported XSD type/facets. XML integer values are
+compared numerically (`+01` and `1` denote the same choice); strings match exactly.
+Existing lexical spellings are preserved until intentionally edited. Use strings
+for integers outside JavaScript's safe integer range. Choices must be nonempty,
+uniquely valued, named, single-line XML values; malformed, duplicate, undeclared
+or schema-conflicting choices fail initialization explicitly. Value policies
+require supported simple string/integer content, not mixed or complex markup.
+Replacing ambiguous metadata-bearing content remains protected.
+
+Existing schema-valid XML values outside a restricted list are **preserved** and
+shown as a disabled current option with a notice. Opening the panel or editing
+another field does not replace them. They can be removed if the attribute is
+optional, or explicitly changed to a configured choice; undo restores them.
+Optional presence and XSD-required attributes still behave normally; no first
+choice is automatically inserted. Configuration cannot override XSD constraints.
+Fixed/default declarations remain explicitly unsupported by the XSD parser;
+configuration does not reinterpret or synthesize them.
+
+Use local names and `namespaceURI` to identify values. Omitted node namespace
+retains legacy wildcard label behavior; an explicit URI or `null` scopes it
+exactly and takes precedence over a wildcard entry. Attribute namespaces default
+to `null`, independently of the element namespace. Conflicting value policies
+at the same specificity are rejected. Legacy label arrays still work.
+TypeScript exports `EditorConfiguration`, `NodeConfig`, `AttributeConfig`,
+`ValueChoice` and `ValueConfiguration` from the package.
+
 The `config` property can contain the original array of node labels. To opt in
 to text-editor controls, use an object containing that array as `nodes` and a
 `mappings` object. Each mapping names an XSD element by **local name** and,

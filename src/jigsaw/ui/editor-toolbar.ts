@@ -192,7 +192,8 @@ export class EditorToolbar extends HTMLElement {
     const attributes = this.toolbar.querySelector<HTMLButtonElement>('[data-action="attributes"]');
     if (attributes) {
       attributes.disabled = attributes.getAttribute('aria-expanded') !== 'true' &&
-        !attributeFields(context).some((field) => field.editable || field.present);
+        !attributeFields(context).some((field) => field.editable || field.present) &&
+        !editor.nodeConfig.getNodeValues(context.name, context.namespaceURI);
     }
     const options = this.toolbar.querySelectorAll<HTMLOptionElement>('[data-block]');
     options.forEach((option) => {

@@ -3,6 +3,7 @@ import { ComplexNode } from './elements/complex-node';
 import { SchemaAttribute } from '../schema/definition/schema-attribute';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
 import { validateSimpleValue } from '../schema/definition/schema-simple-type';
+import { NodeConfiguration, ResolvedValues, validateConfiguredValue } from '../node-config/node-configuration';
 
 const XML = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS = 'http://www.w3.org/2000/xmlns/';
@@ -19,6 +20,7 @@ export interface AttributeField {
   type: SchemaType;
   present: boolean;
   value: string;
+  valueOptions?: ResolvedValues;
 }
 
 export interface AttributeValue {
@@ -28,7 +30,7 @@ export interface AttributeValue {
   value: string;
 }
 
-export function attributeFields(node: ComplexNode): AttributeField[] {
+export function attributeFields(node: ComplexNode, config?: NodeConfiguration): AttributeField[] {
   const fields: AttributeField[] = [];
   const seen = new Set<string>();
   const add = (schema: SchemaAttribute, existing?: ComplexAttribute, extraReason: string | null = null) => {
@@ -42,6 +44,7 @@ export function attributeFields(node: ComplexNode): AttributeField[] {
       qualifiedName: existing?.name ?? (schema.namespaceURI === XML ? `xml:${schema.name}` : schema.name),
       required: schema.use === SchemaAttributeUse.Required, editable: !reason, reason,
       type: schema.type, present: !!existing, value: existing?.value ?? '',
+      valueOptions: config?.getAttributeValues(node.name, node.namespaceURI, schema.name, schema.namespaceURI),
     });
   };
   node.schema.attributes.forEach((schema) => add(schema, node.attributes.find((attribute) =>
@@ -58,9 +61,9 @@ export function attributeSignature(node: ComplexNode): string {
   return JSON.stringify(node.attributes.map((attribute) => [attribute.namespaceURI, attribute.name, attribute.value]));
 }
 
-export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
+export function buildAttributes(node: ComplexNode, values: AttributeValue[], config?: NodeConfiguration):
   { attributes: ComplexAttribute[]; changed: boolean } | { error: string } {
-  const fields = attributeFields(node);
+  const fields = attributeFields(node, config);
   if (!fields.some((field) => field.namespaceURI === XML && field.name === 'lang') &&
       values.some((value) => value.namespaceURI === XML && value.name === 'lang')) {
     fields.push({
@@ -97,6 +100,9 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
       schema.name === field.name && schema.namespaceURI === field.namespaceURI)?.simpleType;
     const error = simpleType && validateSimpleValue(value.value, simpleType);
     if (error) return { error: `Attribute '${field.qualifiedName}' ${error}.` };
+    const configuredError = validateConfiguredValue(field.valueOptions, value.value, field.type,
+      field.present ? field.value : undefined);
+    if (configuredError) return { error: `Attribute '${field.qualifiedName}' ${configuredError}.` };
   }
 
   const bindings = new Map<string, string>([['xml', XML]]);

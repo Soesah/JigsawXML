@@ -17,7 +17,8 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     if (role) control.setAttribute('role', role);
     container.append(control);
   };
-  if (attributeFields(target).some((field) => field.editable || field.present)) {
+  if (attributeFields(target).some((field) => field.editable || field.present) ||
+      editor.nodeConfig.getNodeValues(target.name, target.namespaceURI)) {
     add(label('Attributes', 'Attributen'), { type: 'attributes', target });
   }
   for (const name of editor.getInsertableNames(target)) {

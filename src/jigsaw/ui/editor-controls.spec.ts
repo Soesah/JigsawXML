@@ -47,6 +47,50 @@ beforeAll(() => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 
+it('uses labeled selects for restricted integer attributes and preserves unknown values while editing other fields', () => {
+  const { editor, controls, host, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'count', name: 'Count', values: [{ name: 'Two', value: 2 }, { name: 'Three', value: 3 }] },
+  ] }]);
+  controls.openAttributes(documentModel.root, { name: 'count', namespaceURI: null });
+  const select = host.querySelector<HTMLSelectElement>('.jigsaw-attribute-panel select')!;
+  expect(document.activeElement).toBe(select);
+  expect(select.value).toBe('4');
+  expect(select.selectedOptions[0].disabled).toBe(true);
+  expect(select.textContent).toContain('Two');
+  const notice = document.getElementById(select.getAttribute('aria-describedby')!)!;
+  expect(notice.textContent).toContain('preserved');
+  const inputs = host.querySelectorAll<HTMLInputElement>('.jigsaw-attribute-panel input[type=text]');
+  inputs[0].value = 'updated';
+  inputs[0].dispatchEvent(new Event('input'));
+  expect(editor.document.root.attributes.find(attribute => attribute.name === 'count')?.value).toBe('4');
+  select.value = '2';
+  select.dispatchEvent(new Event('change'));
+  expect(editor.document.root.attributes.find(attribute => attribute.name === 'count')?.value).toBe('2');
+  expect(notice.textContent).toBe('');
+  controls.dispose();
+});
+
+it('offers non-restricting suggestions and a node value picker without changing XML on opening', () => {
+  const { editor, controls, host, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'id', name: 'ID', restrictValues: false, values: [{ name: 'Suggested', value: 'suggestion' }] },
+  ] }, { node: 'p', name: 'Paragraph', values: [{ name: 'Greeting', value: 'hello' }, { name: 'Farewell', value: 'bye' }] }]);
+  controls.openAttributes(documentModel.root);
+  expect(host.querySelector('input[list]')).not.toBeNull();
+  expect(host.querySelector('datalist option')?.textContent).toBe('Suggested');
+  expect(editor.canUndo).toBe(false);
+  controls.openAttributes(documentModel.root.firstElementChild);
+  const select = host.querySelector<HTMLSelectElement>('.jigsaw-attribute-panel select')!;
+  expect(select.value).toBe('hello');
+  select.value = 'bye';
+  select.dispatchEvent(new Event('change'));
+  expect(editor.textValue(documentModel.root.firstElementChild)).toBe('bye');
+  editor.undo();
+  expect(editor.textValue(editor.document.root.firstElementChild)).toBe('hello');
+  controls.dispose();
+});
+
 it('opens find with editor shortcuts, leaves IME and dialog fields alone, and restores toolbar focus', () => {
   const { controls, host, paragraph } = setup();
   const press = (target: HTMLElement, key: string, extra: KeyboardEventInit = {}) => {

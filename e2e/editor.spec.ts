@@ -302,6 +302,43 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toBe('<value code="B2">best</value>');
     });
 
+    test('edits labeled category choices, preserves unlisted values, and restores them through history', async ({ localPage: page }) => {
+      await mount(page);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const category = panel.getByRole('combobox', { name: 'Category', exact: true });
+      await expect(category).toHaveValue('1');
+      await expect(category.locator('option:checked')).toHaveText('Soup');
+      const original = await save(page);
+      await category.selectOption({ label: 'Main course' });
+      expect(await save(page)).toContain('category_id="2"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(original);
+      await expect(category).toHaveValue('1');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(category).toHaveValue('2');
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="99"') });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      await expect(category).toHaveValue('99');
+      await expect(panel.getByRole('status')).toContainText('preserved');
+      await panel.getByLabel('URL name', { exact: true }).fill('changed');
+      expect(await save(page)).toContain('category_id="99"');
+      await category.selectOption({ label: 'Dessert' });
+      expect(await save(page)).toContain('category_id="3"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('category_id="99"');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('reports conflicting configured choices as initialization errors', async ({ localPage: page }) => {
+      expect(await page.evaluate(() => window.harness.mount({ config: [{ node: 'recipe', name: 'Recipe', attributes: [
+        { attribute: 'category_id', name: 'Category', values: [{ name: 'Bad', value: 'not-an-integer' }] },
+      ] }] }))).toBe('error');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([
+        expect.objectContaining({ phase: 'initialize', message: expect.stringContaining('integer') }),
+      ]);
+    });
+
     test('reports unsupported schema constructs instead of silently accepting them', async ({ localPage: page }) => {
       const schema = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="recipe"><xs:simpleType>' +
         '<xs:restriction base="xs:string"><xs:pattern value="[a-z]+"/></xs:restriction></xs:simpleType></xs:element></xs:schema>';

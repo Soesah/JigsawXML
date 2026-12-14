@@ -1,4 +1,18 @@
-export interface NodeConfig {
+import { SchemaDocument } from '../schema/schema-document';
+import { SchemaType } from '../schema/definition/schema-definition';
+import { validateSimpleValue } from '../schema/definition/schema-simple-type';
+
+export interface ValueChoice { name: string; value: string | number }
+export interface ValueConfiguration {
+  values?: ValueChoice[];
+  /** Defaults to true when values are supplied; false offers suggestions only. */
+  restrictValues?: boolean;
+}
+export interface ResolvedValues {
+  values: Array<{ name: string; value: string }>;
+  restrictValues: boolean;
+}
+export interface NodeConfig extends ValueConfiguration {
   node: string;
   name: string;
   help?: string;
@@ -6,7 +20,7 @@ export interface NodeConfig {
   attributes?: AttributeConfig[];
 }
 
-export interface AttributeConfig {
+export interface AttributeConfig extends ValueConfiguration {
   attribute: string;
   name: string;
   namespaceURI?: string | null;
@@ -28,6 +42,25 @@ export interface SplitItemMapping {
   container: ElementMapping;
   item: ElementMapping;
   content: ElementMapping;
+}
+
+type InputMapping = { name: string; namespaceURI?: string | null };
+export interface EditorConfiguration {
+  nodes: NodeConfig[];
+  mappings?: Partial<Record<TextEditorRole, InputMapping>>;
+  splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping }>;
+}
+
+export function matchingChoice(options: ResolvedValues, value: string, type: SchemaType): number {
+  return options.values.findIndex(choice => type === SchemaType.Number &&
+    /^[ \t\r\n]*[+-]?\d+[ \t\r\n]*$/.test(value) && /^[ \t\r\n]*[+-]?\d+[ \t\r\n]*$/.test(choice.value)
+    ? BigInt(choice.value) === BigInt(value.trim()) : choice.value === value);
+}
+
+export function validateConfiguredValue(options: ResolvedValues | undefined, value: string,
+  type: SchemaType, original?: string): string | null {
+  return !options?.restrictValues || value === original || matchingChoice(options, value, type) >= 0
+    ? null : 'must be one of the configured values';
 }
 
 export class NodeConfiguration {
@@ -52,7 +85,32 @@ export class NodeConfiguration {
       }))))) {
       throw new Error('Editor configuration must contain valid node labels, optional help and attribute labels.');
     }
-    this.config = nodes as NodeConfig[];
+    const policyKeys = new Set<string>();
+    const options = (entry: ValueConfiguration, key: string): ValueConfiguration => {
+      if (entry.restrictValues !== undefined && typeof entry.restrictValues !== 'boolean') {
+        throw new Error('Editor restrictValues must be a boolean.');
+      }
+      if (entry.values === undefined) {
+        if (entry.restrictValues !== undefined) throw new Error('Editor restrictValues requires values.');
+        return {};
+      }
+      if (!Array.isArray(entry.values) || !entry.values.length || entry.values.some(choice =>
+        !choice || typeof choice !== 'object' || typeof choice.name !== 'string' || !choice.name.trim() ||
+        (typeof choice.value !== 'string' && !(typeof choice.value === 'number' && Number.isSafeInteger(choice.value))) ||
+        /[\r\n]|[^\u0009\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(String(choice.value)))) {
+        throw new Error('Editor values must be nonempty name/value pairs with single-line XML strings or safe integers.');
+      }
+      if (policyKeys.has(key)) throw new Error('Conflicting editor value configurations for the same expanded name.');
+      policyKeys.add(key);
+      return { values: entry.values.map(choice => ({ name: choice.name, value: choice.value })),
+        restrictValues: entry.restrictValues ?? true };
+    };
+    this.config = (nodes as NodeConfig[]).map(entry => {
+      const key = JSON.stringify([entry.node.split(':').pop(), entry.namespaceURI !== undefined, entry.namespaceURI || null]);
+      return { ...entry, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
+        ...attribute, ...options(attribute, `${key}\0${attribute.namespaceURI || ''}\0${attribute.attribute}`),
+      })) };
+    });
     if (object?.splitItems !== undefined) {
       if (!Array.isArray(object.splitItems)) throw new Error('Editor splitItems must be an array.');
       this.splitItems = object.splitItems.map((entry: unknown) => {
@@ -107,15 +165,71 @@ export class NodeConfiguration {
     return this.config.filter((entry) => !!entry.help?.trim());
   }
 
+  private matchingNodes(nodeName: string, namespaceURI: string | null): NodeConfig[] {
+    const candidates = this.config.filter(entry =>
+      entry.node.split(':').pop() === nodeName.split(':').pop() &&
+      (entry.namespaceURI === undefined || (entry.namespaceURI || null) === namespaceURI));
+    return [...candidates.filter(entry => entry.namespaceURI !== undefined),
+      ...candidates.filter(entry => entry.namespaceURI === undefined)];
+  }
+
+  private resolveValues(config?: ValueConfiguration): ResolvedValues | undefined {
+    return config?.values && { values: config.values.map(choice => ({ name: choice.name, value: String(choice.value) })),
+      restrictValues: config.restrictValues !== false };
+  }
+
+  public getNodeValues(name: string, namespaceURI: string | null): ResolvedValues | undefined {
+    return this.resolveValues(this.matchingNodes(name, namespaceURI).find(entry => entry.values));
+  }
+
+  public getAttributeValues(nodeName: string, nodeNamespace: string | null,
+    name: string, namespaceURI: string | null): ResolvedValues | undefined {
+    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
+      const attribute = entry.attributes?.find(item =>
+        item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.values);
+      if (attribute) return this.resolveValues(attribute);
+    }
+    return undefined;
+  }
+
+  public validateSchema(schema: SchemaDocument): void {
+    const validate = (config: ValueConfiguration, type: SchemaType,
+      simpleType: Parameters<typeof validateSimpleValue>[1] | undefined, description: string, unsupported?: string | null) => {
+      const resolved = this.resolveValues(config)!;
+      if (unsupported || (type !== SchemaType.String && type !== SchemaType.Number)) {
+        throw new Error(`Editor values for ${description} require a supported simple string/integer type.`);
+      }
+      const seen = new Set<string>();
+      for (const choice of resolved.values) {
+        const error = validateSimpleValue(choice.value, simpleType ?? { type, restrictions: [] });
+        if (error) throw new Error(`Editor value '${choice.name}' for ${description} ${error}.`);
+        const key = type === SchemaType.Number ? BigInt(choice.value).toString() : choice.value;
+        if (seen.has(key)) throw new Error(`Duplicate editor value for ${description}.`);
+        seen.add(key);
+      }
+    };
+    for (const entry of this.config) {
+      if (!entry.values && !entry.attributes?.some(attribute => attribute.values)) continue;
+      const elements = schema.elements.filter(element =>
+        element.name === entry.node.split(':').pop() &&
+        (entry.namespaceURI === undefined || (entry.namespaceURI || null) === element.namespaceURI));
+      if (!elements.length) throw new Error(`Editor values refer to unknown element '${entry.node}'.`);
+      for (const element of elements) {
+        if (entry.values) validate(entry, element.valueType, element.simpleType, `element '${entry.node}'`);
+        for (const attribute of entry.attributes ?? []) {
+          if (!attribute.values) continue;
+          const definition = element.attributes.find(item =>
+            item.name === attribute.attribute && item.namespaceURI === (attribute.namespaceURI || null));
+          if (!definition) throw new Error(`Editor values refer to undeclared attribute '${attribute.attribute}'.`);
+          validate(attribute, definition.type, definition.simpleType, `attribute '${attribute.attribute}'`, definition.unsupportedReason);
+        }
+      }
+    }
+  }
+
   public getAttributePrettyName(nodeName: string, nodeNamespace: string | null, attributeName: string,
     attributeNamespace: string | null, fallback: string): string {
-    const localName = nodeName.split(':').pop();
-    const candidates = this.config.filter((entry) =>
-      (entry.node === nodeName || entry.node === localName) &&
-      (entry.namespaceURI === undefined || (entry.namespaceURI || null) === nodeNamespace));
-    const ordered = [...candidates.filter((entry) => entry.namespaceURI !== undefined),
-      ...candidates.filter((entry) => entry.namespaceURI === undefined)];
-    for (const candidate of ordered) {
+    for (const candidate of this.matchingNodes(nodeName, nodeNamespace)) {
       const attribute = candidate.attributes?.find((item) =>
         item.attribute === attributeName && (item.namespaceURI || null) === attributeNamespace);
       if (attribute) return attribute.name;

@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added typed, namespace-aware labeled choices and optional suggestions for simple node/attribute values, schema-checked restriction enforcement, preserved unlisted values and immediate select-based editing/history.
 - Added a unified checked-artifact GitHub Actions test/release pipeline with npm trusted publishing, GitHub Packages, explicit partial-release recovery and package regressions; renamed the approved public package to `@soesah/jigsaw-xml`.
 - Cleaned declaration output and limited it to the public entry point so packages do not retain obsolete Vue or test declarations.
 - Added production-library Playwright coverage and CI for Chromium, Firefox and WebKit, testing native/fallback XSLT, schema-constrained edits, XML preservation, selections, composition and shortcuts without external services.

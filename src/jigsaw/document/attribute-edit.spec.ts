@@ -2,6 +2,7 @@ import { ComplexDocument } from './complex-document';
 import { attributeFields, attributeSignature, AttributeValue } from './attribute-edit';
 import { JigsawEditor } from '../jigsaw-editor';
 import { parseXMLDocument } from '../util/dom.util';
+import { NodeConfiguration } from '../node-config/node-configuration';
 
 const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:doc"
   xmlns:xml="http://www.w3.org/XML/1998/namespace" targetNamespace="urn:doc" attributeFormDefault="qualified">
@@ -27,6 +28,27 @@ const values = (editor: JigsawEditor): AttributeValue[] =>
     .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
 
 describe('attribute editing', () => {
+  it('restricts configured choices by expanded name without changing unlisted existing values or their lexical form', () => {
+    const xml = '<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" note="old"/>';
+    const editor = make(xml);
+    editor.nodeConfig = new NodeConfiguration([{ node: 'doc', namespaceURI: 'urn:doc', name: 'Document', attributes: [
+      { attribute: 'id', namespaceURI: 'urn:doc', name: 'ID', values: [{ name: 'One', value: 1 }, { name: 'Two', value: 2 }] },
+    ] }]);
+    const node = editor.document.root;
+    const updates = values(editor);
+    updates.find(field => field.name === 'note')!.value = 'new';
+    expect(editor.editAttributes(node, updates, attributeSignature(node), null)).toBeNull();
+    expect(node.attributes.find(field => field.name === 'd:id')!.value).toBe('3');
+    updates.find(field => field.name === 'id')!.value = '4';
+    expect(editor.editAttributes(node, updates, attributeSignature(node), null)).toMatch(/configured values/);
+    updates.find(field => field.name === 'id')!.value = '+02';
+    expect(editor.editAttributes(node, updates, attributeSignature(node), null)).toBeNull();
+    expect(node.attributes.find(field => field.name === 'd:id')!.value).toBe('+02');
+    editor.undo();
+    expect(editor.document.getXML().documentElement.getAttributeNS('urn:doc', 'id')).toBe('3');
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(xml);
+  });
   it('updates and adds supported attributes while preserving metadata and undo', () => {
     const xml = '<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" note="old" fixed="constant"/>';
     const editor = make(xml);

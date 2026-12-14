@@ -116,3 +116,23 @@ it('accepts a browser trailing placeholder after typing but rejects unmapped lin
   expect(model.getXML().documentElement.textContent).toBe('good');
   expect(editor.canUndo).toBe(false);
 });
+
+it('enforces simple-element choices in typing, replacements and whole-value editing while preserving CDATA and undo', () => {
+  const model = new ComplexDocument(parseXMLDocument('<value><![CDATA[good]]></value>'), parseXMLDocument(schema));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document: model, subscribers: [],
+    nodeConfig: new NodeConfiguration([{ node: 'value', name: 'Value', values: [{ name: 'Best', value: 'best' }] }]) });
+  const element = document.createElement('span');
+  element.dataset.editorNodeId = model.root.uuid;
+  element.addEventListener('input', event => editor.handleInput(event));
+  element.textContent = 'nope';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertText' }));
+  expect(model.getXML().documentElement.textContent).toBe('good');
+  expect(editor.canUndo).toBe(false);
+  expect(editor.replaceAllText('good', 'nope')).toBe(0);
+  expect(editor.setNodeValue(model.root, 'nope', null)).toMatch(/configured values/);
+  expect(editor.setNodeValue(model.root, 'best', null)).toBeNull();
+  expect(new XMLSerializer().serializeToString(model.getXML())).toBe('<value><![CDATA[best]]></value>');
+  editor.undo();
+  expect(new XMLSerializer().serializeToString(model.getXML())).toBe('<value><![CDATA[good]]></value>');
+});

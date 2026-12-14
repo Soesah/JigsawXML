@@ -7,6 +7,7 @@ import {
   InlineRole,
   BlockRole,
   ElementMapping,
+  validateConfiguredValue,
 } from './node-config/node-configuration';
 import { DOMSelection } from './selection/selection';
 import { KeyUtil } from './util/key.util';
@@ -269,9 +270,8 @@ export class JigsawEditor extends EventEmitter {
       return;
     }
     for (const update of updates) {
-      if (!update.node.schema.simpleType) continue;
       const value = update.children.map((child) => typeof child === 'string' ? child : this.textValue(child)).join('');
-      const error = validateSimpleValue(value, update.node.schema.simpleType);
+      const error = this.nodeValueError(update.node, value);
       if (error) {
         const selection = this.pendingInput?.selection ?? { id, offset: 0 };
         this.pendingInput = null;
@@ -435,6 +435,11 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private inlinePlan(role: InlineRole): InlinePlan | null {
+    const plan = this.buildInlinePlan(role);
+    return plan && !this.valueTreeError(plan.parent, plan.children) ? plan : null;
+  }
+
+  private buildInlinePlan(role: InlineRole): InlinePlan | null {
     const mapping = this.nodeConfig.getMapping(role);
     const selection = document.getSelection();
     if (!mapping || !selection?.rangeCount || this.composing) return null;
@@ -690,7 +695,7 @@ export class JigsawEditor extends EventEmitter {
     if (!content.acceptsChildren(content.childNodes)) return null;
     const siblings = [...parent.childNodes];
     siblings[current.index] = replacement;
-    if (!parent.acceptsChildren(siblings)) return null;
+    if (!parent.acceptsChildren(siblings) || this.valueTreeError(replacement)) return null;
     return { parent, current, replacement, content };
   }
 
@@ -725,7 +730,7 @@ export class JigsawEditor extends EventEmitter {
       .filter((schema) => {
         const child = createInsertableNode(this.document.schema, schema.name, parent, [], schema.namespaceURI);
         return this.document.schema.elements.filter((item) => item.name === schema.name).length === 1 &&
-          child !== null && insertionIndex(parent, child) !== null;
+          child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null;
       })
       .map((schema) => schema.name);
   }
@@ -772,7 +777,7 @@ export class JigsawEditor extends EventEmitter {
       return 'This element or its attributes have changed. Reopen the panel.';
     }
     node = current;
-    const result = buildAttributes(node, values);
+    const result = buildAttributes(node, values, this.nodeConfig);
     if ('error' in result) return result.error;
     if (!result.changed) return null;
     const snapshot = this.snapshot();
@@ -783,6 +788,46 @@ export class JigsawEditor extends EventEmitter {
     const target = selection && this.document.root.getComplexNode(selection.id) ? selection : { id: node.uuid, offset: 0 };
     this.emit('changedDocument', target);
     return null;
+  }
+
+  public setNodeValue(node: ComplexNode, value: string, selection: EditorSelection | null): string | null {
+    if (!this.liveNode(node)) return 'This element has changed. Reopen the panel.';
+    if ((node.schema.valueType !== SchemaType.String && node.schema.valueType !== SchemaType.Number) ||
+        node.childNodes.length > 1 || node.childNodes.some(child => !isText(child))) {
+      return 'This element value cannot be replaced without losing XML content.';
+    }
+    if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(value)) {
+      return 'This value contains invalid XML characters.';
+    }
+    const error = this.nodeValueError(node, value);
+    if (error) return `Element '${node.name}' ${error}.`;
+    if (this.textValue(node) === value) return null;
+    const snapshot = this.snapshot();
+    snapshot.selection = selection;
+    this.recordHistory(snapshot);
+    const text = node.childNodes.find(isText) ?? new ComplexText('', node, 0);
+    text.value = value;
+    node.setChildNodes([text]);
+    this.emit('editError', null);
+    this.emit('changedDocument', { id: node.uuid, offset: value.length });
+    return null;
+  }
+
+  private nodeValueError(node: ComplexNode, value: string): string | null {
+    const type = node.schema.valueType;
+    const simpleType = node.schema.simpleType ??
+      (type === SchemaType.String || type === SchemaType.Number ? { type, restrictions: [] } : undefined);
+    const schemaError = simpleType && validateSimpleValue(value, simpleType);
+    if (schemaError) return schemaError;
+    const original = this.document.root.getComplexNode(node.uuid);
+    return validateConfiguredValue(this.nodeConfig?.getNodeValues(node.name, node.namespaceURI),
+      value, node.schema.valueType, original ? this.textValue(original) : undefined);
+  }
+
+  private valueTreeError(node: ComplexNode, children: ComplexNodes[] = node.childNodes): string | null {
+    const value = children.map(child => isText(child) ? child.value : isElement(child) ? this.textValue(child) : '').join('');
+    return this.nodeValueError(node, value) ??
+      children.filter(isElement).map(child => this.valueTreeError(child)).find(error => error !== null) ?? null;
   }
 
   private liveNode(node: ComplexNode): ComplexNode | null {
@@ -866,10 +911,9 @@ export class JigsawEditor extends EventEmitter {
     });
     for (const node of updates.keys()) {
       const parent = node.parentNode!;
-      if (!parent.schema.simpleType) continue;
       const value = parent.childNodes.map((child) => isText(child)
         ? updates.get(child)?.value ?? child.value : isElement(child) ? this.textValue(child) : '').join('');
-      const error = validateSimpleValue(value, parent.schema.simpleType);
+      const error = this.nodeValueError(parent, value);
       if (error) { this.emit('editError', `Element '${parent.name}' ${error}.`); return 0; }
     }
     this.recordHistory(this.snapshot());
@@ -889,7 +933,7 @@ export class JigsawEditor extends EventEmitter {
     this.emit('save', new XMLSerializer().serializeToString(this.document.getXML()));
   }
 
-  private textValue(node: ComplexNode): string {
+  public textValue(node: ComplexNode): string {
     return node.childNodes.map((child) =>
       isText(child) ? child.value : isElement(child) ? this.textValue(child) : '',
     ).join('');
@@ -1031,7 +1075,7 @@ export class JigsawEditor extends EventEmitter {
     next.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
     const children = [...parent.childNodes];
     children.splice(node.index + 1, 0, next);
-    if (!parent.acceptsChildren(children)) return false;
+    if (!parent.acceptsChildren(children) || this.valueTreeError(node, head[0]) || this.valueTreeError(next, tail[1])) return false;
     this.recordHistory(this.snapshot());
     node.setChildNodes(head[0]);
     next.setChildNodes(tail[1]);
@@ -1064,6 +1108,7 @@ export class JigsawEditor extends EventEmitter {
     nextContent.setAttributes(content.attributes.map((attribute) =>
       new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
     nextContent.setChildNodes(tail[1]);
+    if (this.valueTreeError(content, head[0]) || this.valueTreeError(nextContent)) return false;
     if (!next.acceptsChildren([nextContent])) return false;
     next.setChildNodes([nextContent]);
     const children = [...container.childNodes];
@@ -1125,6 +1170,7 @@ export class JigsawEditor extends EventEmitter {
     validateDocument(xml, this.document.schema);
     await ensureXsltProcessor();
     this.nodeConfig = new NodeConfiguration(config);
+    this.nodeConfig.validateSchema(this.document.schema);
     for (const role of this.nodeConfig.getMappedRoles()) {
       const mapping = this.nodeConfig.getMapping(role)!;
       if (!this.document.schema.elements.some((element) =>

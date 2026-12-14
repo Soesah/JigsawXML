@@ -9,6 +9,7 @@ import './editor-toolbar';
 import { ToolbarAction } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
 import logo from '../assets/front-crafter.svg';
+import { valueControl } from './value-control';
 
 export class EditorControls {
   readonly element = node('div', undefined, 'jigsaw-controls');
@@ -405,7 +406,7 @@ export class EditorControls {
       : this.content?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
     this.rememberSelection();
     let original = attributeSignature(target);
-    const fields = attributeFields(target);
+    const fields = attributeFields(target, this.editor.nodeConfig);
     const panel = node('aside', undefined, 'jigsaw-attribute-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', this.label('Attributes', 'Attributen'));
@@ -432,12 +433,12 @@ export class EditorControls {
     const error = node('p');
     error.setAttribute('role', 'alert');
     const errors = new Map<string, string>();
-    const controls = new Map<AttributeField, HTMLInputElement[]>();
-    const update = (source: HTMLInputElement, changed: AttributeField) => {
-      const start = source.type === 'text' ? source.selectionStart : null;
-      const end = source.type === 'text' ? source.selectionEnd : null;
+    const controls = new Map<AttributeField, Array<HTMLInputElement | HTMLSelectElement>>();
+    const update = (source: HTMLInputElement | HTMLSelectElement, changed: AttributeField) => {
+      const start = source instanceof HTMLInputElement && source.type === 'text' ? source.selectionStart : null;
+      const end = source instanceof HTMLInputElement && source.type === 'text' ? source.selectionEnd : null;
       const key = `${changed.namespaceURI ?? ''}\0${changed.name}`;
-      const values = attributeFields(target).filter((field) => field.editable).map((field) => {
+      const values = attributeFields(target, this.editor.nodeConfig).filter((field) => field.editable).map((field) => {
         const value = field.name === changed.name && field.namespaceURI === changed.namespaceURI ? changed : field;
         return { name: value.name, namespaceURI: value.namespaceURI, present: value.present, value: value.value };
       });
@@ -454,24 +455,41 @@ export class EditorControls {
       error.textContent = [...errors.values()].join(' ');
       if (source.isConnected && !source.disabled) {
         source.focus({ preventScroll: true });
-        if (start !== null && end !== null) source.setSelectionRange(start, end);
+        if (source instanceof HTMLInputElement && start !== null && end !== null) source.setSelectionRange(start, end);
       }
     };
-    let focusInput: HTMLInputElement | null = null;
+    let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
+    const nodeOptions = this.editor.nodeConfig.getNodeValues(target.name, target.namespaceURI);
+    if (nodeOptions) {
+      const label = node('label');
+      label.append(node('span', this.label('Value', 'Waarde')));
+      const { control, extra, refresh } = valueControl(nodeOptions, this.editor.textValue(target), target.schema.valueType, this.locale);
+      control.disabled = target.childNodes.length > 1 || target.childNodes.some(child => !isText(child));
+      control.addEventListener(control instanceof HTMLSelectElement ? 'change' : 'input', () => {
+        const result = this.editor.setNodeValue(target, control.value, this.savedSelection);
+        error.textContent = result ?? '';
+        control.setAttribute('aria-invalid', String(!!result));
+        if (!result) refresh(control.value);
+        control.focus({ preventScroll: true });
+      });
+      label.append(control);
+      form.append(label, extra);
+    }
     for (const field of fields) {
       const label = node('label');
       label.append(node('span', this.editor.nodeConfig.getAttributePrettyName(target.name, target.namespaceURI,
         field.name, field.namespaceURI, field.qualifiedName)));
-      const input = node('input');
+      const { control: input, extra, refresh } = valueControl(field.valueOptions, field.value, field.type, this.locale);
+      refresh(field.value, field.present);
       controls.set(field, [input]);
-      input.type = 'text';
-      input.value = field.value.replace(/\r/g, '\\r').replace(/\n/g, '\\n');
-      input.disabled = !field.editable || (!field.present && !field.required) || /[\r\n]/.test(field.value);
+      input.disabled = !field.editable || (!field.present && !field.required) ||
+        (input instanceof HTMLInputElement && /[\r\n]/.test(field.value));
       input.required = field.required;
-      input.addEventListener('input', () => {
+      input.addEventListener(input instanceof HTMLSelectElement ? 'change' : 'input', () => {
         field.value = input.value;
         if (field.required) field.present = true;
         update(input, field);
+        refresh(field.value, field.present);
       });
       input.addEventListener('beforeinput', (event) => {
         const data = (event as InputEvent).data;
@@ -480,7 +498,8 @@ export class EditorControls {
         }
       });
       input.addEventListener('paste', (event) => {
-        if (!event.clipboardData || /[\r\n]/.test(event.clipboardData.getData('text/plain'))) {
+        const clipboard = (event as ClipboardEvent).clipboardData;
+        if (!clipboard || /[\r\n]/.test(clipboard.getData('text/plain'))) {
           event.preventDefault(); error.textContent = this.label('Pasting line breaks is not supported.', 'Plakken met regeleinden wordt niet ondersteund.');
         }
       });
@@ -488,10 +507,10 @@ export class EditorControls {
         event.preventDefault(); error.textContent = this.label('Dropping text into this field is not supported.', 'Slepen naar dit veld wordt niet ondersteund.');
       });
       label.append(input);
-      form.append(label);
+      form.append(label, extra);
       if (field.namespaceURI) form.append(node('small', field.namespaceURI));
       if (field.reason) form.append(node('small', field.reason));
-      if (field.editable && /[\r\n]/.test(field.value)) {
+      if (field.editable && input instanceof HTMLInputElement && /[\r\n]/.test(field.value)) {
         form.append(node('small', this.label('Values containing line breaks cannot be edited here.',
           'Waarden met regeleinden kunnen hier niet worden bewerkt.')));
       }
@@ -503,8 +522,9 @@ export class EditorControls {
         checkbox.checked = field.present;
         checkbox.addEventListener('change', () => {
           field.present = checkbox.checked;
-          input.disabled = !field.present || /[\r\n]/.test(field.value);
+          input.disabled = !field.present || (input instanceof HTMLInputElement && /[\r\n]/.test(field.value));
           update(checkbox, field);
+          refresh(field.value, field.present);
         });
         presence.append(checkbox, document.createTextNode(this.label(' Present', ' Aanwezig')));
         form.append(presence);
@@ -514,9 +534,9 @@ export class EditorControls {
     form.append(error);
     form.addEventListener('submit', (event) => event.preventDefault());
     body.append(form);
-    const initial = focusInput ?? form.querySelector<HTMLInputElement>('input:not(:disabled)') ?? closeButton;
+    const initial = focusInput ?? form.querySelector<HTMLInputElement | HTMLSelectElement>('input:not(:disabled), select:not(:disabled)') ?? closeButton;
     initial.focus();
-    if (focusInput) (focusInput as HTMLInputElement).select();
+    if (focusInput instanceof HTMLInputElement) focusInput.select();
   }
 
   private applyTheme(): void {

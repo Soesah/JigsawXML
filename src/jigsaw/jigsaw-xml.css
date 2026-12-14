@@ -4,6 +4,7 @@
   font-style: normal; font-weight: 400; font-display: swap;
 }
 jigsaw-xml {
+  color-scheme: light;
   --foreground: #24292f; --background: #fff; --surface: #f6f8fa; --border: #b8c2cc;
   --border-subtle: #d5dce3; --input-border: #8c959f; --hover: #e6ebf0;
   --selected: #dcefd0; --selected-border: #6fae45; --accent: #2f6b12;
@@ -137,7 +138,7 @@ jigsaw-xml .jigsaw-attribute-panel header h3 { margin: 0; }
 jigsaw-xml .jigsaw-attribute-panel label { display: grid; gap: 6px; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-presence { display: flex; align-items: center; gap: 8px; }
 jigsaw-xml .jigsaw-attribute-panel form { display: grid; gap: 10px; }
-jigsaw-xml .jigsaw-attribute-panel input[type="text"] { width: 100%; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: light; }
+jigsaw-xml .jigsaw-attribute-panel input[type="text"], jigsaw-xml .jigsaw-attribute-panel select { width: 100%; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: inherit; }
 jigsaw-xml .jigsaw-attribute-panel [role="alert"] { color: var(--error); }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-dialog-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; padding: 6px; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-dialog-close svg { width: 18px; height: 18px; }
