@@ -90,6 +90,11 @@ it('localizes optional attribute presence descriptions', () => {
   const language = settings.querySelectorAll('select')[1];
   language.value = 'nl';
   language.dispatchEvent(new Event('change'));
+  expect(settings.getAttribute('aria-label')).toBe('Instellingen');
+  expect(settings.querySelector('h3')!.textContent).toBe('Instellingen');
+  expect(settings.querySelector('[aria-label="Sluiten"]')).not.toBeNull();
+  expect(settings.textContent).toContain('Spellingcontrole inschakelen');
+  expect(language.value).toBe('nl');
   settings.close();
   controls.openAttributes(documentModel.root);
   const presence = host.querySelector<HTMLInputElement>('[aria-label="Aanwezigheid van count"]')!;
@@ -520,7 +525,7 @@ it('updates localized word count in the breadcrumb bar without losing focused me
   const language = settings.querySelectorAll('select')[1];
   language.value = 'nl'; language.dispatchEvent(new Event('change'));
   expect(count.textContent).toBe('Woorden: 1');
-  settings.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
+  settings.querySelector<HTMLButtonElement>('[aria-label="Sluiten"]')!.click();
   const summary = host.querySelector<HTMLElement>('.jigsaw-breadcrumbs summary')!;
   summary.focus();
   editor.replaceAllText('hello', 'hello world');
@@ -581,7 +586,7 @@ it('uses Document info consistently in the menu and dialog while retaining Dutch
   const language = host.querySelectorAll<HTMLSelectElement>('dialog[open] select')[1];
   language.value = 'nl'; language.dispatchEvent(new Event('change'));
   expect(host.querySelector('[aria-label="Documentinformatie"]')).not.toBeNull();
-  host.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Close"]')!.click();
+  host.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Sluiten"]')!.click();
   host.querySelector<HTMLButtonElement>('[aria-label="Documentinformatie"]')!.click();
   expect(host.querySelector('dialog[open] caption')?.textContent).toBe('Blokniveau-elementen');
   expect(host.querySelector('dialog[open] thead')?.textContent).toBe('ElementXML-naamAantal');

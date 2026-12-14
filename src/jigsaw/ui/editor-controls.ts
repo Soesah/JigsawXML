@@ -858,7 +858,9 @@ export class EditorControls {
     const { dialog, body } = this.dialog(this.label('Settings', 'Instellingen'));
     const form = node('form', undefined, 'jigsaw-dialog-form');
     form.addEventListener('submit', (event) => event.preventDefault());
-    const themeLabel = node('label', this.label('Appearance', 'Weergave'));
+    const themeLabel = node('label');
+    const themeText = node('span', this.label('Appearance', 'Weergave'));
+    themeLabel.append(themeText);
     const theme = node('select');
     for (const [value, en, nl] of [
       ['system', 'System', 'Systeem'], ['light', 'Light', 'Licht'], ['dark', 'Dark', 'Donker'],
@@ -868,13 +870,14 @@ export class EditorControls {
     theme.value = this.theme;
     theme.addEventListener('change', () => { this.theme = theme.value as typeof this.theme; this.applyTheme(); });
     themeLabel.append(theme);
-    const languageLabel = node('label', this.label('Language', 'Taal'));
+    const languageLabel = node('label');
+    const languageText = node('span', this.label('Language', 'Taal'));
+    languageLabel.append(languageText);
     const language = node('select');
     for (const [value, name] of [['en', 'English'], ['nl', 'Nederlands']]) {
       const option = node('option', name); option.value = value; language.append(option);
     }
     language.value = this.locale;
-    language.addEventListener('change', () => { this.locale = language.value as 'en' | 'nl'; this.build(); });
     languageLabel.append(language);
     const checkbox = (text: string, checked: boolean, update: (value: boolean) => void) => {
       const label = node('label', undefined, 'jigsaw-checkbox-label'); const input = node('input');
@@ -882,13 +885,29 @@ export class EditorControls {
       input.addEventListener('change', () => update(input.checked));
       label.append(input, node('span', text)); return label;
     };
-    form.append(themeLabel, languageLabel,
-      checkbox(this.label('Enable spellcheck', 'Spellingcontrole inschakelen'), this.spellcheck, (value) => {
+    const spellcheck = checkbox(this.label('Enable spellcheck', 'Spellingcontrole inschakelen'), this.spellcheck, (value) => {
         this.spellcheck = value; if (this.content) this.content.spellcheck = value;
-      }),
-      checkbox(this.label('Show word count', 'Aantal woorden tonen'), this.showWords, (value) => {
+      });
+    const wordCount = checkbox(this.label('Show word count', 'Aantal woorden tonen'), this.showWords, (value) => {
         this.showWords = value; this.update();
-      }));
+      });
+    language.addEventListener('change', () => {
+      this.locale = language.value as 'en' | 'nl';
+      this.build();
+      const title = this.label('Settings', 'Instellingen');
+      dialog.setAttribute('aria-label', title);
+      dialog.querySelector('header h3')!.textContent = title;
+      const close = dialog.querySelector<HTMLButtonElement>('.jigsaw-dialog-close')!;
+      close.title = this.label('Close', 'Sluiten');
+      close.setAttribute('aria-label', close.title);
+      themeText.textContent = this.label('Appearance', 'Weergave');
+      languageText.textContent = this.label('Language', 'Taal');
+      const options = [['System', 'Systeem'], ['Light', 'Licht'], ['Dark', 'Donker']] as const;
+      options.forEach(([en, nl], index) => { theme.options[index].textContent = this.label(en, nl); });
+      spellcheck.querySelector('span')!.textContent = this.label('Enable spellcheck', 'Spellingcontrole inschakelen');
+      wordCount.querySelector('span')!.textContent = this.label('Show word count', 'Aantal woorden tonen');
+    });
+    form.append(themeLabel, languageLabel, spellcheck, wordCount);
     body.append(form);
     dialog.showModal();
     theme.focus();
@@ -1040,7 +1059,8 @@ export class EditorControls {
     form.addEventListener('submit', (event) => { event.preventDefault(); next.click(); });
     const buttons = node('div', undefined, 'jigsaw-dialog-buttons');
     buttons.append(next, replace, all);
-    form.append(findLabel, replaceLabel, caseLabel, node('p', 'Search is limited to individual XML text nodes.'), status, preview, buttons);
+    form.append(findLabel, replaceLabel, caseLabel, node('p', this.label('Search is limited to individual XML text nodes.',
+      'Zoeken is beperkt tot afzonderlijke XML-tekstknooppunten.')), status, preview, buttons);
     body.append(form); refresh(); dialog.showModal(); find.focus();
   }
 }

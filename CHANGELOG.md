@@ -10,6 +10,7 @@ Dates are commit dates, not release dates.
 - Attribute panel ordering now follows declaration order in node configuration instead of `index`.
 - Replaced the read-only attribute explanation with an accessible tooltip icon.
 - Up and Down adjust editable integer attribute values using schema-checked, undoable steps.
+- Update the open Settings dialog immediately when its language changes and localize the find limitation.
 
 - Added hidden and read-only attribute configuration; the recipe demo hides its ID and locks its slug.
 - Updated an open Attributes panel as document focus changes, preserving unchanged sections and drafts.

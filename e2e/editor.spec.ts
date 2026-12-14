@@ -1330,6 +1330,20 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('updates the open Settings dialog when switching language', async ({ localPage: page }) => {
+      await mount(page);
+      await page.locator('summary[aria-label="Editor menu"]').click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await settings.getByRole('combobox', { name: 'Language', exact: true }).selectOption('nl');
+      const dutch = page.getByRole('dialog', { name: 'Instellingen' });
+      await expect(dutch.getByRole('combobox', { name: 'Taal', exact: true })).toHaveValue('nl');
+      await expect(dutch.getByText('Spellingcontrole inschakelen')).toBeVisible();
+      await expect(dutch.getByRole('button', { name: 'Sluiten' })).toBeVisible();
+      await dutch.getByRole('combobox', { name: 'Taal', exact: true }).selectOption('en');
+      await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+    });
+
     test('adjusts integer attributes with arrow keys and preserves undo and redo', async ({ localPage: page }) => {
       await mount(page);
       const step = page.locator('.jigsaw-content li.step[contenteditable="true"]').first();
