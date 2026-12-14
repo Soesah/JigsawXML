@@ -23,6 +23,7 @@ Dates are commit dates, not release dates.
 - Kept recipe Cook text separate from its presentation prefix and made empty inline editing targets caret-placeable without XML filler.
 - Aligned Settings and Find/Replace forms, checkbox rows and action buttons with JigsawMD, and shortened the menu/dialog label to Document info.
 - Added a schema-aware toolbar Delete menu and shared live-node eligibility checks with context menus.
+- Moved the optional live word count to the end of the breadcrumb bar with localized, accessible updates.
 
 ## 2026-12-14 — Standalone editor and demo
 

@@ -133,7 +133,45 @@ it('keeps Settings checkboxes in labeled rows and applies their values immediate
   rows[0].querySelector('input')!.click();
   expect(content.spellcheck).toBe(false);
   rows[1].querySelector('input')!.click();
-  expect(host.querySelector('.jigsaw-status')?.textContent).toContain('Words: 1');
+  expect(host.querySelector('.jigsaw-breadcrumbs .jigsaw-word-count')?.textContent).toContain('Words: 1');
+  expect(host.querySelector('.jigsaw-status')?.textContent).toBe('');
+  controls.dispose();
+});
+
+it('updates localized word count in the breadcrumb bar without losing focused menus or save status', () => {
+  const { controls, editor, documentModel, host } = setup();
+  const count = host.querySelector<HTMLElement>('.jigsaw-breadcrumbs .jigsaw-word-count')!;
+  expect(count.hidden).toBe(true);
+  host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+  const settings = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  settings.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1].click();
+  expect(count.hidden).toBe(false);
+  expect(count.textContent).toBe('Words: 1');
+  expect(count.getAttribute('aria-live')).toBe('polite');
+  expect(count.getAttribute('aria-atomic')).toBe('true');
+  const language = settings.querySelectorAll('select')[1];
+  language.value = 'nl'; language.dispatchEvent(new Event('change'));
+  expect(count.textContent).toBe('Woorden: 1');
+  settings.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
+  const summary = host.querySelector<HTMLElement>('.jigsaw-breadcrumbs summary')!;
+  summary.focus();
+  editor.replaceAllText('hello', 'hello world');
+  controls.update();
+  expect(count.textContent).toBe('Woorden: 2');
+  expect(document.activeElement).toBe(summary);
+  expect(host.querySelector('.jigsaw-breadcrumbs .jigsaw-word-count')).toBe(count);
+  controls.setSaveStatus('saving');
+  expect(host.querySelector('.jigsaw-status')?.textContent).toBe('Bezig met opslaan');
+  expect(count.textContent).toBe('Woorden: 2');
+  host.querySelector<HTMLButtonElement>('[aria-label="Instellingen"]')!.focus();
+  controls.setContext(documentModel.root.firstElementChild);
+  expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('p');
+  expect(host.querySelector('.jigsaw-breadcrumbs .jigsaw-word-count')).toBe(count);
+  expect(count.textContent).toBe('Woorden: 2');
+  host.querySelector<HTMLButtonElement>('[aria-label="Instellingen"]')!.click();
+  host.querySelectorAll<HTMLInputElement>('dialog[open] input[type=checkbox]')[1].click();
+  expect(count.hidden).toBe(true);
+  expect(count.textContent).toBe('');
   controls.dispose();
 });
 
@@ -402,7 +440,7 @@ it('refreshes focused breadcrumbs after deleting ingredients', () => {
 it('offers a direct schema-valid add action when an empty ingredients section opens', () => {
   const { controls, host, documentModel } = recipeControls('<recipe><title>Food</title><ingredients/></recipe>');
   expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('Ingredients');
-  const add = host.querySelector<HTMLButtonElement>('.jigsaw-breadcrumbs > button[aria-label="Add: Ingredient"]')!;
+  const add = host.querySelector<HTMLButtonElement>('.jigsaw-breadcrumb-path > button[aria-label="Add: Ingredient"]')!;
   expect(add).not.toBeNull();
   add.click();
   expect(documentModel.root.elementChildNodes[1].firstElementChild.name).toBe('ingredient');

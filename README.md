@@ -24,6 +24,8 @@ remain in the panel until corrected and do not change the XML.
 Blocked edits show an accessible warning at the editor's bottom right for two
 seconds; unexpected edit failures use an error notification. Public error events
 continue to be emitted.
+The optional live word count appears at the end of the breadcrumb bar; save
+status remains above the document.
 
 ## Run the demo
 

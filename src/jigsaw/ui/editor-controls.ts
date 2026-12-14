@@ -186,25 +186,27 @@ export class EditorControls {
     const root = this.breadcrumbs.getRootNode();
     const activeElement = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     if (!this.breadcrumbs.contains(activeElement)) this.breadcrumbs.render(this.editor, context, this.locale);
-    this.positionNotification();
     this.updateStatus();
   }
 
   private updateStatus(): void {
-    const parts: string[] = [];
+    let words = '';
     if (this.showWords) {
       const count = countDocumentWords(this.editor.document.root, this.locale);
-      parts.push(`${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`);
+      words = `${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`;
     }
+    this.breadcrumbs.setWordCount(words);
+    let status = '';
     if (this.saveStatus) {
       const labels = {
         saving: this.label('Saving', 'Bezig met opslaan'),
         saved: this.label('Saved', 'Opgeslagen'),
         error: this.label('Save failed', 'Opslaan mislukt'),
       };
-      parts.push(labels[this.saveStatus]);
+      status = labels[this.saveStatus];
     }
-    this.status.textContent = parts.join(' · ');
+    if (this.status.textContent !== status) this.status.textContent = status;
+    this.positionNotification();
   }
 
   private label(english: string, dutch: string): string { return this.locale === 'nl' ? dutch : english; }

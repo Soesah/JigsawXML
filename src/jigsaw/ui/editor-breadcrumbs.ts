@@ -30,6 +30,8 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
 
 export class EditorBreadcrumbs extends HTMLElement {
   private readonly nav = node('nav', undefined, 'jigsaw-breadcrumbs');
+  private readonly path = node('div', undefined, 'jigsaw-breadcrumb-path');
+  private readonly wordCount = node('span', undefined, 'jigsaw-word-count');
   private readonly internalPointers = new WeakSet<Event>();
   private readonly outsidePointer = (event: PointerEvent) => {
     if (!this.internalPointers.has(event)) this.closeMenus();
@@ -37,6 +39,11 @@ export class EditorBreadcrumbs extends HTMLElement {
 
   constructor() {
     super();
+    this.wordCount.hidden = true;
+    this.wordCount.setAttribute('role', 'status');
+    this.wordCount.setAttribute('aria-live', 'polite');
+    this.wordCount.setAttribute('aria-atomic', 'true');
+    this.nav.append(this.path, this.wordCount);
     this.addEventListener('pointerdown', (event) => {
       this.internalPointers.add(event);
       const menu = event.composedPath().find((item): item is HTMLDetailsElement =>
@@ -66,11 +73,16 @@ export class EditorBreadcrumbs extends HTMLElement {
     });
   }
 
+  setWordCount(text: string): void {
+    if (this.wordCount.textContent !== text) this.wordCount.textContent = text;
+    this.wordCount.hidden = !text;
+  }
+
   render(editor: JigsawEditor, context: ComplexNode, locale: 'en' | 'nl'): void {
     this.nav.setAttribute('aria-label', 'Document context');
-    this.nav.replaceChildren();
+    this.path.replaceChildren();
     context.getPath().forEach((item, index, path) => {
-      if (index) this.nav.append(node('span', ' / '));
+      if (index) this.path.append(node('span', ' / '));
       const details = node('details', undefined, 'jigsaw-menu');
       const summary = node('summary', editor.nodeConfig.getNodePrettyName(item.name));
       if (index === path.length - 1) summary.setAttribute('aria-current', 'location');
@@ -82,7 +94,7 @@ export class EditorBreadcrumbs extends HTMLElement {
       if (!actions.childElementCount) {
         const label = node('span', editor.nodeConfig.getNodePrettyName(item.name), 'jigsaw-breadcrumb-label');
         if (index === path.length - 1) label.setAttribute('aria-current', 'location');
-        this.nav.append(label);
+        this.path.append(label);
         return;
       }
       details.append(summary, actions);
@@ -90,7 +102,7 @@ export class EditorBreadcrumbs extends HTMLElement {
       details.addEventListener('toggle', () => {
         if (details.open) { this.closeMenus(details); positionMenu(details); }
       });
-      this.nav.append(details);
+      this.path.append(details);
     });
     if (context.schema.isComplexType && !context.mixed && !context.elementChildNodes.length &&
         !context.acceptsChildren(context.childNodes)) {
@@ -101,7 +113,7 @@ export class EditorBreadcrumbs extends HTMLElement {
             detail: { type: 'insert', target: context, name }, bubbles: true, composed: true,
           }));
         }, true, 'add', true);
-        this.nav.append(add);
+        this.path.append(add);
       }
     }
     if (!this.contains(this.nav)) this.append(this.nav);

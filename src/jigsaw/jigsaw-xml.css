@@ -37,6 +37,9 @@ jigsaw-xml .jigsaw-breadcrumbs {
   border-top: 1px solid var(--border-subtle); color: var(--muted-text); padding: 4px 10px;
   border-end-start-radius: 7px; border-end-end-radius: 7px;
 }
+jigsaw-xml .jigsaw-breadcrumb-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; flex: 1 1 auto; }
+jigsaw-xml .jigsaw-word-count { margin-inline-start: auto; padding: 4px 8px; white-space: nowrap; color: var(--muted-text); }
+jigsaw-xml .jigsaw-word-count[hidden] { display: none; }
 jigsaw-xml .jigsaw-breadcrumbs :is(summary, .jigsaw-breadcrumb-label) { display: flex; align-items: center; min-height: 32px; padding: 4px 8px; }
 jigsaw-xml .jigsaw-breadcrumbs [aria-current] { color: var(--foreground); font-weight: 600; }
 jigsaw-xml .jigsaw-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
