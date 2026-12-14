@@ -7,6 +7,7 @@ Dates are commit dates, not release dates.
 ## Unreleased
 
 - Added lexical validation and lossless text editing for decimal, float, duration, dateTime, time and date attributes.
+- Attribute panel ordering now follows declaration order in node configuration instead of `index`.
 
 - Added hidden and read-only attribute configuration; the recipe demo hides its ID and locks its slug.
 - Updated an open Attributes panel as document focus changes, preserving unchanged sections and drafts.

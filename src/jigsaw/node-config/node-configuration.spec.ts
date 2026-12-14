@@ -104,9 +104,6 @@ describe('editor mappings', () => {
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', help: 1 }] }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', hidden: 'yes' }] }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', readOnly: 1 }] }] },
-    ...[-1, 0.5, Infinity, NaN, '0'].map(index => ({
-      nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', index }] }],
-    })),
     { nodes: [], splitItems: {} },
     { nodes: [], splitItems: [{ container: { name: 'p:x' }, item: { name: 'i' }, content: { name: 'p' } }] },
     { nodes: [], splitItems: [{ container: { name: 'x' }, item: { name: 'i' } }] },
@@ -148,14 +145,19 @@ describe('editor mappings', () => {
     expect(config.getAttributePrettyName('d:doc', 'urn:other', 'id', 'urn:doc', 'd:id')).toBe('d:id');
   });
 
-  it('resolves attribute indices independently by element and attribute expanded names', () => {
-    const config = new NodeConfiguration([{ node: 'doc', namespaceURI: 'urn:doc', name: 'Document', attributes: [
-      { attribute: 'id', name: 'ID', index: 0 },
-      { attribute: 'id', namespaceURI: 'urn:other', name: 'Other ID', index: 2 },
-    ] }]);
-    expect(config.getAttributeIndex('d:doc', 'urn:doc', 'id', null)).toBe(0);
-    expect(config.getAttributeIndex('d:doc', 'urn:doc', 'id', 'urn:other')).toBe(2);
-    expect(config.getAttributeIndex('doc', null, 'id', null)).toBeUndefined();
+  it('resolves declaration order with namespace-specific entries before fallback entries', () => {
+    const config = new NodeConfiguration([
+      { node: 'doc', name: 'General', attributes: [
+        { attribute: 'id', name: 'ID' }, { attribute: 'extra', name: 'Extra' },
+      ] },
+      { node: 'doc', namespaceURI: 'urn:doc', name: 'Document', attributes: [
+        { attribute: 'id', namespaceURI: 'urn:other', name: 'Other ID' }, { attribute: 'id', name: 'Scoped ID' },
+      ] },
+    ]);
+    expect(config.getAttributeOrder('d:doc', 'urn:doc', 'id', 'urn:other')).toBe(0);
+    expect(config.getAttributeOrder('d:doc', 'urn:doc', 'id', null)).toBe(1);
+    expect(config.getAttributeOrder('d:doc', 'urn:doc', 'extra', null)).toBe(2);
+    expect(config.getAttributeOrder('doc', null, 'id', 'urn:other')).toBeUndefined();
   });
 
   it('resolves node and attribute help with namespace-aware overrides and ignores empty help', () => {

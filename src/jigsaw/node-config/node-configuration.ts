@@ -25,7 +25,6 @@ export interface AttributeConfig extends ValueConfiguration {
   name: string;
   help?: string;
   namespaceURI?: string | null;
-  index?: number;
   hidden?: boolean;
   readOnly?: boolean;
 }
@@ -94,7 +93,6 @@ export class NodeConfiguration {
           (value.help !== undefined && typeof value.help !== 'string') ||
           (value.hidden !== undefined && typeof value.hidden !== 'boolean') ||
           (value.readOnly !== undefined && typeof value.readOnly !== 'boolean') ||
-          (value.index !== undefined && (typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0)) ||
           (value.namespaceURI !== undefined && value.namespaceURI !== null && typeof value.namespaceURI !== 'string');
       }))))) {
       throw new Error('Editor configuration must contain valid node labels, optional help and attribute labels.');
@@ -220,12 +218,18 @@ export class NodeConfiguration {
     return undefined;
   }
 
-  public getAttributeIndex(nodeName: string, nodeNamespace: string | null,
+  public getAttributeOrder(nodeName: string, nodeNamespace: string | null,
     name: string, namespaceURI: string | null): number | undefined {
+    let order = 0;
+    const seen = new Set<string>();
     for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
-      const attribute = entry.attributes?.find(item =>
-        item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.index !== undefined);
-      if (attribute) return attribute.index;
+      for (const attribute of entry.attributes ?? []) {
+        const key = JSON.stringify([attribute.namespaceURI || null, attribute.attribute]);
+        if (seen.has(key)) continue;
+        if (attribute.attribute === name && (attribute.namespaceURI || null) === namespaceURI) return order;
+        seen.add(key);
+        order++;
+      }
     }
     return undefined;
   }

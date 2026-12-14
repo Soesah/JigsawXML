@@ -1217,7 +1217,10 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();
       const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
       const duration = panel.getByRole('group', { name: 'Step' }).getByLabel('Duration (minutes)', { exact: true });
-      const servings = panel.getByRole('group', { name: 'Recipe' }).getByLabel('Servings', { exact: true });
+      const recipeSection = panel.getByRole('group', { name: 'Recipe' });
+      const servings = recipeSection.getByLabel('Servings', { exact: true });
+      expect((await recipeSection.locator('.jigsaw-attribute-field-heading > label > span').allTextContents()).slice(0, 6))
+        .toEqual(['Category', 'Servings', 'Preparation time', 'URL name', 'Language', 'Published']);
       await expect(panel.getByLabel('Recipe ID', { exact: true })).toHaveCount(0);
       await expect(panel.getByLabel('URL name', { exact: true })).toBeDisabled();
       await expect(duration).toHaveValue('5');

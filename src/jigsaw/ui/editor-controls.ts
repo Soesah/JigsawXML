@@ -654,7 +654,7 @@ export class EditorControls {
   private renderAttributeSection(body: HTMLElement, target: ComplexNode,
     state: { signature: string }, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
     const fields = attributeFields(target, this.editor.nodeConfig).filter(field => !field.hidden).sort((left, right) => {
-      const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeIndex(
+      const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeOrder(
         target.name, target.namespaceURI, field.name, field.namespaceURI);
       const a = index(left);
       const b = index(right);

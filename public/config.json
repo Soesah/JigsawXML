@@ -17,17 +17,17 @@
     "node": "recipe",
     "name": "Recipe",
     "attributes": [
-      { "attribute": "id", "name": "Recipe ID", "index": 3, "hidden": true },
-      { "attribute": "slug", "name": "URL name", "index": 4, "readOnly": true },
-      { "attribute": "servings", "name": "Servings", "index": 1, "help": "Enter the number of people this recipe serves." },
-      { "attribute": "preparation_time", "name": "Preparation time", "index": 2 },
-      { "attribute": "published", "name": "Published", "index": 6, "help": "Mark the recipe as published when it is ready to share." },
-      { "attribute": "category_id", "name": "Category", "index": 0, "help": "Choose the category that best describes this recipe.", "values": [
+      { "attribute": "category_id", "name": "Category", "help": "Choose the category that best describes this recipe.", "values": [
         { "name": "Soup", "value": 1 },
         { "name": "Main course", "value": 2 },
         { "name": "Dessert", "value": 3 }
       ] },
-      { "attribute": "lang", "name": "Language", "index": 5, "namespaceURI": "http://www.w3.org/XML/1998/namespace" }
+      { "attribute": "servings", "name": "Servings", "help": "Enter the number of people this recipe serves." },
+      { "attribute": "preparation_time", "name": "Preparation time" },
+      { "attribute": "id", "name": "Recipe ID", "hidden": true },
+      { "attribute": "slug", "name": "URL name", "readOnly": true },
+      { "attribute": "lang", "name": "Language", "namespaceURI": "http://www.w3.org/XML/1998/namespace" },
+      { "attribute": "published", "name": "Published", "help": "Mark the recipe as published when it is ready to share." }
     ]
   },
   {
