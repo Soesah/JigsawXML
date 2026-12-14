@@ -16,10 +16,34 @@ import { isElement, isText } from './document/elements/complex-node-base';
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
+import { SchemaType } from './schema/definition/schema-definition';
+import { toRaw } from 'vue';
 
 interface EditorSnapshot {
   root: ComplexNode;
   selection: { id: string; offset: number } | null;
+}
+
+export interface TextSearchOptions {
+  /** Defaults to true; false uses JavaScript Unicode case folding, not locale rules. */
+  caseSensitive?: boolean;
+}
+
+/** A literal, non-overlapping match in one model text node; offsets are UTF-16. */
+export interface TextSearchMatch {
+  readonly nodeId: string;
+  readonly textIndex: number;
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+interface TextMatchContext {
+  document: ComplexDocument;
+  root: ComplexNode;
+  parent: ComplexNode;
+  node: ComplexText;
+  value: string;
 }
 
 export class JigsawEditor extends EventEmitter {
@@ -36,6 +60,7 @@ export class JigsawEditor extends EventEmitter {
   private pendingInput: EditorSnapshot | null = null;
   private composing = false;
   private compositionRecorded = false;
+  private textMatches = new WeakMap<TextSearchMatch, TextMatchContext>();
 
   constructor(
     file: string,
@@ -278,6 +303,8 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public getInsertableNames(parent: ComplexNode): string[] {
+    parent = toRaw(parent);
+    if (toRaw(this.document.root).getComplexNode(parent.uuid) !== parent) return [];
     return this.document.schema.elements
       .filter((schema) => {
         const child = createInsertableNode(this.document.schema, schema.name, parent, [], schema.namespaceURI);
@@ -288,6 +315,8 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public insertChild(parent: ComplexNode, name: string): boolean {
+    parent = toRaw(parent);
+    if (toRaw(this.document.root).getComplexNode(parent.uuid) !== parent) return false;
     if (!this.getInsertableNames(parent).includes(name)) return false;
     const schema = this.document.schema.elements.find((element) => element.name === name)!;
     const child = createInsertableNode(this.document.schema, name, parent, [], schema.namespaceURI);
@@ -303,6 +332,8 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public removeNode(node: ComplexNode): boolean {
+    node = toRaw(node);
+    if (toRaw(this.document.root).getComplexNode(node.uuid) !== node) return false;
     const parent = node.parentNode;
     if (!parent || !parent.canRemoveChild(node)) return false;
     this.recordHistory(this.snapshot());
@@ -310,6 +341,93 @@ export class JigsawEditor extends EventEmitter {
     this.emit('changedDocument', { id: parent.uuid, offset: 0 });
     this.emit('changedFocus', parent);
     return true;
+  }
+
+  /**
+   * Call after ready. Searches only direct text of mixed or xs:string elements, like the renderer.
+   * Never searches attributes or across text-node/element boundaries.
+   * Returned matches belong to this editor and must not be copied before replacement.
+   */
+  public findText(query: string, options: TextSearchOptions = {}): TextSearchMatch[] {
+    if (!query) return [];
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      options.caseSensitive === false ? 'giu' : 'gu');
+    const matches: TextSearchMatch[] = [];
+    const contexts = this.textMatches ??= new WeakMap<TextSearchMatch, TextMatchContext>();
+    const visit = (parent: ComplexNode) => {
+      parent.childNodes.forEach((node, textIndex) => {
+        if (!isText(node)) {
+          visit(node);
+          return;
+        }
+        if (!parent.mixed && parent.schema.type !== SchemaType.String) return;
+        pattern.lastIndex = 0;
+        let found: RegExpExecArray | null;
+        while ((found = pattern.exec(node.value))) {
+          const match: TextSearchMatch = Object.freeze({
+            nodeId: parent.uuid, textIndex, start: found.index,
+            end: found.index + found[0].length, text: found[0],
+          });
+          contexts.set(match, {
+            document: this.document, root: this.document.root, parent, node, value: node.value,
+          });
+          matches.push(match);
+        }
+      });
+    };
+    visit(this.document.root);
+    return matches;
+  }
+
+  /**
+   * Returns false for stale/foreign matches, no-ops, invalid XML text or active IME input.
+   * Only mixed or xs:string content is editable. Preserves schema structure; XSD facets are unsupported.
+   */
+  public replaceText(match: TextSearchMatch, replacement: string): boolean {
+    return this.replaceTextMatches([match], replacement) > 0;
+  }
+
+  /** Replaces a fresh search in one undo action; returns the number of changed occurrences. */
+  public replaceAllText(query: string, replacement: string, options: TextSearchOptions = {}): number {
+    return this.replaceTextMatches(this.findText(query, options), replacement);
+  }
+
+  private replaceTextMatches(matches: TextSearchMatch[], replacement: string): number {
+    if (this.composing || /[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(replacement)) return 0;
+    const updates = new Map<ComplexText, { value: string; matches: TextSearchMatch[] }>();
+    let count = 0;
+    for (const match of matches) {
+      const context = this.textMatches?.get(match);
+      if (!context || context.document !== this.document || context.root !== this.document.root ||
+          this.document.root.getComplexNode(match.nodeId) !== context.parent ||
+          (!context.parent.mixed && context.parent.schema.type !== SchemaType.String) ||
+          context.parent.childNodes[match.textIndex] !== context.node ||
+          context.node.parentNode !== context.parent || context.node.value !== context.value ||
+          context.value.slice(match.start, match.end) !== match.text) return 0;
+      if (match.text === replacement) continue;
+      const update = updates.get(context.node) ?? { value: context.value, matches: [] };
+      update.matches.push(match);
+      updates.set(context.node, update);
+      count++;
+    }
+    if (!count) return 0;
+    // Work backwards within each text node so earlier offsets remain valid.
+    updates.forEach((update) => {
+      update.matches.sort((a, b) => b.start - a.start).forEach((match) => {
+        update.value = update.value.slice(0, match.start) + replacement + update.value.slice(match.end);
+      });
+    });
+    this.recordHistory(this.snapshot());
+    this.pendingInput = null;
+    const command = new EditTextCommand();
+    updates.forEach((update, node) => command.execute(node, this.document, update.value));
+    const first = matches.find((match) => match.text !== replacement)!;
+    const parent = this.textMatches.get(first)!.parent;
+    const offset = parent.childNodes.slice(0, first.textIndex).reduce((length, child) =>
+      length + (isText(child) ? child.value.length : this.textValue(child).length), 0);
+    this.emit('changedFocus', parent);
+    this.emit('changedDocument', { id: parent.uuid, offset: offset + first.start + replacement.length });
+    return count;
   }
 
   public save() {

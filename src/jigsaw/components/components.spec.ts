@@ -29,6 +29,8 @@ describe('Jigsaw components', () => {
     let reject!: (error: Error) => void;
     class Editor {
       static latest: Editor;
+      document = { root: { attributes: [] } };
+      save = jest.fn();
       ready = new Promise<void>((ok, fail) => { resolve = ok; reject = fail; });
       handlers: Record<string, (event: { data: unknown }) => void> = {};
       constructor() { Editor.latest = this; }
@@ -56,6 +58,18 @@ describe('Jigsaw components', () => {
     await Promise.resolve();
     await nextTick();
     expect(first.host.querySelectorAll('.child')).toHaveLength(3);
+    first.host.querySelector('.child')!.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+    expect(Editor.latest.save).toHaveBeenCalledTimes(1);
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    first.host.querySelector('.jigsaw-shell')!.appendChild(dialog);
+    first.host.querySelector('.child')!.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+    expect(Editor.latest.save).toHaveBeenCalledTimes(1);
+    dialog.remove();
     Editor.latest.handlers.save({ data: '<doc/>' });
     expect(saved).toHaveBeenCalledWith('<doc/>');
     first.app.unmount();
@@ -114,12 +128,17 @@ describe('Jigsaw components', () => {
   });
 
   it('exposes supported toolbar actions and saves through the editor', async () => {
-    const component = loadComponent('toolbar/JigsawToolbar.vue', {});
+    const component = loadComponent('toolbar/JigsawToolbar.vue', {
+      '../../util/word-count': { countDocumentWords: () => ({ words: 0, approximate: false }) },
+      '../../document/elements/complex-node-base': require('../document/elements/complex-node-base'),
+      './JigsawIcon.vue': defineComponent({ template: '<span />' }),
+    });
     const context = { name: 'doc', canBeRemoved: () => false };
     const editor = {
       document: { root: context },
       nodeConfig: { getNodePrettyName: (name: string) => name },
       getInsertableNames: () => ['p'],
+      findText: () => [],
       insertChild: jest.fn(), save: jest.fn(), undo: jest.fn(), redo: jest.fn(),
       on: jest.fn(), off: jest.fn(), canUndo: false, canRedo: false,
     };
@@ -129,16 +148,55 @@ describe('Jigsaw components', () => {
     const host = document.createElement('div');
     const app = createApp(component);
     app.use(store).mount(host);
-    const buttons = host.querySelectorAll('button');
-    expect(buttons[1].disabled).toBe(true);
-    buttons[0].click();
+    const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    expect(button('Undo').disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>('button.save')!.click();
     expect(editor.save).toHaveBeenCalledTimes(1);
     const select = host.querySelector('select')!;
     select.value = 'p';
     select.dispatchEvent(new Event('change'));
     await nextTick();
-    buttons[3].click();
+    button('Add').click();
     expect(editor.insertChild).toHaveBeenCalledWith(context, 'p');
+    app.unmount();
+  });
+
+  it('updates settings and displays host save status without claiming persistence', async () => {
+    const component = loadComponent('toolbar/JigsawToolbar.vue', {
+      '../../util/word-count': { countDocumentWords: () => ({ words: 12, approximate: false }) },
+      '../../document/elements/complex-node-base': require('../document/elements/complex-node-base'),
+      './JigsawIcon.vue': defineComponent({ template: '<span />' }),
+    });
+    const context = { name: 'doc', canBeRemoved: () => false };
+    const editor = {
+      document: { root: context }, nodeConfig: { getNodePrettyName: (name: string) => name },
+      getInsertableNames: () => [], findText: () => [], on: jest.fn(), off: jest.fn(),
+      canUndo: false, canRedo: false,
+    };
+    const store = createStore({ modules: { jigsaw: {
+      ...jigsawStore, state: { editor, selection: null, context },
+    } } });
+    const settings = { theme: jest.fn(), spellcheck: jest.fn(), showWordCount: jest.fn(), locale: jest.fn() };
+    const host = document.createElement('div');
+    const app = createApp(component, {
+      showWordCount: true, saveStatus: 'saving',
+      'onUpdate:theme': settings.theme, 'onUpdate:spellcheck': settings.spellcheck,
+      'onUpdate:showWordCount': settings.showWordCount, 'onUpdate:locale': settings.locale,
+    });
+    app.use(store).mount(host);
+    expect(host.querySelector('.live-count')?.textContent).toContain('12');
+    expect(host.querySelector('.save-status')?.textContent).toBe('Saving');
+    const selects = host.querySelectorAll('dialog select');
+    (selects[0] as HTMLSelectElement).value = 'dark';
+    selects[0].dispatchEvent(new Event('change'));
+    (selects[1] as HTMLSelectElement).value = 'nl';
+    selects[1].dispatchEvent(new Event('change'));
+    const checkbox = host.querySelector<HTMLInputElement>('dialog input[type=checkbox]')!;
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event('change'));
+    expect(settings.theme).toHaveBeenCalledWith('dark');
+    expect(settings.locale).toHaveBeenCalledWith('nl');
+    expect(settings.spellcheck).toHaveBeenCalledWith(false);
     app.unmount();
   });
 });

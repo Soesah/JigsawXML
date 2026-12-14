@@ -78,7 +78,7 @@ export default defineComponent({
 
 <style scoped>
 *[contentEditable='true']:focus {
-  outline: none;
-  background-color: rgba(255, 250, 205, 0.5);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 </style>

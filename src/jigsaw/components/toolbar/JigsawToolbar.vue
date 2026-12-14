@@ -1,15 +1,63 @@
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { JigsawState } from '../../store';
+import { countDocumentWords } from '../../util/word-count';
+import { isText } from '../../document/elements/complex-node-base';
+import JigsawIcon from './JigsawIcon.vue';
 
+const props = withDefaults(defineProps<{
+  theme?: 'system' | 'light' | 'dark';
+  spellcheck?: boolean;
+  showWordCount?: boolean;
+  locale?: 'en' | 'nl';
+  contentRevision?: number;
+  saveStatus?: 'saving' | 'saved' | 'error' | null;
+}>(), { theme: 'system', spellcheck: true, showWordCount: false, locale: 'en', contentRevision: 0, saveStatus: null });
+const emit = defineEmits<{
+  'update:theme': [value: 'system' | 'light' | 'dark'];
+  'update:spellcheck': [value: boolean];
+  'update:showWordCount': [value: boolean];
+  'update:locale': [value: 'en' | 'nl'];
+}>();
+const messages = {
+  en: { tools: 'Editor tools', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
+    selectElement: 'Select an element', add: 'Add', remove: 'Remove selected', settings: 'Settings',
+    info: 'Document information', appearance: 'Appearance', system: 'System', light: 'Light', dark: 'Dark',
+    language: 'Language', spellcheck: 'Spellcheck', liveCount: 'Show word count', close: 'Close',
+    words: 'Words', approximate: 'Approximate count', saving: 'Saving', saved: 'Saved', error: 'Save failed',
+    find: 'Find and replace', findText: 'Find text', replaceWith: 'Replace with', next: 'Find next',
+    replace: 'Replace', replaceAll: 'Replace all', matches: 'matches', replaced: 'replaced',
+    matchCase: 'Match case', cannotReplace: 'Replacement was not applied.', searchLimit: 'Search is limited to individual XML text nodes.',
+    outline: 'Heading outline', noHeadings: 'No headings', untitled: 'Untitled heading' },
+  nl: { tools: 'Bewerkingshulpmiddelen', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
+    addTo: 'Toevoegen aan', selectElement: 'Selecteer een element', add: 'Toevoegen',
+    remove: 'Verwijder selectie', settings: 'Instellingen', info: 'Documentinformatie',
+    appearance: 'Weergave', system: 'Systeem', light: 'Licht', dark: 'Donker', language: 'Taal',
+    spellcheck: 'Spellingcontrole', liveCount: 'Aantal woorden tonen', close: 'Sluiten',
+    words: 'Woorden', approximate: 'Geschat aantal', saving: 'Bezig met opslaan', saved: 'Opgeslagen',
+    error: 'Opslaan mislukt', find: 'Zoeken en vervangen', findText: 'Zoek tekst', replaceWith: 'Vervang door',
+    next: 'Volgende zoeken', replace: 'Vervangen', replaceAll: 'Alles vervangen', matches: 'resultaten',
+    replaced: 'vervangen', matchCase: 'Hoofdlettergevoelig', cannotReplace: 'Vervanging is niet toegepast.',
+    searchLimit: 'Zoeken is beperkt tot afzonderlijke XML-tekstknopen.', outline: 'Koppenoverzicht',
+    noHeadings: 'Geen koppen', untitled: 'Naamloze kop' },
+};
+const t = computed(() => messages[props.locale]);
 const store = useStore();
 const state = computed<JigsawState>(() => store.state.jigsaw);
 const editor = computed(() => state.value.editor);
 const context = computed(() => state.value.context ?? editor.value?.document.root ?? null);
 const revision = ref(0);
 const selected = ref('');
-const update = () => { revision.value++; };
+const settingsDialog = ref<HTMLDialogElement | null>(null);
+const infoDialog = ref<HTMLDialogElement | null>(null);
+const findDialog = ref<HTMLDialogElement | null>(null);
+const query = ref('');
+const replacement = ref('');
+const caseSensitive = ref(false);
+const currentMatch = ref(0);
+const findStatus = ref('');
+const update = () => { void nextTick(() => { revision.value++; }); };
 const insertable = computed(() => {
   void revision.value;
   return editor.value && context.value ? editor.value.getInsertableNames(context.value) : [];
@@ -17,44 +65,180 @@ const insertable = computed(() => {
 const canUndo = computed(() => { void revision.value; return editor.value?.canUndo ?? false; });
 const canRedo = computed(() => { void revision.value; return editor.value?.canRedo ?? false; });
 const canRemove = computed(() => { void revision.value; return context.value?.canBeRemoved() ?? false; });
-
-onMounted(() => editor.value?.on('changedHistory', update));
-onUnmounted(() => editor.value?.off('changedHistory', update));
-
+const count = computed(() => {
+  void revision.value;
+  void props.contentRevision;
+  return editor.value ? countDocumentWords(editor.value.document.root, props.locale) : { words: 0, approximate: false };
+});
+const headings = computed(() => {
+  void revision.value;
+  void props.contentRevision;
+  const document = editor.value?.xhtml;
+  return document ? Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).map((heading) => ({
+    level: heading.localName.toUpperCase(),
+    text: heading.textContent?.trim().replace(/\s+/g, ' ') ?? '',
+  })) : [];
+});
+const matches = computed(() => {
+  void revision.value;
+  void props.contentRevision;
+  return editor.value?.findText(query.value, { caseSensitive: caseSensitive.value }) ?? [];
+});
+const matchContext = computed(() => {
+  const match = matches.value[currentMatch.value];
+  if (!match || !editor.value) return null;
+  const node = editor.value.document.getComplexNode(match.nodeId);
+  const text = node?.childNodes[match.textIndex];
+  if (!node || !text || !isText(text)) return null;
+  return {
+    path: node.getPath().map((part) => editor.value?.nodeConfig.getNodePrettyName(part.name) ?? part.name).join(' / '),
+    before: text.value.slice(Math.max(0, match.start - 40), match.start),
+    match: text.value.slice(match.start, match.end),
+    after: text.value.slice(match.end, match.end + 40),
+  };
+});
+watch([query, caseSensitive], () => { currentMatch.value = 0; findStatus.value = ''; });
+watch(matches, (found) => {
+  if (currentMatch.value >= found.length) currentMatch.value = 0;
+});
+watch(context, () => { selected.value = ''; });
+onMounted(() => {
+  editor.value?.on('changedHistory', update);
+  editor.value?.on('changedDocument', update);
+});
+onUnmounted(() => {
+  editor.value?.off('changedHistory', update);
+  editor.value?.off('changedDocument', update);
+});
 const insert = () => {
   if (editor.value && context.value && selected.value) {
     editor.value.insertChild(context.value, selected.value);
     selected.value = '';
   }
 };
+const findNext = () => {
+  if (!matches.value.length) return;
+  currentMatch.value = (currentMatch.value + 1) % matches.value.length;
+  findStatus.value = '';
+};
+const replaceCurrent = () => {
+  const match = matches.value[currentMatch.value];
+  if (!match || !editor.value?.replaceText(match, replacement.value)) {
+    findStatus.value = t.value.cannotReplace;
+    return;
+  }
+  currentMatch.value = 0;
+  revision.value++;
+  findStatus.value = `1 ${t.value.replaced}`;
+};
+const replaceAll = () => {
+  const total = editor.value?.replaceAllText(query.value, replacement.value, { caseSensitive: caseSensitive.value }) ?? 0;
+  currentMatch.value = 0;
+  revision.value++;
+  findStatus.value = total ? `${total} ${t.value.replaced}` : t.value.cannotReplace;
+};
 </script>
-
 <template>
-  <nav class="toolbar" aria-label="Editor tools">
-    <button type="button" @click="editor?.save()">Save</button>
-    <button type="button" :disabled="!canUndo" @click="editor?.undo()">Undo</button>
-    <button type="button" :disabled="!canRedo" @click="editor?.redo()">Redo</button>
-    <label>
-      Add to {{ context?.name }}
-      <select v-model="selected" :disabled="insertable.length === 0">
-        <option value="">Select an element</option>
-        <option v-for="name in insertable" :key="name" :value="name">
-          {{ editor?.nodeConfig.getNodePrettyName(name) ?? name }}
-        </option>
-      </select>
-    </label>
-    <button type="button" :disabled="!selected || !insertable.includes(selected)" @click="insert">Add</button>
-    <button type="button" :disabled="!canRemove" @click="context && editor?.removeNode(context)">Remove selected</button>
+  <nav class="toolbar" :aria-label="t.tools">
+    <div class="toolbar-group">
+      <button type="button" :aria-label="t.undo" :title="t.undo" :disabled="!canUndo" @click="editor?.undo()"><JigsawIcon name="undo" /></button>
+      <button type="button" :aria-label="t.redo" :title="t.redo" :disabled="!canRedo" @click="editor?.redo()"><JigsawIcon name="redo" /></button>
+    </div>
+    <div class="toolbar-group">
+      <label class="insert-label">{{ t.addTo }} {{ context?.name }}
+        <select v-model="selected" :disabled="insertable.length === 0">
+          <option value="">{{ t.selectElement }}</option>
+          <option v-for="name in insertable" :key="name" :value="name">
+            {{ editor?.nodeConfig.getNodePrettyName(name) ?? name }}
+          </option>
+        </select>
+      </label>
+      <button type="button" :aria-label="t.add" :title="t.add" :disabled="!selected || !insertable.includes(selected)" @click="insert"><JigsawIcon name="insert" /></button>
+      <button type="button" :aria-label="t.remove" :title="t.remove" :disabled="!canRemove"
+        @click="context && editor?.removeNode(context)"><JigsawIcon name="remove" /></button>
+    </div>
+    <div class="toolbar-group">
+      <button type="button" :aria-label="t.find" :title="t.find" @click="findDialog?.showModal()"><JigsawIcon name="search" /></button>
+      <button type="button" :aria-label="t.info" :title="t.info" @click="infoDialog?.showModal()"><JigsawIcon name="info" /></button>
+      <button type="button" :aria-label="t.settings" :title="t.settings" @click="settingsDialog?.showModal()"><JigsawIcon name="settings" /></button>
+    </div>
+    <button class="save" type="button" :title="t.save" @click="editor?.save()"><JigsawIcon name="save" /> {{ t.save }}</button>
   </nav>
+  <p v-if="showWordCount" class="live-count">{{ t.words }}: {{ count.words.toLocaleString(locale) }}<span v-if="count.approximate"> ({{ t.approximate }})</span></p>
+  <p v-if="saveStatus" class="save-status" role="status">{{ t[saveStatus] }}</p>
+  <dialog ref="settingsDialog" :aria-label="t.settings">
+    <div class="dialog-header"><h3>{{ t.settings }}</h3><button type="button" :aria-label="t.close" @click="settingsDialog?.close()">×</button></div>
+    <form @submit.prevent>
+      <label>{{ t.appearance }}
+        <select :value="theme" @change="emit('update:theme', ($event.target as HTMLSelectElement).value as 'system' | 'light' | 'dark')">
+          <option value="system">{{ t.system }}</option><option value="light">{{ t.light }}</option><option value="dark">{{ t.dark }}</option>
+        </select>
+      </label>
+      <label>{{ t.language }}
+        <select :value="locale" @change="emit('update:locale', ($event.target as HTMLSelectElement).value as 'en' | 'nl')">
+          <option value="en" lang="en">English</option><option value="nl" lang="nl">Nederlands</option>
+        </select>
+      </label>
+      <label class="checkbox"><input type="checkbox" :checked="spellcheck" @change="emit('update:spellcheck', ($event.target as HTMLInputElement).checked)"> {{ t.spellcheck }}</label>
+      <label class="checkbox"><input type="checkbox" :checked="showWordCount" @change="emit('update:showWordCount', ($event.target as HTMLInputElement).checked)"> {{ t.liveCount }}</label>
+    </form>
+  </dialog>
+  <dialog ref="infoDialog" :aria-label="t.info">
+    <div class="dialog-header"><h3>{{ t.info }}</h3><button type="button" :aria-label="t.close" @click="infoDialog?.close()">×</button></div>
+    <p>{{ t.words }}: {{ count.words.toLocaleString(locale) }}</p>
+    <p v-if="count.approximate">{{ t.approximate }}</p>
+    <h4>{{ t.outline }}</h4>
+    <p v-if="!headings.length">{{ t.noHeadings }}</p>
+    <ol v-else><li v-for="(heading, index) in headings" :key="index"><b>{{ heading.level }}</b> {{ heading.text || t.untitled }}</li></ol>
+  </dialog>
+  <dialog ref="findDialog" :aria-label="t.find">
+    <div class="dialog-header"><h3>{{ t.find }}</h3><button type="button" :aria-label="t.close" @click="findDialog?.close()">×</button></div>
+    <form @submit.prevent="findNext">
+      <label>{{ t.findText }}<input v-model="query" type="text" autofocus></label>
+      <label>{{ t.replaceWith }}<input v-model="replacement" type="text"></label>
+      <label class="checkbox"><input v-model="caseSensitive" type="checkbox"> {{ t.matchCase }}</label>
+      <p class="search-hint">{{ t.searchLimit }}</p>
+      <p role="status" aria-live="polite">{{ matches.length }} {{ t.matches }}<template v-if="matches.length"> ({{ currentMatch + 1 }} / {{ matches.length }})</template><template v-if="findStatus"> — {{ findStatus }}</template></p>
+      <div v-if="matchContext" class="match-preview"><small>{{ matchContext.path }}</small><br>{{ matchContext.before }}<mark>{{ matchContext.match }}</mark>{{ matchContext.after }}</div>
+      <div class="dialog-buttons">
+        <button type="submit" class="primary" :disabled="matches.length < 2">{{ t.next }}</button>
+        <button type="button" :disabled="!matches.length" @click="replaceCurrent">{{ t.replace }}</button>
+        <button type="button" :disabled="!matches.length" @click="replaceAll">{{ t.replaceAll }}</button>
+      </div>
+    </form>
+  </dialog>
 </template>
-
 <style scoped>
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  padding: 0.5rem;
-  background: rgb(121, 156, 187);
-}
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px;
+  border-bottom: 1px solid var(--border-subtle); background: var(--surface); }
+.toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
+.toolbar-group + .toolbar-group { border-inline-start: 1px solid var(--border-subtle); margin-inline-start: 4px; padding-inline-start: 6px; }
+button, select, input { font: inherit; }
+button { min-height: 32px; border: 1px solid transparent; border-radius: 5px; padding: 4px 8px; color: inherit; background: transparent; cursor: pointer; }
+.toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: .42; cursor: not-allowed; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg { width: 18px; height: 18px; display: block; flex: none; }
+.insert-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+select { max-width: 100%; padding: 4px 8px; border: 1px solid var(--input-border); border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: light; }
+.toolbar .save { margin-inline-start: auto; gap: 4px; color: white; background: var(--confirm); border-color: var(--confirm); }
+.toolbar .save:hover { background: var(--confirm-hover); }
+.live-count, .save-status { margin: 0; padding: 4px 10px; color: var(--muted-text); }
+dialog { min-width: min(420px, calc(100vw - 2rem)); max-width: min(28rem, calc(100vw - 2rem));
+  border: 1px solid var(--border); border-radius: 8px; padding: 20px; color: var(--foreground); background: var(--background); }
+dialog::backdrop { background: #0007; }
+.dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
+.dialog-header h3 { margin: 0; }
+.dialog-header button { font-size: 22px; width: 32px; line-height: 1; }
+form { display: grid; gap: 10px; margin-top: 10px; }
+form label:not(.checkbox) { display: grid; gap: 4px; }
+form select, form input[type="text"] { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: light; }
+.checkbox { display: flex; align-items: center; gap: 8px; }
+.search-hint { margin: 0; color: var(--muted-text); }
+.match-preview { padding: 8px; border: 1px solid var(--border-subtle); border-radius: 5px; overflow-wrap: anywhere; }
+.match-preview small { color: var(--muted-text); }
+.dialog-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.dialog-buttons button { flex: 1 1 7rem; border-color: var(--border); }
+.dialog-buttons .primary { color: white; background: var(--confirm); border-color: var(--confirm); }
 </style>

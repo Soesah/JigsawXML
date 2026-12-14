@@ -1,7 +1,8 @@
 /// <reference types="node" />
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, reactive } from 'vue';
 import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
+import { ComplexText } from './document/elements/complex-text';
 import { JigsawEditor } from './jigsaw';
 import { VNodeRenderer } from './renderer/vnode-renderer';
 import { HTTPService } from './services/http.service';
@@ -41,6 +42,276 @@ describe('Jigsaw editor regressions', () => {
     const invalid = xml.replace('id="1">Carl', 'unknown="1">Carl');
     expect(() => new ComplexDocument(parseXMLDocument(invalid), parseXMLDocument(schema)))
       .toThrow("Attribute 'unknown' not declared on element 'author'");
+  });
+
+  describe('Jigsaw model text search and replacement', () => {
+    const editorFor = (doc: ComplexDocument) => {
+      const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+      Object.assign(editor, { document: doc, subscribers: [] });
+      return editor;
+    };
+    const xmlOf = (editor: JigsawEditor) => new XMLSerializer().serializeToString(editor.document.getXML());
+
+    it('excludes numeric values even inside mixed content while editing mixed and string text', () => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType mixed="true"><xs:sequence>
+          <xs:element ref="number"/><xs:element ref="plain"/>
+        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="number" type="xs:integer"/>
+        <xs:element name="plain" type="xs:string"/>
+      </xs:schema>`;
+      const input = '<doc>12<number>1213</number><plain>12</plain>12</doc>';
+      const editor = editorFor(new ComplexDocument(parseXMLDocument(input), parseXMLDocument(schema)));
+      const root = editor.document.root;
+      const [number, plain] = root.elementChildNodes;
+      expect(number.schema.type).toBe(SchemaType.Number);
+      expect(editor.findText('13')).toEqual([]);
+      expect(editor.replaceAllText('13', 'invalid')).toBe(0);
+      expect(editor.canUndo).toBe(false);
+      expect(editor.findText('12').map((match) => match.nodeId)).toEqual([root.uuid, plain.uuid, root.uuid]);
+      expect(editor.replaceAllText('12', 'text')).toBe(3);
+      expect(xmlOf(editor)).toBe('<doc>text<number>1213</number><plain>text</plain>text</doc>');
+      editor.undo();
+      expect(xmlOf(editor)).toBe(input);
+      expect(editor.canUndo).toBe(false);
+      const currentPlain = editor.document.root.elementChildNodes[1];
+      const match = editor.findText('12').find((candidate) => candidate.nodeId === currentPlain.uuid)!;
+      currentPlain.schema = number.schema;
+      expect(editor.replaceText(match, 'invalid')).toBe(false);
+      expect(xmlOf(editor)).toBe(input);
+      expect(editor.canUndo).toBe(false);
+      expect(editor.canRedo).toBe(true);
+    });
+
+    it('finds ordered non-overlapping literal matches without joining inline or adjacent text nodes', () => {
+      const editor = editorFor(model('<doc xml:lang="needle"><p>needle <b>needle</b>needle</p><p>a<![CDATA[b]]>c aaaa .* $&amp;</p></doc>'));
+      const p = editor.document.root.firstElementChild;
+      const matches = editor.findText('needle');
+      expect(matches).toEqual([
+        { nodeId: p.uuid, textIndex: 0, start: 0, end: 6, text: 'needle' },
+        { nodeId: p.firstElementChild.uuid, textIndex: 0, start: 0, end: 6, text: 'needle' },
+        { nodeId: p.uuid, textIndex: 2, start: 0, end: 6, text: 'needle' },
+      ]);
+      expect(editor.findText('needle needle')).toEqual([]);
+      expect(editor.findText('needleneedle')).toEqual([]);
+      expect(editor.findText('abc')).toEqual([]);
+      expect(editor.findText('aa')).toHaveLength(2);
+      expect(editor.findText('.*')).toHaveLength(1);
+      expect(editor.findText('$&')).toHaveLength(1);
+      expect(editor.canUndo).toBe(false);
+    });
+
+    it('replaces one match literally without changing inline nodes, namespaces or attributes', () => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
+        <xs:element name="doc"><xs:complexType mixed="true"><xs:sequence>
+          <xs:element ref="t:b"/>
+        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="b" type="xs:string"/>
+      </xs:schema>`;
+      const input = '<a:doc xmlns:a="urn:test" xmlns:b="urn:test" xml:lang="needle">needle<b:b>needle</b:b>needle</a:doc>';
+      const editor = editorFor(new ComplexDocument(parseXMLDocument(input), parseXMLDocument(schema)));
+      const root = editor.document.root;
+      const inline = root.firstElementChild;
+      const children = [...root.childNodes];
+      const changed = jest.fn();
+      const history = jest.fn();
+      editor.on('changedDocument', changed);
+      editor.on('changedHistory', history);
+      const match = editor.findText('needle')[1];
+      expect(editor.replaceText(match, '$&<new>&')).toBe(true);
+      expect(xmlOf(editor)).toBe(input.replace('>needle</b:b>', () => '>$&amp;&lt;new&gt;&amp;</b:b>'));
+      expect(root.childNodes).toEqual(children);
+      expect(root.firstElementChild).toBe(inline);
+      expect(root.acceptsChildren(root.childNodes)).toBe(true);
+      expect(changed).toHaveBeenCalledWith({
+        name: 'changedDocument', data: { id: inline.uuid, offset: '$&<new>&'.length },
+      });
+      expect(history).toHaveBeenCalledTimes(1);
+      editor.undo();
+      expect(xmlOf(editor)).toBe(input);
+      expect(editor.canUndo).toBe(false);
+      editor.redo();
+      expect(editor.document.getXML().documentElement.firstElementChild?.namespaceURI).toBe('urn:test');
+      expect(editor.document.getXML().documentElement.firstElementChild?.textContent).toBe('$&<new>&');
+    });
+
+    it('replaces all occurrences backwards within each text node in one undo action', () => {
+      const input = '<doc><p>one one<b>one</b> one</p><p>one</p></doc>';
+      const editor = editorFor(model(input));
+      const changed = jest.fn();
+      const history = jest.fn();
+      editor.on('changedDocument', changed);
+      editor.on('changedHistory', history);
+      expect(editor.replaceAllText('one', 'longer one')).toBe(5);
+      const replaced = '<doc><p>longer one longer one<b>longer one</b> longer one</p><p>longer one</p></doc>';
+      expect(xmlOf(editor)).toBe(replaced);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(history).toHaveBeenCalledTimes(1);
+      editor.undo();
+      expect(xmlOf(editor)).toBe(input);
+      expect(editor.canUndo).toBe(false);
+      editor.redo();
+      expect(xmlOf(editor)).toBe(replaced);
+      expect(editor.replaceAllText('longer one', '')).toBe(5);
+      expect(xmlOf(editor)).toBe('<doc><p> <b></b> </p><p></p></doc>');
+      expect(editor.document.root.firstElementChild.childNodes).toHaveLength(3);
+      expect(editor.canRedo).toBe(false);
+      editor.undo();
+      expect(xmlOf(editor)).toBe(replaced);
+    });
+
+    it('supports optional Unicode case-insensitive literals with original UTF-16 offsets', () => {
+      const editor = editorFor(model('<doc><p>İx X 😀 x</p></doc>'));
+      expect(editor.findText('x').map((match) => match.start)).toEqual([1, 8]);
+      expect(editor.findText('x', { caseSensitive: false }).map((match) =>
+        [match.start, match.end, match.text])).toEqual([[1, 2, 'x'], [3, 4, 'X'], [8, 9, 'x']]);
+      expect(editor.findText('😀')[0]).toMatchObject({ start: 5, end: 7 });
+      expect(editor.replaceAllText('x', 'X', { caseSensitive: false })).toBe(2);
+      expect(xmlOf(editor)).toBe('<doc><p>İX X 😀 X</p></doc>');
+    });
+
+    it('leaves history, redo and events untouched for empty queries, misses and identical replacements', () => {
+      const editor = editorFor(model('<doc><p>one</p></doc>'));
+      editor.replaceAllText('one', 'two');
+      editor.undo();
+      const changed = jest.fn();
+      const history = jest.fn();
+      editor.on('changedDocument', changed);
+      editor.on('changedHistory', history);
+      expect(editor.findText('')).toEqual([]);
+      expect(editor.replaceAllText('', 'bad')).toBe(0);
+      expect(editor.replaceAllText('absent', 'bad')).toBe(0);
+      expect(editor.replaceAllText('one', 'one')).toBe(0);
+      expect(editor.replaceText(editor.findText('one')[0], 'one')).toBe(false);
+      expect(xmlOf(editor)).toBe('<doc><p>one</p></doc>');
+      expect(editor.canUndo).toBe(false);
+      expect(editor.canRedo).toBe(true);
+      expect(changed).not.toHaveBeenCalled();
+      expect(history).not.toHaveBeenCalled();
+    });
+
+    it('rejects stale text offsets and matches from another editor or an undone root', () => {
+      const editor = editorFor(model('<doc><p>one one</p></doc>'));
+      const matches = editor.findText('one');
+      expect(editor.replaceText({ ...matches[0] }, 'bad')).toBe(false);
+      const other = editorFor(editor.document);
+      expect(other.replaceText(matches[0], 'bad')).toBe(false);
+      expect(editor.replaceText(matches[0], 'ONE')).toBe(true);
+      expect(editor.replaceText(matches[1], 'bad')).toBe(false);
+      expect(xmlOf(editor)).toBe('<doc><p>ONE one</p></doc>');
+      const beforeUndo = editor.findText('one')[0];
+      editor.undo();
+      expect(editor.replaceText(matches[0], 'bad')).toBe(false);
+      expect(editor.replaceText(beforeUndo, 'bad')).toBe(false);
+      expect(editor.canUndo).toBe(false);
+      expect(editor.canRedo).toBe(true);
+      expect(editor.replaceText(editor.findText('one')[1], 'new')).toBe(true);
+      expect(xmlOf(editor)).toBe('<doc><p>one new</p></doc>');
+      expect(editor.canRedo).toBe(false);
+    });
+
+    it('revalidates text-node identity, index, membership and document identity', () => {
+      const editor = editorFor(model('<doc><p>one<b>two</b>one</p></doc>'));
+      const p = editor.document.root.firstElementChild;
+      const original = p.childNodes[0];
+      const match = editor.findText('one')[0];
+      p.setChildNodes([new ComplexText('one', p, 0), ...p.childNodes.slice(1)]);
+      expect(editor.replaceText(match, 'bad')).toBe(false);
+      p.setChildNodes([original, ...p.childNodes.slice(1)]);
+      const shifted = editor.findText('one')[1];
+      p.setChildNodes([p.childNodes[1], p.childNodes[0], p.childNodes[2]]);
+      expect(editor.replaceText(match, 'bad')).toBe(false);
+      p.setChildNodes(p.childNodes.slice(0, 2));
+      expect(editor.replaceText(shifted, 'bad')).toBe(false);
+      const detached = editor.findText('two')[0];
+      p.setChildNodes([]);
+      expect(editor.replaceText(detached, 'bad')).toBe(false);
+      const other = model('<doc><p>one</p></doc>');
+      editor.document = other;
+      expect(editor.replaceText(match, 'bad')).toBe(false);
+      expect(editor.canUndo).toBe(false);
+    });
+
+    it.each(['\u0000', '\u000b', '\ud800', '\udfff', '\ufffe'])(
+      'rejects replacement text that cannot be represented in XML: %p', (replacement) => {
+        const editor = editorFor(model('<doc><p>one</p></doc>'));
+        expect(editor.replaceText(editor.findText('one')[0], replacement)).toBe(false);
+        expect(editor.replaceAllText('one', replacement)).toBe(0);
+        expect(xmlOf(editor)).toBe('<doc><p>one</p></doc>');
+        expect(editor.canUndo).toBe(false);
+      },
+    );
+
+    it('does not interfere with an active composition', () => {
+      const editor = editorFor(model('<doc><p>one</p></doc>'));
+      editor.handleCompositionStart();
+      expect(editor.replaceAllText('one', 'two')).toBe(0);
+      expect(editor.canUndo).toBe(false);
+      editor.handleCompositionEnd();
+      expect(editor.replaceAllText('one', '😀\n\t')).toBe(1);
+      expect(editor.document.getXML().documentElement.textContent).toBe('😀\n\t');
+    });
+
+    it.each([false, true])('accepts reactive current contexts but rejects stale proxies (reactive editor: %p)', (reactiveEditor) => {
+      const rawEditor = editorFor(model('<doc><p>one</p></doc>'));
+      const editor = reactiveEditor ? reactive(rawEditor) as JigsawEditor : rawEditor;
+      const root = reactive(editor.document.root);
+      expect(editor.getInsertableNames(root)).toContain('p');
+      expect(editor.insertChild(root, 'p')).toBe(true);
+      const child = reactive(editor.document.root.elementChildNodes[1]);
+      expect(editor.removeNode(child)).toBe(true);
+      expect(editor.getInsertableNames(child)).toEqual([]);
+      expect(editor.insertChild(child, 'b')).toBe(false);
+      expect(editor.removeNode(child)).toBe(false);
+      editor.undo();
+      const before = xmlOf(editor);
+      const changed = jest.fn();
+      const history = jest.fn();
+      editor.on('changedDocument', changed);
+      editor.on('changedHistory', history);
+      expect(editor.getInsertableNames(root)).toEqual([]);
+      expect(editor.insertChild(root, 'p')).toBe(false);
+      expect(editor.removeNode(child)).toBe(false);
+      expect(xmlOf(editor)).toBe(before);
+      expect(editor.canRedo).toBe(true);
+      expect(changed).not.toHaveBeenCalled();
+      expect(history).not.toHaveBeenCalled();
+      expect(editor.removeNode(reactive(editor.document.root.elementChildNodes[1]))).toBe(true);
+      expect(editor.getInsertableNames(reactive(editor.document.root))).toContain('p');
+      expect(editor.insertChild(reactive(editor.document.root), 'p')).toBe(true);
+    });
+
+    it('rejects stale structural contexts after undo and detached nodes without recording history', () => {
+      const editor = editorFor(model('<doc><p>one</p><p>two</p></doc>'));
+      const root = editor.document.root;
+      const p = root.firstElementChild;
+      const removed = root.elementChildNodes[1];
+      expect(editor.removeNode(removed)).toBe(true);
+      expect(editor.getInsertableNames(removed)).toEqual([]);
+      expect(editor.insertChild(removed, 'b')).toBe(false);
+      expect(editor.removeNode(removed)).toBe(false);
+      editor.undo();
+      expect(editor.document.root.uuid).toBe(root.uuid);
+      expect(editor.document.root).not.toBe(root);
+      const changed = jest.fn();
+      const history = jest.fn();
+      editor.on('changedDocument', changed);
+      editor.on('changedHistory', history);
+      expect(editor.getInsertableNames(root)).toEqual([]);
+      expect(editor.getInsertableNames(p)).toEqual([]);
+      expect(editor.insertChild(root, 'p')).toBe(false);
+      expect(editor.insertChild(p, 'b')).toBe(false);
+      expect(editor.removeNode(p)).toBe(false);
+      expect(xmlOf(editor)).toBe('<doc><p>one</p><p>two</p></doc>');
+      expect(editor.canUndo).toBe(false);
+      expect(editor.canRedo).toBe(true);
+      expect(changed).not.toHaveBeenCalled();
+      expect(history).not.toHaveBeenCalled();
+      expect(editor.removeNode(editor.document.root.elementChildNodes[1])).toBe(true);
+      expect(editor.getInsertableNames(editor.document.root)).toContain('p');
+      expect(editor.insertChild(editor.document.root, 'p')).toBe(true);
+      expect(editor.canRedo).toBe(false);
+    });
   });
 
   it('initializes a real recipe note from the recipe collection', () => {

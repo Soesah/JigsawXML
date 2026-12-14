@@ -1,66 +1,29 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
 import { useStore } from 'vuex';
-import { JigsawState } from '../../store';
-import { Mutations } from '../../store';
+import { JigsawState, Mutations } from '../../store';
 
 const store = useStore();
 const state = computed<JigsawState>(() => store.state.jigsaw);
-const editor = computed(() => state.value.editor);
-const context = computed(() => state.value.context);
-
-const path = computed(() => {
-  if (context.value) {
-    return context.value.getPath();
-  }
-  return editor.value?.getPath() ?? [];
-});
-
-const getPrettyName = (node: string) => {
-  return editor.value?.nodeConfig.getNodePrettyName(node) ?? node;
-};
+const path = computed(() => state.value.context?.getPath() ?? state.value.editor?.getPath() ?? []);
 </script>
 <template>
-  <nav class="node-toolbar">
-    <button v-for="item in path" :key="item.uuid" type="button"
-      @click="store.commit(`jigsaw/${Mutations.SetContext}`, item)">
-      {{ getPrettyName(item.name) }}
-    </button>
+  <nav class="node-toolbar" aria-label="Document context">
+    <template v-for="(item, index) in path" :key="item.uuid">
+      <span v-if="index" aria-hidden="true">/</span>
+      <button type="button" :aria-current="index === path.length - 1 ? 'location' : undefined"
+        @click="store.commit(`jigsaw/${Mutations.SetContext}`, item)">
+        {{ state.editor?.nodeConfig.getNodePrettyName(item.name) ?? item.name }}
+      </button>
+    </template>
   </nav>
 </template>
-<style scoped lang="less">
-.node-toolbar {
-  box-sizing: border-box;
-  display: flex;
-  background-color: rgb(121, 156, 187);
-  font-family: Verdana, Geneva, Tahoma, sans-serif;
-  font-size: 12px;
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 34px;
-  z-index: 1;
-
-  &:before {
-    position: absolute;
-    top: 0;
-    left: -20px;
-    width: calc(100% + 40px);
-    content: '';
-    box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
-    height: 100%;
-    z-index: -1;
-  }
-}
-
-.toolbar-group {
-  display: flex;
-  margin: 3px 2px 2px;
-  padding-right: 2px;
-  border: solid 1px rgb(87, 123, 156);
-  border-top-color: rgb(142, 177, 204);
-  border-left-color: rgb(142, 177, 204);
-  border-radius: 2px;
-}
+<style scoped>
+.node-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 10px;
+  border-top: 1px solid var(--border-subtle); background: var(--surface); color: var(--muted-text); }
+button { font: inherit; color: inherit; border: 1px solid transparent; border-radius: 5px;
+  background: transparent; padding: 4px 6px; cursor: pointer; }
+button:hover { background: var(--hover); }
+button[aria-current] { color: var(--foreground); font-weight: 600; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>

@@ -23,6 +23,24 @@ The `save` event carries the serialized XML string. The host is responsible
 for persistence. Loading failures and rejected edits are displayed in the
 editor. Only one editor should be mounted per Vuex store.
 
+The toolbar provides undo, redo, schema-aware insertion and removal, find and
+replace, document word count and rendered heading outline, and settings for
+light/dark/system appearance, English/Dutch interface language, spellcheck and
+an optional live word count.
+Settings last for the mounted editor instance. Spellcheck uses the document's
+`xml:lang` when present. Ctrl/Cmd+Enter emits `save`. A host may pass
+`save-status="saving"`, `"saved"`, or `"error"`; this is display-only and
+must reflect the host's actual persistence result.
+
+Find and replace operates on XML text rather than rendered HTML. Matches are
+literal and limited to individual mixed-content or string-typed XML text nodes;
+it does not search attributes, numeric values or across element boundaries. Replacements preserve XML structure and
+form one undo action. The editor does not validate XSD text facets or all
+datatype constraints. Formatting, link, image, table and source-editing
+controls from JigsawMD are not offered: XML schemas and XSL transformations do
+not define a general mapping for those actions, and the editor cannot safely
+invent that mapping. No image upload integration is supplied.
+
 ## Editing
 
 Mapped XSD string and mixed-content elements support text editing and
