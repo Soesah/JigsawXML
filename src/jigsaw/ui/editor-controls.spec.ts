@@ -516,6 +516,20 @@ it('uses Document info consistently in the menu and dialog while retaining Dutch
   controls.dispose();
 });
 
+it('shows configured node instructions above document counts, not in editor help', () => {
+  const { editor, controls, host } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'p', name: 'Paragraph', help: 'Write <steps> here.' }]);
+  host.querySelector<HTMLButtonElement>('[aria-label="Document info"]')!.click();
+  const info = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(info.textContent!.indexOf('Write <steps> here.')).toBeLessThan(info.textContent!.indexOf('Words:'));
+  expect(info.querySelector('dl')?.textContent).toBe('ParagraphWrite <steps> here.');
+  expect(info.querySelector('steps')).toBeNull();
+  info.close();
+  host.querySelector<HTMLButtonElement>('[aria-label="Editor help"]')!.click();
+  expect(host.querySelector('dialog[open]')?.textContent).not.toContain('Write <steps> here.');
+  controls.dispose();
+});
+
 it('announces edit warnings without moving focus and dismisses them after exactly two seconds', () => {
   jest.useFakeTimers();
   const { controls, host, paragraph } = setup();

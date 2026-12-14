@@ -929,7 +929,7 @@ for (const processor of ['fallback', 'native'] as const) {
         xml: '<d:doc xmlns:d="urn:blocks"><d:p>First</d:p><d:p>Second</d:p><p>Third</p><d:em>Inline</d:em><unknown>Unknown</unknown></d:doc>',
         config: { nodes: [
           { node: 'doc', namespaceURI: 'urn:blocks', name: 'Document' },
-          { node: 'p', namespaceURI: 'urn:blocks', name: 'Paragraph' },
+          { node: 'p', namespaceURI: 'urn:blocks', name: 'Paragraph', help: 'Write paragraph text.' },
           { node: 'p', namespaceURI: null, name: 'Paragraph' },
         ], mappings: { paragraph: { name: 'p', namespaceURI: 'urn:blocks' }, bold: { name: 'em', namespaceURI: 'urn:blocks' } } },
       });
@@ -942,6 +942,8 @@ for (const processor of ['fallback', 'native'] as const) {
       const namespaced = dialog.locator('tbody tr').filter({ has: page.getByText('{urn:blocks}p', { exact: true }) });
       const local = dialog.locator('tbody tr').filter({ has: page.getByText('p', { exact: true }) });
       await open();
+      const infoText = await dialog.textContent();
+      expect(infoText!.indexOf('Write paragraph text.')).toBeLessThan(infoText!.indexOf('Words:'));
       await expect(namespaced.getByRole('cell').last()).toHaveText('2');
       await expect(local.getByRole('cell').last()).toHaveText('1');
       await expect(dialog.locator('tbody tr')).toHaveCount(3);

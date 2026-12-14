@@ -839,11 +839,7 @@ export class EditorControls {
     const { dialog, body } = this.dialog(this.label('Editor help', 'Bewerkingshulp'));
     body.append(node('p', this.label('String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.',
       'Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
-    const entries = this.editor.nodeConfig.getNodeHelp();
-    if (!entries.length) body.append(node('p', this.label('No node instructions configured.', 'Geen instructies voor elementen ingesteld.')));
-    const list = node('dl');
-    for (const entry of entries) list.append(node('dt', entry.name), node('dd', entry.help));
-    body.append(list, node('h4', this.label('Keyboard shortcuts', 'Sneltoetsen')));
+    body.append(node('h4', this.label('Keyboard shortcuts', 'Sneltoetsen')));
     const shortcuts = node('dl');
     for (const [keys, en, nl] of [
       ['Ctrl/Cmd+Enter', 'Save', 'Opslaan'],
@@ -865,6 +861,14 @@ export class EditorControls {
   private openInfo(): void {
     this.rememberSelection();
     const { dialog, body } = this.dialog(this.label('Document info', 'Documentinformatie'));
+    const instructions = this.editor.nodeConfig.getNodeHelp();
+    body.append(node('h4', this.label('Node instructions', 'Elementinstructies')));
+    if (!instructions.length) body.append(node('p', this.label('No node instructions configured.', 'Geen instructies voor elementen ingesteld.')));
+    else {
+      const list = node('dl');
+      for (const entry of instructions) list.append(node('dt', entry.name), node('dd', entry.help));
+      body.append(list);
+    }
     const count = countDocumentWords(this.editor.document.root, this.locale);
     body.append(node('p', `${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`));
     const entries = countBlockNodes(this.editor.document.root, this.editor.nodeConfig, this.content);

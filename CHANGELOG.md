@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Moved configured node instructions from Editor help to Document info.
 - Limited editor height to the viewport with independent document and attribute-panel scrolling.
 - Initialize newly added optional integer and boolean attributes with valid values respecting supported restrictions and configured choices.
 - Moved the XSD validation limitation to Editor help and marked up its keyboard shortcuts as code.
