@@ -15,9 +15,11 @@ export interface JigsawElementEventMap {
 
 export class JigsawElement extends HTMLElement {
   private documents = { xml: '', schema: '', stylesheet: '', config: [] as unknown };
+  private supplied = new Set<'xml' | 'schema' | 'stylesheet'>();
   private editor: JigsawEditor | null = null;
   private controls: EditorControls | null = null;
   private content: HTMLElement | null = null;
+  private renderAlert: HTMLElement | null = null;
   private status: 'saving' | 'saved' | 'error' | null = null;
   private url = '';
   private generation = 0;
@@ -43,11 +45,11 @@ export class JigsawElement extends HTMLElement {
   }
 
   get xml(): string { return this.documents.xml; }
-  set xml(value: string) { this.documents.xml = value; this.schedule(); }
+  set xml(value: string) { this.documents.xml = value; this.supplied.add('xml'); this.schedule(); }
   get schema(): string { return this.documents.schema; }
-  set schema(value: string) { this.documents.schema = value; this.schedule(); }
+  set schema(value: string) { this.documents.schema = value; this.supplied.add('schema'); this.schedule(); }
   get stylesheet(): string { return this.documents.stylesheet; }
-  set stylesheet(value: string) { this.documents.stylesheet = value; this.schedule(); }
+  set stylesheet(value: string) { this.documents.stylesheet = value; this.supplied.add('stylesheet'); this.schedule(); }
   get config(): unknown { return this.documents.config; }
   set config(value: unknown) { this.documents.config = value; this.schedule(); }
   get saveStatus(): 'saving' | 'saved' | 'error' | null { return this.status; }
@@ -96,13 +98,18 @@ export class JigsawElement extends HTMLElement {
     this.controls = null;
     this.editor = null;
     this.content = null;
+    this.renderAlert = null;
   }
 
   private async initialize(generation: number): Promise<void> {
     this.dispose();
     this.replaceChildren();
-    if (!this.documents.xml || !this.documents.schema || !this.documents.stylesheet) return;
+    if (this.supplied.size < 3) return;
     try {
+      if (typeof this.documents.xml !== 'string' || typeof this.documents.schema !== 'string' ||
+          typeof this.documents.stylesheet !== 'string') {
+        throw new TypeError('XML, schema and stylesheet must be strings.');
+      }
       const editor = new JigsawEditor({ ...this.documents });
       await editor.ready;
       if (!this.isConnected || generation !== this.generation) return;
@@ -145,10 +152,11 @@ export class JigsawElement extends HTMLElement {
   private reportError(error: unknown, phase: JigsawErrorDetail['phase']): void {
     const message = error instanceof Error ? error.message : String(error);
     if (phase !== 'edit') {
-      const alert = document.createElement('div');
+      const alert = phase === 'render' && this.renderAlert ? this.renderAlert : document.createElement('div');
       alert.setAttribute('role', 'alert');
       alert.textContent = `Editor ${phase} failed: ${message}`;
       this.appendChild(alert);
+      if (phase === 'render') this.renderAlert = alert;
     }
     this.dispatchEvent(new CustomEvent<JigsawErrorDetail>('error', {
       detail: { message, error, phase }, bubbles: true, composed: true,
@@ -173,6 +181,8 @@ export class JigsawElement extends HTMLElement {
           node.name, node.namespaceURI, field.name, field.namespaceURI, field.qualifiedName)}`,
       });
       this.content.replaceChildren(element);
+      this.renderAlert?.remove();
+      this.renderAlert = null;
       const language = editor.document.root.attributes.find((attribute) =>
         attribute.namespaceURI === 'http://www.w3.org/XML/1998/namespace' &&
         attribute.name.split(':').pop() === 'lang')?.value;
@@ -188,9 +198,10 @@ export class JigsawElement extends HTMLElement {
 
   private restoreSelection(data: { id: string; offset: number; selectionEnd?: number;
     caretBoundary?: { id: string; side: 'before' | 'after' } }): void {
-    const element = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])
-      .find((candidate) => candidate.dataset.editorNodeId === data.id);
-    if (!element) return;
+    const elements = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])
+      .filter((candidate) => candidate.dataset.editorNodeId === data.id);
+    if (elements.length !== 1) return;
+    const element = elements[0];
     element.focus();
     const range = document.createRange();
     if (data.caretBoundary) {

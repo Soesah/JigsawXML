@@ -4,6 +4,7 @@ import { JigsawState } from '../store';
 import { mapState } from 'vuex';
 import { JigsawEditor } from '../jigsaw';
 import { EditorEvent } from '../core/event-emitter';
+import { VNodeRenderer } from '../renderer/vnode-renderer';
 
 export default defineComponent({
   name: 'EditableContent',
@@ -26,7 +27,7 @@ export default defineComponent({
   render() {
     void this.revision;
     try {
-      const renderer = this.editor.getRenderer();
+      const renderer = new VNodeRenderer(this.editor.document);
       const xhtml = this.editor.getXHTML();
       return cloneVNode(
         renderer.nodeToVNode(xhtml.documentElement,

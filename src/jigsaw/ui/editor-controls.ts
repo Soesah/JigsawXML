@@ -5,6 +5,7 @@ import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../node-config/n
 import { countDocumentWords } from '../util/word-count';
 import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
+import logo from '../assets/front-crafter.svg';
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -156,20 +157,61 @@ export class EditorControls {
     return pair ? this.label(pair[0], pair[1]) : role;
   }
 
-  private button(label: string, action: () => void, preserveSelection = false): HTMLButtonElement {
+  private button(label: string, action: () => void, preserveSelection = false, icon?: string): HTMLButtonElement {
     const button = node('button', label);
     button.type = 'button';
     button.title = label;
+    if (icon) {
+      button.setAttribute('aria-label', label);
+      button.replaceChildren(this.icon(icon));
+      if (icon === 'save') button.append(document.createTextNode(` ${label}`));
+    }
     if (preserveSelection) button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('click', action);
     return button;
   }
 
+  private icon(name: string): SVGSVGElement {
+    const paths: Record<string, string> = {
+      save: 'M5 3h12l3 3v15H4V3zm3 0v6h8V3M8 21v-7h8v7',
+      undo: 'M9 8 5 12l4 4M5 12h8c4 0 6 2 6 5',
+      redo: 'm15 8 4 4-4 4m4-4h-8c-4 0-6 2-6 5',
+      attributes: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
+      search: 'M16 16l4 4M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
+      bold: 'M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z',
+      italic: 'M10 4h8M6 20h8M14 4l-4 16',
+      underline: 'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',
+      strikethrough: 'M5 12h14M16 7c-.8-2-2.4-3-4.5-3-2.5 0-4 1.3-4 3.2 0 1.3.8 2.2 2.4 2.8M8 17c.7 2 2.4 3 4.7 3 2.3 0 3.8-1.2 3.8-3 0-1.2-.8-2-2.3-2.6',
+      code: 'm8 7-5 5 5 5m8-10 5 5-5 5m-2-12-4 14',
+      superscript: 'm4 10 8 10M12 10 4 20m11-14c0-2 4-2 4 0 0 1-1 2-4 5h4',
+      subscript: 'm4 4 8 10M12 4 4 14m3 4c0-2 4-2 4 0 0 1-1 2-4 5h4',
+      bulletList: 'M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1',
+      orderedList: 'M10 6h10M10 12h10M10 18h10M3 5l1-1v4m-1 0h2M3 11c0-1 2-1 2 0s-2 2-2 3h2m-2 2h2l-1 1c2 0 2 2-1 2',
+    };
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', paths[name]);
+    svg.append(path);
+    return svg;
+  }
+
   private build(): void {
     this.toolbar.replaceChildren();
     this.toolbar.setAttribute('aria-label', this.label('Editor tools', 'Bewerkingshulpmiddelen'));
-    const menu = node('details', undefined, 'jigsaw-menu');
-    menu.append(node('summary', this.label('Menu', 'Menu')));
+    const menu = node('details', undefined, 'jigsaw-menu jigsaw-brand-menu');
+    const summary = node('summary');
+    summary.setAttribute('aria-label', this.label('Editor menu', 'Bewerkingsmenu'));
+    summary.title = this.label('Editor menu', 'Bewerkingsmenu');
+    const brand = node('img'); brand.src = logo; brand.alt = ''; brand.width = 28; brand.height = 28;
+    summary.append(brand); menu.append(summary);
     const menuActions = node('div', undefined, 'jigsaw-menu-actions');
     menuActions.append(
       this.button(this.label('Settings', 'Instellingen'), () => { menu.open = false; this.openSettings(); }),
@@ -179,12 +221,15 @@ export class EditorControls {
     );
     menu.append(menuActions);
     this.toolbar.append(menu);
+    const formatting = node('div', undefined, 'jigsaw-toolbar-group');
     for (const role of inlineRoles) {
       if (!this.editor.nodeConfig.getMapping(role)) continue;
-      const button = this.button(this.roleLabel(role), () => this.editor.applyInline(role), true);
+      const button = this.button(this.roleLabel(role), () => this.editor.applyInline(role), true, role);
       button.dataset.inline = role;
-      this.toolbar.append(button);
+      formatting.append(button);
     }
+    if (formatting.childElementCount) this.toolbar.append(formatting);
+    const blocks = node('div', undefined, 'jigsaw-toolbar-group');
     const availableBlocks = blockRoles.filter((role) => this.editor.nodeConfig.getMapping(role));
     if (availableBlocks.length) {
       const select = node('select');
@@ -202,22 +247,29 @@ export class EditorControls {
         if (select.value) this.editor.convertBlock(select.value as BlockRole, this.context ?? this.editor.document.root);
         select.value = '';
       });
-      this.toolbar.append(select);
+      blocks.append(select);
     }
     for (const role of ['bulletList', 'orderedList'] as const) {
       if (!this.editor.nodeConfig.getMapping(role) || !this.editor.nodeConfig.getMapping('listItem')) continue;
-      const button = this.button(this.roleLabel(role), () => this.editor.convertBlock(role, this.context ?? this.editor.document.root), true);
+      const button = this.button(this.roleLabel(role), () => this.editor.convertBlock(role, this.context ?? this.editor.document.root), true, role);
       button.dataset.list = role;
-      this.toolbar.append(button);
+      blocks.append(button);
     }
-    const undo = this.button(this.label('Undo', 'Ongedaan maken'), () => this.editor.undo());
+    if (blocks.childElementCount) this.toolbar.append(blocks);
+    const history = node('div', undefined, 'jigsaw-toolbar-group');
+    const undo = this.button(this.label('Undo', 'Ongedaan maken'), () => this.editor.undo(), false, 'undo');
     undo.dataset.action = 'undo';
-    const redo = this.button(this.label('Redo', 'Opnieuw'), () => this.editor.redo());
+    const redo = this.button(this.label('Redo', 'Opnieuw'), () => this.editor.redo(), false, 'redo');
     redo.dataset.action = 'redo';
-    this.toolbar.append(undo, redo,
-      this.button(this.label('Attributes', 'Attributen'), () => this.openAttributes(this.context ?? this.editor.document.root), true),
-      this.button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.openFind()),
-      this.button(this.label('Save', 'Opslaan'), () => this.editor.save()));
+    history.append(undo, redo); this.toolbar.append(history);
+    const tools = node('div', undefined, 'jigsaw-toolbar-group');
+    tools.append(
+      this.button(this.label('Attributes', 'Attributen'), () => this.openAttributes(this.context ?? this.editor.document.root), true, 'attributes'),
+      this.button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.openFind(), false, 'search'));
+    this.toolbar.append(tools);
+    const save = this.button(this.label('Save', 'Opslaan'), () => this.editor.save(), false, 'save');
+    save.className = 'jigsaw-save';
+    this.toolbar.append(save);
     this.update();
   }
 

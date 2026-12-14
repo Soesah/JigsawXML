@@ -47,8 +47,8 @@ Each node entry can include an optional plain-text `help` string, for example
 The logo menu's Editor help dialog lists configured instructions. This works
 with both the original array and the `nodes` array in the object form.
 The same menu provides document information, settings and an About dialog.
-It shows the Jigsaw package version and, when the host passes a `project-url`
-prop containing an HTTP(S) URL, a project link using the `projectUrl` property.
+It shows the Jigsaw package version and, when the host passes an HTTP(S) URL
+using the `projectUrl` property, a project link.
 
 Node entries may also specify attribute labels:
 `{ "node": "recipe", "name": "Recipe", "attributes": [{ "attribute": "id", "name": "Recipe ID" }] }`.

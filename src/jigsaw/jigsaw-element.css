@@ -1,32 +1,48 @@
 jigsaw-xml {
   --foreground: #24292f; --background: #fff; --surface: #f6f8fa; --border: #b8c2cc;
-  --hover: #e6ebf0; --accent: #2f6b12; --error: #b42318;
+  --border-subtle: #d5dce3; --input-border: #8c959f; --hover: #e6ebf0;
+  --selected: #dcefd0; --selected-border: #6fae45; --accent: #2f6b12;
+  --confirm: #3b7718; --confirm-hover: #306011; --input-background: #fff8be;
+  --input-foreground: #24292f; --muted-text: #57606a; --error: #b42318;
   display: block; color: var(--foreground); background: var(--background);
   border: 1px solid var(--border); border-radius: 8px; font: 400 14px/1.5 system-ui, sans-serif;
 }
 jigsaw-xml[data-color-scheme="dark"] {
   --foreground: #e6edf3; --background: #0d1117; --surface: #161b22;
-  --border: #6e7681; --hover: #30363d; --accent: #7fd24f; --error: #ffaba8;
+  --border: #6e7681; --border-subtle: #484f58; --input-border: #8b949e;
+  --hover: #30363d; --selected: #1f3d17; --selected-border: #5fae3a;
+  --accent: #7fd24f; --muted-text: #b1bac4; --error: #ffaba8;
   color-scheme: dark;
 }
 jigsaw-xml .jigsaw-toolbar, jigsaw-xml .jigsaw-breadcrumbs {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px;
   background: var(--surface);
 }
-jigsaw-xml .jigsaw-toolbar { border-bottom: 1px solid var(--border); }
-jigsaw-xml .jigsaw-breadcrumbs { border-top: 1px solid var(--border); }
+jigsaw-xml .jigsaw-toolbar { border-bottom: 1px solid var(--border-subtle); }
+jigsaw-xml .jigsaw-breadcrumbs { border-top: 1px solid var(--border-subtle); color: var(--muted-text); }
+jigsaw-xml .jigsaw-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
+jigsaw-xml .jigsaw-toolbar-group + .jigsaw-toolbar-group {
+  border-inline-start: 1px solid var(--border-subtle); margin-inline-start: 4px; padding-inline-start: 6px;
+}
 jigsaw-xml .jigsaw-controls button, jigsaw-xml .jigsaw-breadcrumbs button,
 jigsaw-xml .jigsaw-dialogs button, jigsaw-xml select, jigsaw-xml input {
   font: inherit;
 }
 jigsaw-xml .jigsaw-controls button, jigsaw-xml .jigsaw-breadcrumbs button,
 jigsaw-xml .jigsaw-dialogs button, jigsaw-xml .jigsaw-menu summary {
-  padding: 5px 8px; color: inherit; background: transparent; border: 1px solid transparent;
-  border-radius: 4px; cursor: pointer;
+  min-height: 32px; padding: 4px 8px; color: inherit; background: transparent;
+  border: 1px solid transparent; border-radius: 5px; cursor: pointer;
 }
+jigsaw-xml .jigsaw-toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }
+jigsaw-xml .jigsaw-toolbar svg { display: block; width: 18px; height: 18px; flex: none; }
+jigsaw-xml .jigsaw-toolbar .jigsaw-save { margin-inline-start: auto; gap: 4px; color: white; background: var(--confirm); border-color: var(--confirm); }
+jigsaw-xml .jigsaw-toolbar .jigsaw-save:hover:not(:disabled) { background: var(--confirm-hover); }
+jigsaw-xml .jigsaw-brand-menu { margin-inline-end: 6px; }
+jigsaw-xml .jigsaw-brand-menu summary { display: flex; padding: 2px; }
+jigsaw-xml .jigsaw-brand-menu img { display: block; width: 28px; height: 28px; }
 jigsaw-xml button:hover:not(:disabled), jigsaw-xml .jigsaw-menu summary:hover { background: var(--hover); }
 jigsaw-xml button:disabled { opacity: .5; cursor: not-allowed; }
-jigsaw-xml button[aria-pressed="true"] { border-color: var(--accent); background: var(--hover); }
+jigsaw-xml button[aria-pressed="true"] { border-color: var(--selected-border); background: var(--selected); }
 jigsaw-xml button:focus-visible, jigsaw-xml input:focus-visible, jigsaw-xml select:focus-visible,
 jigsaw-xml summary:focus-visible, jigsaw-xml [contenteditable="true"]:focus {
   outline: 2px solid var(--accent); outline-offset: 2px;
@@ -36,13 +52,15 @@ jigsaw-xml .jigsaw-content > :first-child { margin-top: 0; }
 jigsaw-xml .jigsaw-content img { max-width: 100%; }
 jigsaw-xml [data-jigsaw-edit-attribute][role="button"] { cursor: pointer; }
 jigsaw-xml .jigsaw-status:not(:empty), jigsaw-xml .jigsaw-edit-error:not(:empty) { padding: 4px 10px; }
+jigsaw-xml .jigsaw-status { color: var(--muted-text); }
 jigsaw-xml .jigsaw-edit-error { color: var(--error); }
 jigsaw-xml .jigsaw-menu { position: relative; }
 jigsaw-xml .jigsaw-menu summary { list-style: none; }
+jigsaw-xml .jigsaw-menu summary::-webkit-details-marker { display: none; }
 jigsaw-xml .jigsaw-menu-actions, jigsaw-xml .jigsaw-context-menu {
   position: absolute; z-index: 20; display: grid; min-width: 190px; max-height: 60vh;
   overflow: auto; padding: 4px; color: var(--foreground); background: var(--background);
-  border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 12px #0005;
+  border: 1px solid var(--border-subtle); border-radius: 6px; box-shadow: 0 4px 12px #0005;
 }
 jigsaw-xml .jigsaw-breadcrumbs .jigsaw-menu-actions { bottom: 100%; }
 jigsaw-xml .jigsaw-context-menu { position: fixed; max-width: min(24rem, calc(100vw - 8px)); }
@@ -54,7 +72,16 @@ jigsaw-xml dialog {
   border: 1px solid var(--border); border-radius: 8px; padding: 20px;
 }
 jigsaw-xml dialog::backdrop { background: #0007; }
-jigsaw-xml dialog header { display: flex; justify-content: space-between; align-items: center; }
+jigsaw-xml dialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
+jigsaw-xml dialog header h3 { margin: 0; }
 jigsaw-xml dialog form, jigsaw-xml dialog label { display: grid; gap: 6px; }
 jigsaw-xml dialog form { margin-top: 10px; }
-jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select { box-sizing: border-box; width: 100%; }
+jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select, jigsaw-xml .jigsaw-toolbar select {
+  box-sizing: border-box; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px;
+  color: var(--input-foreground); background: var(--input-background); color-scheme: light;
+}
+jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select { width: 100%; }
+jigsaw-xml .jigsaw-toolbar select { max-width: 100%; padding: 4px 8px; }
+jigsaw-xml dialog button[type="submit"] { color: white; background: var(--confirm); border-color: var(--confirm); }
+jigsaw-xml dialog button[type="submit"]:hover { background: var(--confirm-hover); }
+jigsaw-xml .jigsaw-match-preview:not(:empty) { padding: 8px; border: 1px solid var(--border-subtle); border-radius: 5px; overflow-wrap: anywhere; }

@@ -22,6 +22,8 @@ import {
 export type ComplexNodes = ComplexNode | ComplexText;
 
 export class ComplexNode extends ComplexNodeBase {
+  // Distinguish stale snapshot copies, even when a framework wraps nodes in proxies.
+  public readonly instanceId: symbol = Symbol('complex-node');
   public uuid: string;
   public name: string;
   public structure: ComplexChoice | ComplexSequence | null = null;
@@ -55,6 +57,10 @@ export class ComplexNode extends ComplexNodeBase {
   }
 
   public childNodes: ComplexNodes[] = [];
+
+  public isSameInstance(other: ComplexNode): boolean {
+    return this.instanceId === other.instanceId;
+  }
 
   get firstChild(): ComplexNodes {
     return this.childNodes[0];

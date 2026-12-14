@@ -14,7 +14,13 @@ jest.mock('./jigsaw', () => ({
 }));
 jest.mock('./renderer/dom-renderer', () => ({
   DOMRenderer: jest.fn().mockImplementation(() => ({
-    render: () => document.createElement('article'),
+    render: () => {
+      const element = document.createElement('article');
+      element.dataset.editorNodeId = 'same-id';
+      element.tabIndex = 0;
+      element.textContent = 'text';
+      return element;
+    },
   })),
 }));
 jest.mock('./ui/editor-controls', () => ({
@@ -77,6 +83,34 @@ it('reports initialization errors and does not signal readiness', async () => {
   expect(ready).not.toHaveBeenCalled();
 });
 
+it('reports an initial rendering failure instead of announcing readiness', async () => {
+  const failure = new Error('transform failed');
+  Editor.mockImplementationOnce(() => Object.assign(Object.create(JigsawEditor.prototype) as JigsawEditor, {
+    ready: Promise.resolve(), document: { root: { attributes: [] } }, on: jest.fn(),
+    getXHTML: () => { throw failure; },
+  }));
+  const element = document.createElement('jigsaw-xml');
+  const ready = jest.fn();
+  const error = new Promise<CustomEvent>((resolve) => element.addEventListener('error', resolve, { once: true }));
+  element.addEventListener('ready', ready);
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  document.body.append(element);
+  const event = await error;
+  expect(event.detail).toEqual({ message: 'transform failed', error: failure, phase: 'render' });
+  expect(ready).not.toHaveBeenCalled();
+});
+
+it('attempts initialization and reports an error for an explicitly empty document', async () => {
+  const failure = new Error('Invalid XML document.');
+  Editor.mockImplementationOnce(() => ({ ready: Promise.reject(failure) }) as JigsawEditor);
+  const element = document.createElement('jigsaw-xml');
+  const error = new Promise<CustomEvent>((resolve) => element.addEventListener('error', resolve, { once: true }));
+  element.xml = ''; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  document.body.append(element);
+  expect((await error).detail.message).toBe('Invalid XML document.');
+  expect(Editor).toHaveBeenCalledWith(expect.objectContaining({ xml: '' }));
+});
+
 it('ignores a stale initialization when inputs are replaced', async () => {
   let finish!: () => void;
   const first = new Promise<void>((resolve) => { finish = resolve; });
@@ -113,4 +147,22 @@ it('does not mount an editor after the element is disconnected', async () => {
   await Promise.resolve();
   expect(ready).not.toHaveBeenCalled();
   expect(element.children).toHaveLength(0);
+});
+
+it('restores a changed selection only within its own editor', async () => {
+  const first = document.createElement('jigsaw-xml');
+  const second = document.createElement('jigsaw-xml');
+  for (const element of [first, second]) {
+    element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  }
+  const firstReady = new Promise<void>((resolve) => first.addEventListener('ready', () => resolve(), { once: true }));
+  const secondReady = new Promise<void>((resolve) => second.addEventListener('ready', () => resolve(), { once: true }));
+  document.body.append(first, second);
+  await Promise.all([firstReady, secondReady]);
+  const editor = Editor.mock.results[1].value;
+  const changed = editor.on.mock.calls.find(([name]: [string]) => name === 'changedDocument')[1];
+  changed({ data: { id: 'same-id', offset: 2 } });
+  expect(document.activeElement).toBe(second.querySelector('article'));
+  expect(document.getSelection()?.anchorNode).toBe(second.querySelector('article')?.firstChild);
+  expect(document.getSelection()?.anchorOffset).toBe(2);
 });

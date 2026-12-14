@@ -8,6 +8,9 @@ Dates are commit dates, not release dates.
 
 - Added the `<jigsaw-xml>` custom element with document-content properties and
   bubbling save/error events. The demo uses the component directly.
+- Rendered XSLT output into the element's light DOM with instance-scoped
+  selection restoration and without a Vue or Vuex runtime dependency.
+- Aligned the component's toolbar, dialogs and palettes with JigsawMD.
 
 ## 2026-12-14 — Standalone editor and demo
 

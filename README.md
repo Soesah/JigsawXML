@@ -32,6 +32,7 @@ TypeScript code, and `npm run build` builds the demo into `dist/demo` and
 the component into `dist/lib`. Declarations are generated in `dist/types`.
 Include `dist/lib/jigsaw.css` as well as importing the component. The editor loads
 `xslt-polyfill` only when native XSLT is unavailable.
+The shipped component runtime does not require Vue or Vuex.
 
 ## Integrate
 
@@ -65,6 +66,11 @@ HTTP(S) About link. Setting a document property reinitializes the editor;
 assign related properties together in the same JavaScript turn. Do not replace
 them while there are unsaved edits unless discarding those edits is intended.
 Each element manages its own editor instance.
+
+The component renders into its light DOM, rather than a shadow root, so
+document selection and ordinary host stylesheets also apply to XSL output.
+Editor chrome styles are scoped to `jigsaw-xml`; hosts should scope their
+presentation CSS to `jigsaw-xml .jigsaw-content` to style transformed output.
 
 The host serves
 `public/editor-xsl-transform.xsl` (also copied to `dist/lib`) at

@@ -1,5 +1,4 @@
 import { HTTPService } from './services/http.service';
-import { VNodeRenderer } from './renderer/vnode-renderer';
 import { EventEmitter } from './core/event-emitter';
 import { EDITOR_NAMESPACE } from './core/info';
 import { ComplexDocument } from './document/complex-document';
@@ -19,7 +18,6 @@ import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
-import { toRaw } from 'vue';
 import { AttributeValue, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
 
@@ -73,7 +71,6 @@ export class JigsawEditor extends EventEmitter {
   public nodeConfig!: NodeConfiguration;
   public enrichedXSL!: Document;
   public xhtml!: Document;
-  public renderer!: VNodeRenderer;
   public readonly ready: Promise<void>;
 
   private http: HTTPService = new HTTPService();
@@ -115,14 +112,6 @@ export class JigsawEditor extends EventEmitter {
       return this.xhtml;
     } else {
       throw new Error('Error transforming XHTML');
-    }
-  }
-
-  public getRenderer(): VNodeRenderer {
-    if (this.document) {
-      return new VNodeRenderer(this.document);
-    } else {
-      throw new Error('Jigsaw Renderer unable to initialize');
     }
   }
 
@@ -414,7 +403,7 @@ export class JigsawEditor extends EventEmitter {
       let current = mapped(point);
       while (current) {
         const id = current.getAttribute('data-editor-node-id');
-        const candidate = id && toRaw(this.document.root).getComplexNode(id);
+        const candidate = id && this.document.root.getComplexNode(id);
         if (candidate && candidate.schema.name === mapping.name && candidate.namespaceURI === mapping.namespaceURI) return current;
         current = current.parentElement?.closest('[data-editor-node-id]') ?? null;
       }
@@ -426,7 +415,7 @@ export class JigsawEditor extends EventEmitter {
     if (!element || (!sharedActive && element !== mapped(range.endContainer)) ||
         element.getAttribute('contenteditable') !== 'true') return null;
     const id = element.getAttribute('data-editor-node-id');
-    const node = id && toRaw(this.document.root).getComplexNode(id);
+    const node = id && this.document.root.getComplexNode(id);
     const matchesModel = (model: ComplexNode, dom: Element): boolean => {
       const modelParts: Array<string | ComplexNode> = [];
       const domParts: Array<string | Element> = [];
@@ -550,7 +539,7 @@ export class JigsawEditor extends EventEmitter {
     const find = (point: Node): ComplexNode | null => {
       const element = (point instanceof Element ? point : point.parentElement)?.closest('[data-editor-node-id]');
       const id = element?.getAttribute('data-editor-node-id');
-      let node = id ? toRaw(this.document.root).getComplexNode(id) : null;
+      let node = id ? this.document.root.getComplexNode(id) : null;
       while (node) {
         if (node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI) return node;
         node = node.parentNode;
@@ -580,8 +569,8 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private blockContext(context: ComplexNode): ComplexNode | null {
-    let node = toRaw(context);
-    if (toRaw(this.document.root).getComplexNode(node.uuid) !== node) return null;
+    let node = this.liveNode(context);
+    if (!node) return null;
     while (node.parentNode?.mixed) node = node.parentNode;
     return node.parentNode && !node.parentNode.mixed ? node : null;
   }
@@ -648,8 +637,9 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public getInsertableNames(parent: ComplexNode): string[] {
-    parent = toRaw(parent);
-    if (toRaw(this.document.root).getComplexNode(parent.uuid) !== parent) return [];
+    const current = this.liveNode(parent);
+    if (!current) return [];
+    parent = current;
     return this.document.schema.elements
       .filter((schema) => {
         const child = createInsertableNode(this.document.schema, schema.name, parent, [], schema.namespaceURI);
@@ -660,8 +650,9 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public insertChild(parent: ComplexNode, name: string): boolean {
-    parent = toRaw(parent);
-    if (toRaw(this.document.root).getComplexNode(parent.uuid) !== parent) return false;
+    const current = this.liveNode(parent);
+    if (!current) return false;
+    parent = current;
     if (!this.getInsertableNames(parent).includes(name)) return false;
     const schema = this.document.schema.elements.find((element) => element.name === name)!;
     const child = createInsertableNode(this.document.schema, name, parent, [], schema.namespaceURI);
@@ -677,8 +668,9 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public removeNode(node: ComplexNode): boolean {
-    node = toRaw(node);
-    if (toRaw(this.document.root).getComplexNode(node.uuid) !== node) return false;
+    const current = this.liveNode(node);
+    if (!current) return false;
+    node = current;
     const parent = node.parentNode;
     if (!parent || !parent.canRemoveChild(node)) return false;
     this.recordHistory(this.snapshot());
@@ -689,10 +681,11 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public editAttributes(node: ComplexNode, values: AttributeValue[], original: string, selection: EditorSelection | null): string | null {
-    node = toRaw(node);
-    if (toRaw(this.document.root).getComplexNode(node.uuid) !== node || attributeSignature(node) !== original) {
+    const current = this.liveNode(node);
+    if (!current || attributeSignature(current) !== original) {
       return 'This element or its attributes have changed. Reopen the dialog.';
     }
+    node = current;
     const result = buildAttributes(node, values);
     if ('error' in result) return result.error;
     if (!result.changed) return null;
@@ -704,6 +697,11 @@ export class JigsawEditor extends EventEmitter {
     const target = selection && this.document.root.getComplexNode(selection.id) ? selection : { id: node.uuid, offset: 0 };
     this.emit('changedDocument', target);
     return null;
+  }
+
+  private liveNode(node: ComplexNode): ComplexNode | null {
+    const current = this.document.root.getComplexNode(node.uuid);
+    return current?.isSameInstance(node) ? current : null;
   }
 
   /**
