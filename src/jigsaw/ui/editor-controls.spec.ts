@@ -60,11 +60,14 @@ it('keeps boolean value, optional presence and configured help independent', () 
     </xs:complexType></xs:element></xs:schema>`));
   controls.openAttributes(editor.document.root);
   const flag = host.querySelector<HTMLInputElement>('.jigsaw-attribute-field input[type=checkbox]')!;
-  const presence = host.querySelector<HTMLInputElement>('.jigsaw-attribute-presence input')!;
+  const presence = host.querySelector<HTMLInputElement>('.jigsaw-attribute-presence')!;
   const required = Array.from(host.querySelectorAll<HTMLInputElement>('.jigsaw-attribute-boolean input'))[1];
   expect(flag.checked).toBe(true);
+  expect(presence.title).toBe('Set in the document');
+  expect(presence.getAttribute('aria-label')).toBe('Presence of Flag');
   expect(required.checked).toBe(false);
   expect(required.required).toBe(false);
+  expect(Array.from(host.querySelectorAll<HTMLInputElement>('.jigsaw-attribute-presence'))).toHaveLength(1);
   expect(editor.canUndo).toBe(false);
   host.querySelector<HTMLButtonElement>('[aria-label="Help for Flag"]')!.click();
   expect(host.querySelector('.jigsaw-inline-help')?.textContent).toBe('Flag help.');
@@ -72,9 +75,28 @@ it('keeps boolean value, optional presence and configured help independent', () 
   expect(editor.document.getXML().documentElement.getAttribute('flag')).toBe('false');
   presence.click();
   expect(editor.document.getXML().documentElement.hasAttribute('flag')).toBe(false);
+  expect(presence.title).toBe('Not set in the document');
+  expect(presence.getAttribute('aria-description')).toBe('Not set in the document');
   expect(flag.disabled).toBe(true);
   presence.click();
   expect(editor.document.getXML().documentElement.getAttribute('flag')).toBe('false');
+  controls.dispose();
+});
+
+it('localizes optional attribute presence descriptions', () => {
+  const { controls, host, documentModel } = setup();
+  host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+  const settings = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const language = settings.querySelectorAll('select')[1];
+  language.value = 'nl';
+  language.dispatchEvent(new Event('change'));
+  settings.close();
+  controls.openAttributes(documentModel.root);
+  const presence = host.querySelector<HTMLInputElement>('[aria-label="Aanwezigheid van count"]')!;
+  expect(presence.title).toBe('Ingesteld in het document');
+  presence.click();
+  expect(presence.title).toBe('Niet ingesteld in het document');
+  expect(presence.getAttribute('aria-description')).toBe('Niet ingesteld in het document');
   controls.dispose();
 });
 
@@ -214,7 +236,7 @@ it('orders panel fields stably by index without reordering or changing serialize
   ] }]);
   const before = new XMLSerializer().serializeToString(documentModel.getXML());
   controls.openAttributes(documentModel.root);
-  const labels = Array.from(host.querySelectorAll('.jigsaw-attribute-panel form > label'))
+  const labels = Array.from(host.querySelectorAll('.jigsaw-attribute-panel .jigsaw-attribute-field-heading > label'))
     .map(label => label.querySelector('span')?.textContent).filter(Boolean);
   expect(labels).toEqual(['Note', 'Count', 'Identifier']);
   expect(new XMLSerializer().serializeToString(documentModel.getXML())).toBe(before);
@@ -500,12 +522,12 @@ it('labels attributes and protects values containing line breaks', () => {
   const labels = Array.from(host.querySelectorAll<HTMLLabelElement>('.jigsaw-attribute-panel label'));
   const identifier = labels.find((label) => label.textContent?.includes('Identifier'))!;
   const note = labels.find((label) => label.textContent?.includes('note'))!;
-  expect(identifier.querySelector('input')?.value).toBe('99999999999999999999');
-  expect(note.querySelector('input')?.value).toBe('first\\nsecond');
-  expect(note.querySelector('input')?.disabled).toBe(true);
+  expect((identifier.control as HTMLInputElement).value).toBe('99999999999999999999');
+  expect((note.control as HTMLInputElement).value).toBe('first\\nsecond');
+  expect((note.control as HTMLInputElement).disabled).toBe(true);
   const paste = new Event('paste', { bubbles: true, cancelable: true });
   Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'a\nb' } });
-  identifier.querySelector('input')!.dispatchEvent(paste);
+  identifier.control!.dispatchEvent(paste);
   expect(paste.defaultPrevented).toBe(true);
   expect(host.querySelector('.jigsaw-attribute-panel [role=alert]')?.textContent).toContain('line breaks');
   controls.dispose();
@@ -520,7 +542,7 @@ it('applies valid attributes immediately, rejects incomplete values and retains 
   expect(panel.querySelector('button[type=submit]')).toBeNull();
   expect(panel.textContent).not.toContain('Cancel');
   const count = Array.from(panel.querySelectorAll<HTMLLabelElement>('label'))
-    .find((label) => label.textContent?.includes('count'))!.querySelector<HTMLInputElement>('input[type=text]')!;
+    .find((label) => label.textContent?.includes('count'))!.control as HTMLInputElement;
   const current = () => editor.document.root.attributes.find((attribute) => attribute.name === 'count')?.value;
   count.value = '5'; count.dispatchEvent(new Event('input', { bubbles: true }));
   expect(current()).toBe('5');
@@ -530,7 +552,7 @@ it('applies valid attributes immediately, rejects incomplete values and retains 
   expect(current()).toBe('5');
   expect(panel.querySelector('[role=alert]')?.textContent).toContain('integer');
   const identifier = Array.from(panel.querySelectorAll<HTMLLabelElement>('label'))
-    .find((label) => label.textContent?.includes('Identifier'))!.querySelector<HTMLInputElement>('input')!;
+    .find((label) => label.textContent?.includes('Identifier'))!.control as HTMLInputElement;
   identifier.value = 'changed'; identifier.dispatchEvent(new Event('input', { bubbles: true }));
   expect(editor.document.root.attributes.find((attribute) => attribute.name === 'id')?.value).toBe('changed');
   expect(panel.querySelector('[role=alert]')?.textContent).toContain('integer');
@@ -836,7 +858,7 @@ it('refreshes an open attribute panel after undo and redo', () => {
   const { controls, editor, documentModel, host } = setup();
   controls.openAttributes(documentModel.root);
   const field = () => Array.from(host.querySelectorAll<HTMLLabelElement>('.jigsaw-attribute-panel label'))
-    .find((label) => label.textContent?.includes('count'))!.querySelector<HTMLInputElement>('input[type=text]')!;
+    .find((label) => label.textContent?.includes('count'))!.control as HTMLInputElement;
   field().value = '8'; field().dispatchEvent(new Event('input', { bubbles: true }));
   controls.update();
   host.querySelector<HTMLButtonElement>('[data-action=undo]')!.click();

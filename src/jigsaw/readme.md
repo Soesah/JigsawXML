@@ -232,8 +232,10 @@ undoable, and opening the panel retains the document selection. Valid changes
 are applied immediately; invalid values stay in the panel until corrected.
 Values containing line breaks are read-only in the single-line input so they
 cannot be silently changed or truncated.
-Use the Present checkbox to add or remove editable optional attributes;
-required and read-only attributes cannot be removed.
+Use the check icon beside an optional attribute's label to add or remove it.
+Its tooltip states whether the attribute is set in the document; an absent
+attribute does not imply a supported schema default. Help opens below the field.
+Required and read-only attributes cannot be removed.
 
 The bundled enrichment automatically maps a raw `<xsl:value-of select="@name"/>`
 (including prefixed names) in supported text-bearing HTML elements, or

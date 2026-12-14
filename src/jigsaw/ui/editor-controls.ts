@@ -682,36 +682,27 @@ export class EditorControls {
         event.preventDefault(); error.textContent = this.label('Dropping text into this field is not supported.', 'Slepen naar dit veld wordt niet ondersteund.');
       });
       const help = this.editor.nodeConfig.getAttributeHelp(target.name, target.namespaceURI, field.name, field.namespaceURI);
-      if (help) {
-        const wrapper = node('div', undefined, 'jigsaw-attribute-field');
-        const heading = node('div', undefined, 'jigsaw-attribute-field-heading');
-        const { toggle, content } = helpToggle(this.label(`Help for ${prettyName}`, `Hulp voor ${prettyName}`), help);
-        input.id = `jigsaw-attribute-input-${++nextAttributeInputId}`;
-        label.htmlFor = input.id;
-        if (booleanInput) { label.classList.add('jigsaw-attribute-boolean'); label.prepend(input); }
-        heading.append(label, toggle);
-        wrapper.append(heading);
-        if (!booleanInput) wrapper.append(input);
-        wrapper.append(content);
-        form.append(wrapper);
-      } else {
-        if (booleanInput) { label.classList.add('jigsaw-attribute-boolean'); label.prepend(input); }
-        else label.append(input);
-        form.append(label);
-      }
-      form.append(extra);
-      if (field.namespaceURI) form.append(node('small', field.namespaceURI));
-      if (field.reason) form.append(node('small', field.reason));
-      if (field.editable && input instanceof HTMLInputElement && input.type === 'text' && /[\r\n]/.test(field.value)) {
-        form.append(node('small', this.label('Values containing line breaks cannot be edited here.',
-          'Waarden met regeleinden kunnen hier niet worden bewerkt.')));
-      }
+      const wrapper = node('div', undefined, 'jigsaw-attribute-field');
+      const heading = node('div', undefined, 'jigsaw-attribute-field-heading');
+      const actions = node('div', undefined, 'jigsaw-attribute-field-actions');
+      input.id = `jigsaw-attribute-input-${++nextAttributeInputId}`;
+      label.htmlFor = input.id;
+      if (booleanInput) { label.classList.add('jigsaw-attribute-boolean'); label.prepend(input); }
+      heading.append(label);
       if (!field.required && field.editable) {
-        const presence = node('label', undefined, 'jigsaw-attribute-presence');
         const checkbox = node('input');
+        checkbox.className = 'jigsaw-attribute-presence';
         controls.get(field)!.push(checkbox);
         checkbox.type = 'checkbox';
         checkbox.checked = field.present;
+        checkbox.setAttribute('aria-label', this.label(`Presence of ${prettyName}`, `Aanwezigheid van ${prettyName}`));
+        const describePresence = () => {
+          const description = field.present ? this.label('Set in the document', 'Ingesteld in het document') :
+            this.label('Not set in the document', 'Niet ingesteld in het document');
+          checkbox.title = description;
+          checkbox.setAttribute('aria-description', description);
+        };
+        describePresence();
         checkbox.addEventListener('change', () => {
           const previousPresent = field.present;
           const previousValue = field.value;
@@ -725,11 +716,31 @@ export class EditorControls {
             field.value = previousValue;
             checkbox.checked = previousPresent;
           }
+          describePresence();
           refresh(field.value, field.present);
           updateDisabled();
         });
-        presence.append(checkbox, document.createTextNode(this.label(' Present', ' Aanwezig')));
-        form.append(presence);
+        actions.append(checkbox);
+      }
+      let helpContent: HTMLElement | undefined;
+      if (help) {
+        const { toggle, content } = helpToggle(this.label(`Help for ${prettyName}`, `Hulp voor ${prettyName}`), help);
+        actions.append(toggle);
+        helpContent = content;
+      }
+      if (actions.childElementCount) {
+        heading.dataset.actions = String(actions.childElementCount);
+        heading.append(actions);
+      }
+      wrapper.append(heading);
+      if (!booleanInput) wrapper.append(input);
+      if (helpContent) wrapper.append(helpContent);
+      form.append(wrapper, extra);
+      if (field.namespaceURI) form.append(node('small', field.namespaceURI));
+      if (field.reason) form.append(node('small', field.reason));
+      if (field.editable && input instanceof HTMLInputElement && input.type === 'text' && /[\r\n]/.test(field.value)) {
+        form.append(node('small', this.label('Values containing line breaks cannot be edited here.',
+          'Waarden met regeleinden kunnen hier niet worden bewerkt.')));
       }
       if (focus?.name === field.name && focus.namespaceURI === field.namespaceURI) focusInput = input;
     }

@@ -569,10 +569,20 @@ for (const processor of ['fallback', 'native'] as const) {
       const before = await Promise.all([servingsInput.boundingBox(), timeInput.boundingBox(), categoryInput.boundingBox()]);
       expect(before[0]!.width).toBeCloseTo(before[1]!.width, 1);
       expect(before[2]!.width).toBeCloseTo(before[1]!.width, 1);
+      const gap = async (control: Locator) => {
+        const field = control.locator('xpath=ancestor::div[contains(@class, "jigsaw-attribute-field")][1]');
+        const label = await field.locator('label').boundingBox();
+        return (await control.boundingBox())!.y - (label!.y + label!.height);
+      };
+      expect(await gap(servingsInput)).toBeCloseTo(await gap(timeInput), 1);
       await servingsToggle.focus();
       await servingsToggle.press('Enter');
       await expect(servingsToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(panel.getByText('Enter the number of people this recipe serves.')).toBeVisible();
+      const helpBox = await panel.getByText('Enter the number of people this recipe serves.').boundingBox();
+      const inputBox = await servingsInput.boundingBox();
+      expect(helpBox!.y - (inputBox!.y + inputBox!.height)).toBeGreaterThanOrEqual(8);
+      expect(await gap(servingsInput)).toBeCloseTo(await gap(timeInput), 1);
       await categoryToggle.click();
       await expect(panel.getByText('Choose the category that best describes this recipe.')).toBeVisible();
       expect((await servingsInput.boundingBox())!.width).toBeCloseTo(before[0]!.width, 1);
@@ -1067,11 +1077,10 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();
       const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
       const published = panel.getByRole('checkbox', { name: 'Published', exact: true });
-      const presence = panel.locator('.jigsaw-attribute-field').filter({ has: page.getByRole('checkbox', { name: 'Published', exact: true }) })
-        .locator('xpath=following-sibling::label[contains(@class, "jigsaw-attribute-presence")][1]')
-        .getByRole('checkbox');
+      const presence = panel.getByRole('checkbox', { name: 'Presence of Published', exact: true });
       await expect(published).toBeChecked();
       await expect(presence).toBeChecked();
+      await expect(presence).toHaveAttribute('title', 'Set in the document');
       const original = await save(page);
       expect(original).toContain('published="1"');
       await panel.getByRole('button', { name: 'Help for Published' }).click();
@@ -1085,12 +1094,47 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('published="false"');
       await presence.uncheck();
       expect(await save(page)).not.toContain('published=');
+      await expect(presence).toHaveAttribute('title', 'Not set in the document');
       await expect(published).toBeDisabled();
       await presence.check();
       expect(await save(page)).toContain('published="false"');
       await expect(published).not.toBeChecked();
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       expect(await save(page)).not.toContain('published=');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('shows accessible presence state in light, dark and forced colors at narrow widths', async ({ localPage: page }) => {
+      await page.setViewportSize({ width: 320, height: 812 });
+      await mount(page, { xml: recipe('Fresh.') });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const presence = panel.getByRole('checkbox', { name: 'Presence of Published', exact: true });
+      const value = panel.getByRole('checkbox', { name: 'Published', exact: true });
+      await expect(presence).not.toBeChecked();
+      await expect(presence).toHaveAttribute('aria-description', 'Not set in the document');
+      await expect(presence).toHaveCSS('opacity', '0.55');
+      await presence.focus();
+      await page.keyboard.press('Space');
+      await expect(presence).toBeChecked();
+      await expect(presence).toHaveAttribute('aria-description', 'Set in the document');
+      await expect(presence).toHaveCSS('opacity', '1');
+      await expect(presence).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(presence).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+      await expect(value).not.toBeChecked();
+      expect(await save(page)).toContain('published="false"');
+      for (const [colorScheme, forcedColors] of [['light', 'none'], ['dark', 'none'], ['dark', 'active']] as const) {
+        await page.emulateMedia({ colorScheme, forcedColors });
+        const box = await presence.boundingBox();
+        const panelBox = await panel.boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(panelBox!.x);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(panelBox!.x + panelBox!.width);
+        await expect(presence).toBeVisible();
+        if (forcedColors === 'active') expect(await presence.evaluate(el => getComputedStyle(el).appearance)).toBe('auto');
+      }
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).not.toContain('published=');
+      await expect(presence).not.toBeChecked();
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 

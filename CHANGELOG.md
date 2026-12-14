@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Moved optional attribute presence controls beside labels and help, with localized state tooltips and consistent label/input spacing.
 - Added schema-validated boolean attribute checkboxes, preserving lexical values and optional presence, and a published flag in the recipe demo.
 - Added plain-text configured element and attribute help in context menus, and expandable attribute help beside full-width panel fields.
 - Replaced document-view restricted-choice selects with keyboard-accessible contextual menus, including an action to open the owning element's Attributes panel.

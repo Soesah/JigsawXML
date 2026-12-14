@@ -148,13 +148,29 @@ jigsaw-xml .jigsaw-attribute-panel {
 jigsaw-xml .jigsaw-attribute-panel header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
 jigsaw-xml .jigsaw-attribute-panel header h3 { margin: 0; }
 jigsaw-xml .jigsaw-attribute-panel label { display: grid; gap: 6px; }
-jigsaw-xml .jigsaw-attribute-panel :is(.jigsaw-attribute-presence, .jigsaw-attribute-boolean) { display: flex; align-items: center; gap: 8px; }
+jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-boolean { display: flex; align-items: center; gap: 8px; }
 jigsaw-xml .jigsaw-attribute-panel form { display: grid; gap: 10px; }
 jigsaw-xml .jigsaw-attribute-field { display: grid; min-width: 0; gap: 6px; }
-jigsaw-xml .jigsaw-attribute-field-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 6px; }
-jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle svg { width: 18px; height: 18px; }
-jigsaw-xml .jigsaw-attribute-field .jigsaw-inline-help { margin: 0; }
+jigsaw-xml .jigsaw-attribute-field-heading { position: relative; min-width: 0; }
+jigsaw-xml .jigsaw-attribute-field-heading[data-actions="1"] { padding-inline-end: 30px; }
+jigsaw-xml .jigsaw-attribute-field-heading[data-actions="2"] { padding-inline-end: 58px; }
+jigsaw-xml .jigsaw-attribute-field-actions { position: absolute; inset-inline-end: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding: 3px; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle svg { width: 16px; height: 16px; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-inline-help { margin: 4px 0 0; }
+jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence {
+  appearance: none; -webkit-appearance: none; display: grid; place-items: center; flex: none;
+  width: 24px; height: 24px; margin: 0; border: 1px solid transparent; border-radius: 4px;
+  color: var(--muted-text); background: transparent; opacity: .55; cursor: pointer;
+}
+jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence::after {
+  content: ""; width: 16px; height: 16px; background: currentColor;
+  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  -webkit-mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence:checked {
+  color: var(--foreground); border-color: transparent; background: transparent; opacity: 1;
+}
 jigsaw-xml .jigsaw-attribute-panel input[type="text"], jigsaw-xml .jigsaw-attribute-panel select { width: 100%; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: inherit; }
 jigsaw-xml .jigsaw-attribute-panel [role="alert"] { color: var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute { font: inherit; color: inherit; background: transparent; padding: 0; border: 0; border-radius: 0; max-width: 100%; }
@@ -163,6 +179,9 @@ jigsaw-xml .jigsaw-content button.jigsaw-direct-attribute { cursor: pointer; tex
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"] { text-decoration: underline wavy var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"]:focus { outline-color: var(--error); }
 @media (forced-colors: active) {
+  jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence { appearance: auto; -webkit-appearance: auto; display: inline-block; border: revert; background: revert; opacity: 1; }
+  jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence:checked { border: revert; background: revert; }
+  jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence::after { content: none; }
   jigsaw-xml .jigsaw-content :is([data-editor-node-id][contenteditable="true"], .jigsaw-direct-attribute):focus {
     outline-color: Highlight;
     outline-width: 2px;
