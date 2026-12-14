@@ -47,6 +47,8 @@ Each node entry can include an optional plain-text `help` string, for example
 `{ "node": "step", "name": "Step", "help": "Describe one preparation step." }`.
 The logo menu's Editor help dialog lists configured instructions. This works
 with both the original array and the `nodes` array in the object form.
+The same menu provides document information, settings and an About dialog
+showing the host application's version and project link.
 
 The `config` URL can still contain the original array of node labels. To opt in
 to text-editor controls, use an object containing that array as `nodes` and a

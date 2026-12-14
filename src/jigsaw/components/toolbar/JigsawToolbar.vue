@@ -8,6 +8,7 @@ import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../../node-confi
 import JigsawIcon from './JigsawIcon.vue';
 import JigsawContextActions from './JigsawContextActions.vue';
 import logo from '../../assets/front-crafter.svg';
+import { version } from '../../../../package.json';
 
 const props = withDefaults(defineProps<{
   theme?: 'system' | 'light' | 'dark';
@@ -24,7 +25,7 @@ const emit = defineEmits<{
   'update:locale': [value: 'en' | 'nl'];
 }>();
 const messages = {
-  en: { tools: 'Editor tools', menu: 'Editor menu', help: 'Editor help', noHelp: 'No node instructions configured.', insert: 'Insert or delete', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
+  en: { tools: 'Editor tools', menu: 'Editor menu', help: 'Editor help', noHelp: 'No node instructions configured.', insert: 'Insert or delete', about: 'About', aboutTitle: 'About Jigsaw', appVersion: 'Application version', createdBy: 'Created by Front Crafter · Carl Giesberts', github: 'Project on GitHub', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
     selectElement: 'Select an element', add: 'Add', remove: 'Remove selected', settings: 'Settings',
     info: 'Document information', appearance: 'Appearance', system: 'System', light: 'Light', dark: 'Dark',
     language: 'Language', spellcheck: 'Spellcheck', liveCount: 'Show word count', close: 'Close',
@@ -38,7 +39,7 @@ const messages = {
     heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', heading4: 'Heading 4',
     heading5: 'Heading 5', heading6: 'Heading 6', blockquote: 'Block quote', codeBlock: 'Code block',
     bulletList: 'Bulleted list', orderedList: 'Numbered list' },
-  nl: { tools: 'Bewerkingshulpmiddelen', menu: 'Bewerkingsmenu', help: 'Bewerkingshulp', noHelp: 'Geen instructies voor elementen ingesteld.', insert: 'Toevoegen of verwijderen', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
+  nl: { tools: 'Bewerkingshulpmiddelen', menu: 'Bewerkingsmenu', help: 'Bewerkingshulp', noHelp: 'Geen instructies voor elementen ingesteld.', insert: 'Toevoegen of verwijderen', about: 'Over', aboutTitle: 'Over Jigsaw', appVersion: 'Applicatieversie', createdBy: 'Gemaakt door Front Crafter · Carl Giesberts', github: 'Project op GitHub', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
     addTo: 'Toevoegen aan', selectElement: 'Selecteer een element', add: 'Toevoegen',
     remove: 'Verwijder selectie', settings: 'Instellingen', info: 'Documentinformatie',
     appearance: 'Weergave', system: 'Systeem', light: 'Licht', dark: 'Donker', language: 'Taal',
@@ -85,6 +86,7 @@ const insertMenu = ref<HTMLDetailsElement | null>(null);
 const settingsDialog = ref<HTMLDialogElement | null>(null);
 const infoDialog = ref<HTMLDialogElement | null>(null);
 const helpDialog = ref<HTMLDialogElement | null>(null);
+const aboutDialog = ref<HTMLDialogElement | null>(null);
 const findDialog = ref<HTMLDialogElement | null>(null);
 const openBrandDialog = (dialog: HTMLDialogElement | null) => {
   if (brandMenu.value) brandMenu.value.open = false;
@@ -202,6 +204,7 @@ const replaceAll = () => {
         <button type="button" @click="openBrandDialog(settingsDialog)"><JigsawIcon name="settings" />{{ t.settings }}</button>
         <button type="button" @click="openBrandDialog(helpDialog)"><JigsawIcon name="help" />{{ t.help }}</button>
         <button type="button" @click="openBrandDialog(infoDialog)"><JigsawIcon name="info" />{{ t.info }}</button>
+        <button type="button" @click="openBrandDialog(aboutDialog)"><JigsawIcon name="about" />{{ t.about }}</button>
       </div>
     </details>
     <div v-if="mappedInline.length" class="toolbar-group">
@@ -276,6 +279,17 @@ const replaceAll = () => {
       <dt>{{ node.name }}</dt><dd>{{ node.help }}</dd>
     </template></dl>
   </dialog>
+  <dialog ref="aboutDialog" :aria-label="t.aboutTitle">
+    <div class="about-content">
+      <button type="button" class="about-close" :aria-label="t.close" @click="aboutDialog?.close()">×</button>
+      <div class="about-brand">
+        <img :src="logo" alt="Front Crafter" width="56" height="56">
+        <div><h3>{{ t.aboutTitle }}</h3><span class="about-version">{{ t.appVersion }} {{ version }}</span></div>
+      </div>
+      <p>{{ t.createdBy }}</p>
+      <a href="https://github.com/Soesah/moms.lostmarbles.nl" target="_blank" rel="noopener noreferrer">{{ t.github }}</a>
+    </div>
+  </dialog>
   <dialog ref="findDialog" :aria-label="t.find">
     <div class="dialog-header"><h3>{{ t.find }}</h3><button type="button" :aria-label="t.close" @click="findDialog?.close()">×</button></div>
     <form @submit.prevent="findNext">
@@ -317,6 +331,14 @@ const replaceAll = () => {
   border-radius: 6px; background: var(--background); box-shadow: 0 4px 12px rgb(0 0 0 / 30%); }
 .insert-popup strong { display: block; padding: 6px 8px 2px; color: var(--muted-text); }
 dt { font-weight: 600; } dd { margin: 0 0 1em; white-space: pre-wrap; }
+.about-content { position: relative; display: grid; gap: 10px; }
+.about-content p { margin: 0; }
+.about-close { position: absolute; inset-block-start: 0; inset-inline-end: 0; font-size: 22px; line-height: 1; }
+.about-brand { display: flex; align-items: center; gap: 14px; padding-inline-end: 40px; }
+.about-brand h3 { margin: 0 0 4px; }
+.about-version { padding: 1px 10px; border: 1px solid var(--border-subtle); border-radius: 999px;
+  font-size: .85em; color: var(--muted-text); }
+.about-content a { color: var(--accent); }
 button, select, input { font: inherit; }
 button { min-height: 32px; border: 1px solid transparent; border-radius: 5px; padding: 4px 8px; color: inherit; background: transparent; cursor: pointer; }
 .toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }

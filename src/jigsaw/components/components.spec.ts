@@ -136,6 +136,7 @@ describe('Jigsaw components', () => {
       '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
       '../../assets/front-crafter.svg': 'logo.svg',
+      '../../../../package.json': { version: 'test-version' },
       './JigsawContextActions.vue': loadComponent('toolbar/JigsawContextActions.vue', {}),
     });
     const context = { name: 'doc', uuid: 'doc', canBeRemoved: () => false, getPath: () => [context] };
@@ -171,6 +172,7 @@ describe('Jigsaw components', () => {
       '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
       '../../assets/front-crafter.svg': 'logo.svg',
+      '../../../../package.json': { version: 'test-version' },
       './JigsawContextActions.vue': defineComponent({ template: '<span />' }),
     });
     const context = { name: 'doc', uuid: 'doc', canBeRemoved: () => false, getPath: () => [context] };
@@ -196,6 +198,9 @@ describe('Jigsaw components', () => {
     expect(host.querySelector('dialog[aria-label="Editor help"] b')).toBeNull();
     expect(host.querySelector('.brand-menu')?.textContent).toContain('Settings');
     expect(host.querySelector('.brand-menu')?.textContent).toContain('Document information');
+    expect(host.querySelector('.brand-menu')?.textContent).toContain('About');
+    expect(host.querySelector('dialog[aria-label="About Jigsaw"]')?.textContent).toContain('Application version test-version');
+    expect(host.querySelector('dialog[aria-label="About Jigsaw"] a')?.getAttribute('href')).toBe('https://github.com/Soesah/moms.lostmarbles.nl');
     const selects = host.querySelectorAll('dialog select');
     (selects[0] as HTMLSelectElement).value = 'dark';
     selects[0].dispatchEvent(new Event('change'));
