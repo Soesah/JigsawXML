@@ -97,6 +97,150 @@ for (const processor of ['fallback', 'native'] as const) {
         'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     });
 
+    test('backspacing the last character removes an otherwise empty item and selects the previous rendered field', async ({ localPage: page }) => {
+      const { xml, schema } = await page.evaluate(async () => ({
+        xml: (await (await fetch('/jigsaw-demo-recipe.xml')).text())
+          .replace('<ingredient><name>Onion</name><amount>1</amount></ingredient>',
+            '<ingredient><name>😀</name></ingredient>'),
+        schema: (await (await fetch('/recipe.xsd')).text()).replace(
+          '<xs:element name="name" type="xs:string" />',
+          '<xs:simpleType name="nonempty"><xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction></xs:simpleType><xs:element name="name" type="nonempty"/>'),
+      }));
+      await mount(page, { xml, schema });
+      const item = page.locator('.jigsaw-content li.ingredient');
+      const name = item.nth(1).locator('.name[contenteditable="true"]');
+      await selectText(name, 2, 2);
+      await page.keyboard.press('Backspace');
+      await expect(item).toHaveCount(2);
+      const previousName = item.first().locator('.name[contenteditable="true"]');
+      await expect(previousName).toBeFocused();
+      expect(await previousName.evaluate(element => {
+        const range = document.getSelection()!.getRangeAt(0);
+        const prefix = range.cloneRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        return [range.collapsed, prefix.toString()];
+      })).toEqual([true, 'Tomatoes']);
+      expect(await save(page)).not.toContain('<ingredient><name>😀</name></ingredient>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(item).toHaveCount(3);
+      await expect(item.nth(1).locator('.name')).toHaveText('😀');
+      expect(await save(page)).toContain('<ingredient><name>😀</name></ingredient>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(item).toHaveCount(2);
+      await expect(item.first().locator('.name')).toBeFocused();
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('keeps an item when deleting its name would discard another child, comment, or CDATA', async ({ localPage: page }) => {
+      const original = await page.evaluate(async () => (await (await fetch('/jigsaw-demo-recipe.xml')).text()));
+      for (const [ingredient, retained] of [
+        ['<ingredient><name>x</name><amount>1</amount></ingredient>', '<amount>1</amount>'],
+        ['<ingredient><name>x</name><!--keep--></ingredient>', '<!--keep-->'],
+        ['<ingredient><name><![CDATA[x]]></name></ingredient>', '<![CDATA[]]>'],
+      ]) {
+        await mount(page, { xml: original.replace('<ingredient><name>Onion</name><amount>1</amount></ingredient>', ingredient) });
+        const name = page.locator('.jigsaw-content li.ingredient').nth(1).locator('.name[contenteditable="true"]');
+        await selectText(name, 1, 1);
+        await page.keyboard.press('Backspace');
+        await expect(page.locator('.jigsaw-content li.ingredient')).toHaveCount(3);
+        expect(await save(page)).toContain(retained);
+      }
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('respects minimum occurrences and preserves item attributes during backward deletion', async ({ localPage: page }) => {
+      const { xml, schema } = await page.evaluate(async () => ({
+        xml: await (await fetch('/jigsaw-demo-recipe.xml')).text(),
+        schema: await (await fetch('/recipe.xsd')).text(),
+      }));
+      const second = '<ingredient><name>Onion</name><amount>1</amount></ingredient>';
+      const third = '<ingredient><name>Vegetable stock</name><amount>500 ml</amount></ingredient>';
+      const cases = [
+        {
+          xml: xml.replace(second, '<ingredient><name>x</name></ingredient>').replace(third, ''),
+          schema: schema.replace('<xs:element ref="ingredient" maxOccurs="unbounded"/>',
+            '<xs:element ref="ingredient" minOccurs="2" maxOccurs="unbounded"/>'),
+          retained: '<ingredient><name/></ingredient>',
+        },
+        {
+          xml: xml.replace(second, '<ingredient tag="keep"><name>x</name></ingredient>'),
+          schema: schema.replace('<xs:element ref="remark" minOccurs="0"/>\n      </xs:sequence>',
+            '<xs:element ref="remark" minOccurs="0"/>\n      </xs:sequence><xs:attribute name="tag" type="xs:string"/>'),
+          retained: '<ingredient tag="keep"><name/></ingredient>',
+        },
+      ];
+      for (const fixture of cases) {
+        await mount(page, fixture);
+        const name = page.locator('.jigsaw-content li.ingredient').nth(1).locator('.name[contenteditable="true"]');
+        await selectText(name, 1, 1);
+        await page.keyboard.press('Backspace');
+        expect(await save(page)).toContain(fixture.retained);
+      }
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('cleans an already empty namespaced item on backward beforeinput', async ({ localPage: page }) => {
+      const xml = '<t:list xmlns:t="urn:test"><t:item><t:name>one</t:name><t:note>last</t:note></t:item>' +
+        '<t:item xmlns:x="urn:unused"><t:name/></t:item></t:list>';
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
+        <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="t:item" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="t:name"/><xs:element ref="t:note" minOccurs="0"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="name" type="xs:string"/><xs:element name="note" type="xs:string"/>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:t="urn:test">
+        <xsl:template match="t:list"><ul><xsl:apply-templates/></ul></xsl:template>
+        <xsl:template match="t:item"><li><xsl:apply-templates select="t:note"/><xsl:apply-templates select="t:name"/></li></xsl:template>
+        <xsl:template match="t:name"><span class="name"><xsl:apply-templates/></span></xsl:template>
+        <xsl:template match="t:note"><span class="note"><xsl:apply-templates/></span></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { xml, schema, stylesheet, config: [] });
+      const items = page.locator('.jigsaw-content li');
+      const empty = items.nth(1).locator('.name');
+      await empty.evaluate((element: HTMLElement) => {
+        element.focus();
+        const range = document.createRange();
+        range.setStart(element, 0);
+        range.collapse(true);
+        const selection = document.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+      });
+      expect(await empty.evaluate(element => element.dispatchEvent(new InputEvent('beforeinput', {
+        inputType: 'deleteContentBackward', bubbles: true, cancelable: true,
+      })))).toBe(false);
+      await expect(items).toHaveCount(1);
+      await expect(items.first().locator('.name')).toBeFocused();
+      expect(await save(page)).toContain('<t:item><t:name>one</t:name><t:note>last</t:note></t:item>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<t:item xmlns:x="urn:unused"><t:name/></t:item>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(items).toHaveCount(1);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(items).toHaveCount(2);
+      await page.keyboard.press('Backspace');
+      await expect(items).toHaveCount(1);
+      await expect(items.first().locator('.name')).toBeFocused();
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('refuses cleanup when the previous item has ambiguous displays', async ({ localPage: page }) => {
+      const { xml, stylesheet } = await page.evaluate(async () => ({
+        xml: await (await fetch('/jigsaw-demo-recipe.xml')).text(),
+        stylesheet: await (await fetch('/recipe.xsl')).text(),
+      }));
+      const second = '<ingredient><name>Onion</name><amount>1</amount></ingredient>';
+      const duplicate = stylesheet.replace('<xsl:apply-templates select="name"/>',
+        '<xsl:apply-templates select="name"/><xsl:if test="not(preceding-sibling::ingredient)"><xsl:apply-templates select="name"/></xsl:if>');
+      await mount(page, { xml: xml.replace(second, '<ingredient><name>x</name></ingredient>'), stylesheet: duplicate });
+      const name = page.locator('.jigsaw-content li.ingredient').nth(1).locator('.name[contenteditable="true"]');
+      await selectText(name, 1, 1);
+      await page.keyboard.press('Backspace');
+      await expect(page.locator('.jigsaw-content li.ingredient')).toHaveCount(3);
+      expect(await save(page)).toContain('<ingredient><name/></ingredient>');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('edits the recipe, saves model XML, and undoes/redoes browser input', async ({ localPage: page }) => {
       await mount(page);
       if (processor === 'fallback') {

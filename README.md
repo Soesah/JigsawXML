@@ -18,6 +18,8 @@ and its ancestors, and is hidden when none are available.
 The Delete menu lists only removable elements in that same context. Toolbar,
 breadcrumb and right-click deletion actions respect required nodes and minimum
 occurrences, and are checked again when invoked.
+Backspace can also remove an otherwise empty item when schema and content
+checks permit, returning the caret to the preceding item's last mapped field.
 The toolbar's Attributes button toggles a panel over the right side of the
 document inside the editor. Valid edits are applied immediately; invalid values
 remain in the panel until corrected and do not change the XML.

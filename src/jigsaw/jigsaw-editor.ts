@@ -208,6 +208,11 @@ export class JigsawEditor extends EventEmitter {
           evt.preventDefault();
           return;
         }
+        if (previous && candidate === node && !this.textValue(candidate) &&
+            this.removeEmptyContainer(candidate, el, this.snapshot())) {
+          evt.preventDefault();
+          return;
+        }
       }
       target = target.parentElement?.closest('[data-editor-node-id]') ?? null;
     }
@@ -270,6 +275,11 @@ export class JigsawEditor extends EventEmitter {
       this.pendingInput = null;
       this.emit('changedDocument', { id, offset: 0 });
       this.emit('editError', 'This edit would change unsupported document structure.');
+      return;
+    }
+    if (inputType === 'deleteContentBackward' && updates.length === 1 &&
+        updates[0].node === node && updates[0].children.length === 0 && this.textValue(node) !== '' &&
+        this.removeEmptyContainer(node, el, this.pendingInput ?? this.snapshot())) {
       return;
     }
     for (const update of updates) {
@@ -372,6 +382,16 @@ export class JigsawEditor extends EventEmitter {
         return;
       }
       element = target;
+    }
+    if (evt.inputType === 'deleteContentBackward' && evt.cancelable && !evt.isComposing && !this.composing &&
+        selection?.isCollapsed) {
+      const id = element.getAttribute('data-editor-node-id');
+      const node = id && this.document.root.getComplexNode(id);
+      if (node && this.textValue(node) === '' && element.textContent === '' &&
+          this.removeEmptyContainer(node, element, this.snapshot())) {
+        evt.preventDefault();
+        return;
+      }
     }
     this.inputTarget = element;
     if (!this.composing || !this.pendingInput) this.pendingInput = this.snapshot();
@@ -1176,6 +1196,54 @@ export class JigsawEditor extends EventEmitter {
     first.setChildNodes(children);
     parent.setChildNodes(siblingsAfter);
     this.emit('changedDocument', { id: first.uuid, offset: offset.length });
+    return true;
+  }
+
+  private removeEmptyContainer(node: ComplexNode, element: HTMLElement, before: EditorSnapshot): boolean {
+    const parent = node.parentNode;
+    const container = parent?.parentNode;
+    if (!parent || !container || parent.mixed || parent.hasAttributes || node.hasAttributes ||
+        parent.hasXMLMetadata || parent.elementChildNodes.length !== 1 ||
+        parent.elementChildNodes[0] !== node ||
+        node.childNodes.some(child => !isText(child) || child.cdata) ||
+        parent.childNodes.some(child => child !== node && (!isText(child) || child.cdata || child.value.trim() !== '')) ||
+        !container.canRemoveChild(parent)) return false;
+    if (parent.childNodes.some(child => isText(child) && child.value !== '')) {
+      for (let ancestor: ComplexNode | null = parent; ancestor; ancestor = ancestor.parentNode) {
+        const space = ancestor.attributes.find(attribute =>
+          attribute.namespaceURI === 'http://www.w3.org/XML/1998/namespace' && attribute.name.split(':').pop() === 'space');
+        if (space) {
+          if (space.value !== 'default') return false;
+          break;
+        }
+      }
+    }
+    const siblings = container.elementChildNodes;
+    const previous = siblings[siblings.indexOf(parent) - 1];
+    if (!previous || previous.schema !== parent.schema || previous.namespaceURI !== parent.namespaceURI ||
+        container.childNodes.slice(previous.index + 1, parent.index).some(child =>
+          !isText(child) || child.cdata || child.value.trim() !== '')) return false;
+
+    const content = element.closest('.jigsaw-content');
+    if (!content) return false;
+    const mapped = Array.from(content.querySelectorAll<HTMLElement>('[data-editor-node-id]'));
+    const previousDisplays = mapped.filter(display => display.dataset.editorNodeId === previous.uuid);
+    if (previousDisplays.length !== 1) return false;
+    const display = previousDisplays[0];
+    const targets = [display, ...Array.from(display.querySelectorAll<HTMLElement>('[data-editor-node-id]'))];
+    const target = targets[targets.length - 1];
+    const targetId = target.dataset.editorNodeId;
+    const targetNode = targetId && previous.getComplexNode(targetId);
+    if (!targetNode || target.getAttribute('contenteditable') !== 'true' ||
+        mapped.filter(item => item.dataset.editorNodeId === targetId).length !== 1 ||
+        target.textContent !== this.textValue(targetNode)) return false;
+
+    this.pendingInput = null;
+    this.recordHistory(before);
+    container.setChildNodes(container.childNodes.filter(child => child !== parent));
+    this.emit('editError', null);
+    this.emit('changedDocument', { id: targetNode.uuid, offset: this.textValue(targetNode).length });
+    this.emit('changedFocus', targetNode);
     return true;
   }
 

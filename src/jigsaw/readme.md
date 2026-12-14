@@ -211,6 +211,13 @@ Delete merge adjacent compatible blocks at their boundaries when the schema
 allows it. When a focused child cannot split, Enter also tries its ancestors;
 a mapped list item can split into two items if both halves satisfy the schema.
 Splitting attributed elements or incompatible required structures is rejected.
+Backspace that empties the sole text child of an unadorned structured item can
+remove that item as one undoable edit, if its parent permits removal and the
+preceding item has an unambiguous editable destination. The caret moves to the
+end of that item's last rendered mapped field. Extra children, attributes,
+comments, CDATA, significant whitespace, incompatible siblings and ambiguous
+or unavailable destinations prevent automatic cleanup; ordinary text deletion
+still applies when valid.
 Undo and redo cover accepted text and structural edits, including keyboard
 shortcuts.
 Within the editor, Ctrl/Cmd+F opens Find and replace, Alt+F10 focuses the
