@@ -12,6 +12,7 @@ jigsaw-xml {
   --input-foreground: #24292f; --muted-text: #57606a; --error: #b42318;
   --warning-background: #fff3e0; --warning-border: #b85b00; --warning-text: #703800;
   --error-background: #ffebe9;
+  --document-focus: #17430e;
   position: relative; display: block; color: var(--foreground); background: var(--background);
   border: 1px solid var(--border); border-radius: 8px; font: 400 14px/1.5 "JigsawMD Ubuntu", system-ui, sans-serif;
 }
@@ -22,6 +23,7 @@ jigsaw-xml[data-color-scheme="dark"] {
   --accent: #7fd24f; --muted-text: #b1bac4; --error: #ffaba8;
   --warning-background: #492708; --warning-border: #e89a3c; --warning-text: #ffe0ad;
   --error-background: #3d1c1c;
+  --document-focus: #86c96a;
   color-scheme: dark;
 }
 jigsaw-xml :is(jigsaw-editor-toolbar, jigsaw-editor-breadcrumbs) { display: block; }
@@ -71,12 +73,15 @@ jigsaw-xml button:disabled { opacity: .42; cursor: not-allowed; }
 jigsaw-xml button[aria-pressed="true"] { border-color: var(--selected-border); background: var(--selected); }
 jigsaw-xml .jigsaw-toolbar button[aria-expanded="true"] { border-color: var(--selected-border); background: var(--selected); }
 jigsaw-xml button:focus-visible, jigsaw-xml input:focus-visible, jigsaw-xml select:focus-visible,
-jigsaw-xml summary:focus-visible, jigsaw-xml [contenteditable="true"]:focus {
+jigsaw-xml summary:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 jigsaw-xml .jigsaw-content { min-height: 220px; padding: 16px; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-content > :first-child { margin-top: 0; }
 jigsaw-xml .jigsaw-content img { max-width: 100%; }
+jigsaw-xml .jigsaw-content :is([data-editor-node-id][contenteditable="true"], .jigsaw-direct-attribute):focus {
+  outline: 1px dashed var(--document-focus); outline-offset: 2px; border-radius: 4px;
+}
 jigsaw-xml [data-editor-node-id][contenteditable="true"]:empty { min-inline-size: 1ch; min-block-size: 1em; }
 jigsaw-xml :is(span, a, b, strong, i, em, u, s, sup, sub, code)[data-editor-node-id][contenteditable="true"]:empty {
   display: inline-block; vertical-align: baseline;
@@ -142,8 +147,14 @@ jigsaw-xml .jigsaw-attribute-panel input[type="text"], jigsaw-xml .jigsaw-attrib
 jigsaw-xml .jigsaw-attribute-panel [role="alert"] { color: var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute { font: inherit; color: inherit; background: transparent; padding: 0; border: 0; border-radius: 0; max-width: 100%; }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[contenteditable] { display: inline-block; min-inline-size: 1ch; min-block-size: 1em; white-space: pre-wrap; }
-jigsaw-xml .jigsaw-content .jigsaw-direct-attribute:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"] { text-decoration: underline wavy var(--error); outline-color: var(--error); }
+jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"] { text-decoration: underline wavy var(--error); }
+jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"]:focus { outline-color: var(--error); }
+@media (forced-colors: active) {
+  jigsaw-xml .jigsaw-content :is([data-editor-node-id][contenteditable="true"], .jigsaw-direct-attribute):focus {
+    outline-color: Highlight;
+    outline-width: 2px;
+  }
+}
 jigsaw-xml .jigsaw-node-count-table { width: 100%; border-collapse: collapse; margin-block: 12px; }
 jigsaw-xml .jigsaw-node-count-table caption { font-weight: 600; text-align: start; padding-block-end: 8px; }
 jigsaw-xml .jigsaw-node-count-table :is(th, td) { padding: 8px 10px; text-align: start; border-block-end: 1px solid var(--border-subtle); }

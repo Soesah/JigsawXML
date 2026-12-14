@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Changed document editing focus to a thin, subtly rounded dark-green dashed outline without changing text-selection or toolbar colors; kept theme-aware contrast and stronger forced-color feedback.
 - Replaced document-view attribute text inputs with borderless contenteditable text, preserving validation, caret history, composition and save; restricted choices remain selects, with plain-text-only paste and accessible focus/error feedback.
 - Added editor-owned relative XML/XSD/XSL and optional editor-config resource loading, shared request headers, explicit content precedence, cancellation and safe resource errors; updated the demo to supply URLs.
 - Replaced Document info's heading outline with a localized block-node count table using XML identities, namespace-aware friendly labels, editor roles and conservative mapped-display classification.

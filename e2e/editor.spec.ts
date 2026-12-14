@@ -118,6 +118,64 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('outlines only the focused document target without layout or selection-color changes', async ({ localPage: page, browserName }) => {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.setViewportSize({ width: 375, height: 812 });
+      await mount(page);
+      const title = page.locator('.jigsaw-content h2');
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
+      const before = await title.boundingBox();
+      const appearance = await title.evaluate(element => ({
+        background: getComputedStyle(element).backgroundColor,
+        selection: getComputedStyle(element, '::selection').backgroundColor,
+      }));
+      await title.focus();
+      await expect(title).toHaveCSS('outline-style', 'dashed');
+      await expect(title).toHaveCSS('outline-width', '1px');
+      await expect(title).toHaveCSS('outline-offset', '2px');
+      await expect(title).toHaveCSS('border-radius', '4px');
+      expect(await title.boundingBox()).toEqual(before);
+      await expect(title).toHaveCSS('background-color', appearance.background);
+      expect(await title.evaluate(element => getComputedStyle(element, '::selection').backgroundColor)).toBe(appearance.selection);
+      const lightColor = await title.evaluate(element => getComputedStyle(element).outlineColor);
+      await servings.focus();
+      await expect(servings).toHaveCSS('outline-style', 'dashed');
+      await expect(servings).toHaveCSS('outline-width', '1px');
+      await expect(servings).toHaveCSS('border-radius', '4px');
+      await expect(title).toHaveCSS('outline-style', 'none');
+      const bounds = await servings.boundingBox();
+      expect(bounds!.x).toBeGreaterThanOrEqual(4);
+      expect(bounds!.x + bounds!.width + 4).toBeLessThanOrEqual(375);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator('jigsaw-xml')).toHaveAttribute('data-color-scheme', colorScheme);
+        const contrast = await servings.evaluate(element => {
+          const channels = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+          const luminance = (color: string) => channels(color).map(channel => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+          const outline = luminance(getComputedStyle(element).outlineColor);
+          const background = luminance(getComputedStyle(element.closest('jigsaw-xml')!).backgroundColor);
+          return (Math.max(outline, background) + 0.05) / (Math.min(outline, background) + 0.05);
+        });
+        expect(contrast).toBeGreaterThanOrEqual(3);
+      }
+      expect(await servings.evaluate(element => getComputedStyle(element).outlineColor)).not.toBe(lightColor);
+      if (browserName === 'chromium') {
+        await page.emulateMedia({ forcedColors: 'active' });
+        await expect(servings).toHaveCSS('outline-style', 'dashed');
+        await expect(servings).toHaveCSS('outline-width', '2px');
+        const highlight = await page.evaluate(() => {
+          const probe = document.createElement('span');
+          probe.style.color = 'Highlight'; document.body.append(probe);
+          const color = getComputedStyle(probe).color;
+          probe.remove(); return color;
+        });
+        await expect(servings).toHaveCSS('outline-color', highlight);
+      }
+    });
+
     test('loads relative resources with shared headers/config and retains optional config/content overrides', async ({ localPage: page }) => {
       const requests: { file: string; header: string | undefined }[] = [];
       page.on('request', request => {
@@ -249,6 +307,7 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.saves.length)).toBe(beforeSave + 1);
       await servings.fill('-');
       await expect(servings).toHaveAttribute('aria-invalid', 'true');
+      await expect(servings).toHaveCSS('outline-color', 'rgb(180, 35, 24)');
       expect(await save(page)).toContain('servings="204"');
       const rejectedSave = await page.evaluate(() => window.harness.saves.length);
       await servings.press('ControlOrMeta+Enter');

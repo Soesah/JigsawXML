@@ -28,6 +28,9 @@ Raw, uniquely marked attribute displays (including recipe servings/time) are
 editable as borderless contenteditable text (or restricted-choice selects), with
 schema/configured-choice checks and caret-aware history.
 Invalid drafts never replace saved XML; see [stylesheet mappings](src/jigsaw/readme.md).
+The active document editing target uses a thin, subtly rounded dashed green
+outline, without a focus background fill. `--document-focus` can adapt its color to host-rendered content;
+light/dark defaults and a forced-color system highlight are included.
 Blocked edits show an accessible warning at the editor's bottom right for two
 seconds; unexpected edit failures use an error notification. Public error events
 continue to be emitted.
