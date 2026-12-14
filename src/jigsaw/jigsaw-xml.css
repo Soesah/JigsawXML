@@ -9,7 +9,9 @@ jigsaw-xml {
   --selected: #dcefd0; --selected-border: #6fae45; --accent: #2f6b12;
   --confirm: #3b7718; --confirm-hover: #306011; --input-background: #fff8be;
   --input-foreground: #24292f; --muted-text: #57606a; --error: #b42318;
-  display: block; color: var(--foreground); background: var(--background);
+  --warning-background: #fff3e0; --warning-border: #b85b00; --warning-text: #703800;
+  --error-background: #ffebe9;
+  position: relative; display: block; color: var(--foreground); background: var(--background);
   border: 1px solid var(--border); border-radius: 8px; font: 400 14px/1.5 "JigsawMD Ubuntu", system-ui, sans-serif;
 }
 jigsaw-xml[data-color-scheme="dark"] {
@@ -17,6 +19,8 @@ jigsaw-xml[data-color-scheme="dark"] {
   --border: #6e7681; --border-subtle: #484f58; --input-border: #8b949e;
   --hover: #30363d; --selected: #1f3d17; --selected-border: #5fae3a;
   --accent: #7fd24f; --muted-text: #b1bac4; --error: #ffaba8;
+  --warning-background: #492708; --warning-border: #e89a3c; --warning-text: #ffe0ad;
+  --error-background: #3d1c1c;
   color-scheme: dark;
 }
 jigsaw-xml :is(jigsaw-editor-toolbar, jigsaw-editor-breadcrumbs) { display: block; }
@@ -70,9 +74,19 @@ jigsaw-xml .jigsaw-content { min-height: 220px; padding: 16px; overflow-wrap: an
 jigsaw-xml .jigsaw-content > :first-child { margin-top: 0; }
 jigsaw-xml .jigsaw-content img { max-width: 100%; }
 jigsaw-xml [data-jigsaw-edit-attribute][role="button"] { cursor: pointer; }
-jigsaw-xml .jigsaw-status:not(:empty), jigsaw-xml .jigsaw-edit-error:not(:empty) { padding: 4px 10px; }
+jigsaw-xml .jigsaw-status:not(:empty) { padding: 4px 10px; }
 jigsaw-xml .jigsaw-status { color: var(--muted-text); }
-jigsaw-xml .jigsaw-edit-error { color: var(--error); }
+jigsaw-xml .jigsaw-edit-notification {
+  position: absolute; inset-inline-end: 12px; z-index: 30; pointer-events: none;
+  width: max-content; max-width: min(320px, calc(100% - 24px)); overflow-wrap: anywhere;
+}
+jigsaw-xml .jigsaw-edit-notification:not(:empty) {
+  padding: 8px 12px; border: 1px solid var(--warning-border); border-radius: 6px;
+  color: var(--warning-text); background: var(--warning-background); box-shadow: 0 4px 12px #0003;
+}
+jigsaw-xml .jigsaw-edit-notification[data-severity="error"]:not(:empty) {
+  color: var(--error); background: var(--error-background); border-color: var(--error);
+}
 jigsaw-xml .jigsaw-menu { position: relative; }
 jigsaw-xml .jigsaw-menu summary { list-style: none; }
 jigsaw-xml .jigsaw-menu summary::-webkit-details-marker { display: none; }

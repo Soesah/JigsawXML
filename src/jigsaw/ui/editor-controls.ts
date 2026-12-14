@@ -15,7 +15,8 @@ export class EditorControls {
   readonly dialogs = node('div', undefined, 'jigsaw-dialogs');
   private readonly toolbar = node('jigsaw-editor-toolbar');
   private readonly status = node('div', undefined, 'jigsaw-status');
-  private readonly error = node('div', undefined, 'jigsaw-edit-error');
+  private readonly error = node('div', undefined, 'jigsaw-edit-notification');
+  private notificationTimer: ReturnType<typeof setTimeout> | null = null;
   private content: HTMLElement | null = null;
   private context: ComplexNode | null = null;
   private locale: 'en' | 'nl' = 'en';
@@ -65,6 +66,7 @@ export class EditorControls {
     this.element.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
     this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
     this.positionPopup();
+    this.positionNotification();
   };
   private toolbarAction = (event: Event) => {
     event.stopPropagation();
@@ -103,7 +105,9 @@ export class EditorControls {
 
   constructor(private readonly editor: JigsawEditor,
     private readonly restoreRenderedSelection?: (selection: EditorSelection) => boolean) {
-    this.error.setAttribute('role', 'alert');
+    this.error.setAttribute('role', 'status');
+    this.error.setAttribute('aria-live', 'polite');
+    this.error.setAttribute('aria-atomic', 'true');
     this.status.setAttribute('role', 'status');
     this.toolbar.addEventListener('jigsaw-toolbar-action', this.toolbarAction);
     this.breadcrumbs.addEventListener('jigsaw-context-action', this.breadcrumbAction);
@@ -143,6 +147,7 @@ export class EditorControls {
     document.removeEventListener('pointerdown', this.outsideHandler);
     window.removeEventListener('resize', this.resizeHandler);
     this.colorPreference?.removeEventListener('change', this.colorListener);
+    this.clearNotification();
     this.closePopup();
     this.closeAttributePanel(false);
   }
@@ -152,7 +157,28 @@ export class EditorControls {
     this.update();
   }
 
-  showError(message: string): void { this.error.textContent = message; }
+  showError(message: string, severity: 'warning' | 'error' = 'warning'): void {
+    this.clearNotification();
+    if (!message) return;
+    this.error.dataset.severity = severity;
+    this.error.setAttribute('role', severity === 'error' ? 'alert' : 'status');
+    this.error.setAttribute('aria-live', severity === 'error' ? 'assertive' : 'polite');
+    const title = severity === 'error' ? this.label('Edit failed', 'Bewerking mislukt')
+      : this.label('Edit not allowed', 'Bewerking niet toegestaan');
+    this.error.append(node('strong', `${title}: `), node('span', message));
+    this.positionNotification();
+    this.notificationTimer = setTimeout(() => this.clearNotification(), 2000);
+  }
+
+  private clearNotification(): void {
+    if (this.notificationTimer !== null) clearTimeout(this.notificationTimer);
+    this.notificationTimer = null;
+    this.error.replaceChildren();
+  }
+
+  private positionNotification(): void {
+    this.error.style.bottom = `${this.breadcrumbs.getBoundingClientRect().height + 12}px`;
+  }
   setSaveStatus(status: 'saving' | 'saved' | 'error' | null): void { this.saveStatus = status; this.updateStatus(); }
   setProjectUrl(url: string): void { this.projectUrl = url; }
 
@@ -169,6 +195,7 @@ export class EditorControls {
     const root = this.breadcrumbs.getRootNode();
     const activeElement = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     if (!this.breadcrumbs.contains(activeElement)) this.breadcrumbs.render(this.editor, context, this.locale);
+    this.positionNotification();
     this.updateStatus();
   }
 

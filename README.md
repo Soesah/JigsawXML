@@ -18,6 +18,9 @@ and its ancestors, and is hidden when none are available.
 The toolbar's Attributes button toggles a panel over the right side of the
 document inside the editor. Valid edits are applied immediately; invalid values
 remain in the panel until corrected and do not change the XML.
+Blocked edits show an accessible warning at the editor's bottom right for two
+seconds; unexpected edit failures use an error notification. Public error events
+continue to be emitted.
 
 ## Run the demo
 

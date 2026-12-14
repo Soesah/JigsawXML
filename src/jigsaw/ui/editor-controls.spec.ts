@@ -90,6 +90,52 @@ it('updates theme, spellcheck and host-provided save status', () => {
   controls.dispose();
 });
 
+it('announces edit warnings without moving focus and dismisses them after exactly two seconds', () => {
+  jest.useFakeTimers();
+  const { controls, host, paragraph } = setup();
+  paragraph.focus();
+  controls.showError('This edit is not allowed.');
+  const toast = host.querySelector<HTMLElement>('.jigsaw-edit-notification')!;
+  expect(toast.dataset.severity).toBe('warning');
+  expect(toast.getAttribute('role')).toBe('status');
+  expect(toast.getAttribute('aria-live')).toBe('polite');
+  expect(toast.getAttribute('aria-atomic')).toBe('true');
+  expect(toast.textContent).toContain('Edit not allowed: This edit is not allowed.');
+  expect(document.activeElement).toBe(paragraph);
+  jest.advanceTimersByTime(1999);
+  expect(toast.textContent).not.toBe('');
+  jest.advanceTimersByTime(1);
+  expect(toast.textContent).toBe('');
+  controls.dispose();
+  jest.useRealTimers();
+});
+
+it('restarts notification timers, distinguishes failures and cleans up on disposal', () => {
+  jest.useFakeTimers();
+  const { controls, host } = setup();
+  const toast = host.querySelector<HTMLElement>('.jigsaw-edit-notification')!;
+  controls.showError('A blocked edit.');
+  jest.advanceTimersByTime(1000);
+  controls.showError('Clipboard unavailable.', 'error');
+  expect(toast.dataset.severity).toBe('error');
+  expect(toast.getAttribute('role')).toBe('alert');
+  expect(toast.getAttribute('aria-live')).toBe('assertive');
+  expect(toast.textContent).toContain('Edit failed: Clipboard unavailable.');
+  jest.advanceTimersByTime(1000);
+  expect(toast.textContent).not.toBe('');
+  jest.advanceTimersByTime(1000);
+  expect(toast.textContent).toBe('');
+  controls.showError('Another edit.');
+  controls.showError('');
+  expect(toast.textContent).toBe('');
+  expect(jest.getTimerCount()).toBe(0);
+  controls.showError('Last edit.');
+  controls.dispose();
+  expect(toast.textContent).toBe('');
+  expect(jest.getTimerCount()).toBe(0);
+  jest.useRealTimers();
+});
+
 it('labels attributes and protects values containing line breaks', () => {
   const { controls, host, documentModel } = setup();
   controls.openAttributes(documentModel.root);

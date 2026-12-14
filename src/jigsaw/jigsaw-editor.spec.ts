@@ -1013,6 +1013,8 @@ describe('Jigsaw editor regressions', () => {
     editor.document = doc;
     // Object.create avoids network initialization; initialize the emitter state.
     Object.assign(editor, { subscribers: [] });
+    const report = jest.fn();
+    editor.on('editError', report);
     const p = doc.root.firstElementChild;
     const el = document.createElement('p');
     el.setAttribute('data-editor-node-id', p.uuid);
@@ -1034,6 +1036,9 @@ describe('Jigsaw editor regressions', () => {
     expect(new XMLSerializer().serializeToString(doc.getXML())).toBe('<doc><p>he</p><p>llo</p></doc>');
     expect(key('Enter').defaultPrevented).toBe(true);
     expect(doc.root.elementChildNodes).toHaveLength(2);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({
+      data: 'A new item is not allowed at this position.',
+    }));
     expect(key('Tab').defaultPrevented).toBe(false);
     range.setStart(el.firstChild!, 2);
     selection.removeAllRanges();
@@ -1050,6 +1055,9 @@ describe('Jigsaw editor regressions', () => {
     selection.addRange(range);
     expect(key('Backspace').defaultPrevented).toBe(true);
     expect(doc.root.elementChildNodes).toHaveLength(1);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({
+      data: 'These elements cannot be merged without changing the document structure.',
+    }));
     el.remove();
   });
 

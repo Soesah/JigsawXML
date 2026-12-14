@@ -1,6 +1,7 @@
 import { JigsawEditor } from './jigsaw-editor';
 import './jigsaw-xml';
 import { JigsawElement, JigsawXML } from './index';
+import { EditorControls } from './ui/editor-controls';
 
 jest.mock('./jigsaw-xml.css', () => ({}));
 
@@ -95,6 +96,14 @@ it('bubbles public save and error events through an enclosing shadow root', asyn
   }));
   expect(failed).toHaveBeenCalledWith(expect.objectContaining({
     detail: { message: 'invalid edit', error: 'invalid edit', phase: 'edit' }, bubbles: true, composed: true,
+  }));
+  const controls = jest.mocked(EditorControls).mock.results.at(-1)!.value;
+  expect(controls.showError).toHaveBeenLastCalledWith('invalid edit', 'warning');
+  const failure = new Error('Clipboard unavailable.');
+  editor.on.mock.calls.find(([name]: [string]) => name === 'editError')[1]({ data: failure });
+  expect(controls.showError).toHaveBeenLastCalledWith('Clipboard unavailable.', 'error');
+  expect(failed).toHaveBeenLastCalledWith(expect.objectContaining({
+    detail: { message: 'Clipboard unavailable.', error: failure, phase: 'edit' },
   }));
 });
 

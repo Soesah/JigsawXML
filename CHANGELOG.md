@@ -18,6 +18,7 @@ Dates are commit dates, not release dates.
 - Replaced the attribute dialog with an immediate-edit right-side panel and hid unavailable attribute actions.
 - Restored schema-aware toolbar insertion and refined header-free context menus,
   including grandparent actions for inline content and viewport-safe positioning.
+- Displayed blocked edits as severity-aware, two-second notifications inside the editor.
 
 ## 2026-12-14 — Standalone editor and demo
 

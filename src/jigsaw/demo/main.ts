@@ -12,6 +12,7 @@ editor.addEventListener('save', (event) => {
   section.hidden = false;
 });
 editor.addEventListener('error', (event) => {
+  if (event.detail.phase === 'edit') return;
   error.textContent = event.detail.message;
 });
 

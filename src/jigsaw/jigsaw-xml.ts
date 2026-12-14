@@ -129,7 +129,8 @@ export class JigsawXML extends HTMLElement {
         }));
       });
       editor.on('editError', (event) => {
-        controls.showError(event.data == null ? '' : String(event.data));
+        controls.showError(event.data == null ? '' : event.data instanceof Error ? event.data.message : String(event.data),
+          event.data instanceof Error ? 'error' : 'warning');
         if (event.data != null) this.reportError(event.data, 'edit');
       });
       editor.on('changedFocus', (event) => controls.setContext(event.data as ComplexNode));

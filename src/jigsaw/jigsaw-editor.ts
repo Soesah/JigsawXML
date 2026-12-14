@@ -202,6 +202,9 @@ export class JigsawEditor extends EventEmitter {
       target = target.parentElement?.closest('[data-editor-node-id]') ?? null;
     }
     if (key !== KeyUtil.EnterKey) evt.preventDefault();
+    this.emit('editError', key === KeyUtil.EnterKey
+      ? 'A new item is not allowed at this position.'
+      : 'These elements cannot be merged without changing the document structure.');
   }
 
   public handleInput(evt: Event) {
@@ -372,7 +375,7 @@ export class JigsawEditor extends EventEmitter {
     const selection = document.getSelection();
     const text = evt.clipboardData?.getData('text/plain');
     if (text === undefined || !selection || !selection.rangeCount) {
-      this.emit('editError', 'Unable to paste plain text.');
+      this.emit('editError', new Error('Unable to paste plain text.'));
       return;
     }
 
