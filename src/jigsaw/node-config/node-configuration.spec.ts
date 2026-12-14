@@ -56,6 +56,20 @@ describe('editor mappings', () => {
     expect(matchingChoice({ values: [{ name: 'One', value: ' +01 ' }], restrictValues: true }, '001', SchemaType.Number)).toBe(0);
   });
 
+  it('resolves visibility by expanded name with specific node settings taking precedence', () => {
+    const config = new NodeConfiguration([
+      { node: 'doc', name: 'Document', attributes: [
+        { attribute: 'id', name: 'ID', hidden: true, readOnly: true },
+      ] },
+      { node: 'doc', namespaceURI: 'urn:doc', name: 'Specific', attributes: [
+        { attribute: 'id', name: 'ID', hidden: false },
+      ] },
+    ]);
+    expect(config.getAttributeAccess('doc', 'urn:doc', 'id', null)).toEqual({ hidden: false, readOnly: true });
+    expect(config.getAttributeAccess('doc', null, 'id', null)).toEqual({ hidden: true, readOnly: true });
+    expect(config.getAttributeAccess('doc', null, 'id', 'urn:other')).toEqual({ hidden: false, readOnly: false });
+  });
+
   it.each([
     { values: [] }, { values: [{ name: '', value: 1 }] }, { values: [{ name: 'Bad', value: 1.5 }] },
     { values: [{ name: 'Bad', value: Number.MAX_SAFE_INTEGER + 1 }] },
@@ -88,6 +102,8 @@ describe('editor mappings', () => {
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'x:a', name: 'A' }] }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 7 }] }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', help: 1 }] }] },
+    { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', hidden: 'yes' }] }] },
+    { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', readOnly: 1 }] }] },
     ...[-1, 0.5, Infinity, NaN, '0'].map(index => ({
       nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 'A', index }] }],
     })),

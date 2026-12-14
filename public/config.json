@@ -17,8 +17,8 @@
     "node": "recipe",
     "name": "Recipe",
     "attributes": [
-      { "attribute": "id", "name": "Recipe ID", "index": 3 },
-      { "attribute": "slug", "name": "URL name", "index": 4 },
+      { "attribute": "id", "name": "Recipe ID", "index": 3, "hidden": true },
+      { "attribute": "slug", "name": "URL name", "index": 4, "readOnly": true },
       { "attribute": "servings", "name": "Servings", "index": 1, "help": "Enter the number of people this recipe serves." },
       { "attribute": "preparation_time", "name": "Preparation time", "index": 2 },
       { "attribute": "published", "name": "Published", "index": 6, "help": "Mark the recipe as published when it is ready to share." },

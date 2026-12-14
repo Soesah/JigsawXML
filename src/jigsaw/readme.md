@@ -93,6 +93,11 @@ original schema/metadata order, followed by unindexed fields in that same stable
 order. Indices distinguish attribute namespaces and are display-only: they never
 reorder or change XML attributes. Explicit node namespaces take precedence over
 legacy wildcard entries, as with labels and values.
+Set `hidden: true` to omit an attribute from the panel, or `readOnly: true` to
+show it without editing or presence controls. Both prevent direct editing and
+leave the XML untouched. These are editor controls, not security or privacy
+boundaries: hidden values remain in XML and may appear in stylesheet output.
+The recipe demo hides `id` and makes `slug` read-only.
 
 ### Labeled values and restrictions
 

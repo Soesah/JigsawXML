@@ -1217,20 +1217,23 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();
       const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
       const duration = panel.getByRole('group', { name: 'Step' }).getByLabel('Duration (minutes)', { exact: true });
-      const slug = panel.getByRole('group', { name: 'Recipe' }).getByLabel('URL name', { exact: true });
+      const servings = panel.getByRole('group', { name: 'Recipe' }).getByLabel('Servings', { exact: true });
+      await expect(panel.getByLabel('Recipe ID', { exact: true })).toHaveCount(0);
+      await expect(panel.getByLabel('URL name', { exact: true })).toBeDisabled();
       await expect(duration).toHaveValue('5');
       await duration.fill('8');
-      await slug.fill('updated-soup');
+      await servings.fill('6');
       expect(await save(page)).toContain('<step duration="8">Chop the onion');
-      expect(await save(page)).toContain('slug="updated-soup"');
+      expect(await save(page)).toContain('servings="6"');
+      expect(await save(page)).toContain('id="1" slug="tomato-soup"');
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
-      expect(await save(page)).toContain('slug="tomato-soup"');
+      expect(await save(page)).toContain('servings="4"');
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       expect(await save(page)).toContain('<step duration="5">Chop the onion');
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       expect(await save(page)).toContain('<step duration="8">Chop the onion');
-      expect(await save(page)).toContain('slug="updated-soup"');
+      expect(await save(page)).toContain('servings="6"');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
@@ -1292,11 +1295,11 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(panelGeometry.scroll).toBeGreaterThan(panelGeometry.height);
       await panel.evaluate(element => { element.scrollTop = element.scrollHeight; });
       expect(await panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-      await expect(panel.getByLabel('URL name', { exact: true })).toBeVisible();
-      await panel.getByLabel('URL name', { exact: true }).fill('short-window');
-      expect(await save(page)).toContain('slug="short-window"');
+      await expect(panel.getByLabel('Language', { exact: true })).toBeVisible();
+      await panel.getByLabel('Language', { exact: true }).fill('nl');
+      expect(await save(page)).toContain('xml:lang="nl"');
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
-      expect(await save(page)).toContain('slug="tomato-soup"');
+      expect(await save(page)).toContain('xml:lang="en"');
     });
 
     test('initializes an absent integer through its presence control', async ({ localPage: page }) => {
@@ -1316,6 +1319,41 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).not.toContain('duration="0"');
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       expect(await save(page)).toContain('duration="0"');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('hides or locks configured attributes without changing their XML or stylesheet output', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="root"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+          <xs:attribute name="secret" type="xs:string"/><xs:attribute name="locked" type="xs:string"/>
+          <xs:attribute name="note" type="xs:string"/>
+        </xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+        <xsl:template match="root"><div><span class="secret"><xsl:value-of select="@secret"/></span>
+          <span class="locked"><xsl:value-of select="@locked"/></span><p><xsl:value-of select="."/></p>
+        </div></xsl:template></xsl:stylesheet>`;
+      const config = [{ node: 'root', name: 'Root', attributes: [
+        { attribute: 'secret', name: 'Secret', hidden: true },
+        { attribute: 'locked', name: 'Locked', readOnly: true },
+        { attribute: 'note', name: 'Note' },
+      ] }];
+      await mount(page, { schema, stylesheet, config, xml: '<root secret="keep" locked="fixed" note="old">Text</root>' });
+      await expect(page.locator('.secret')).toHaveText('keep');
+      await expect(page.locator('.locked')).toHaveText('fixed');
+      await expect(page.getByRole('textbox', { name: 'Edit Secret' })).toHaveCount(0);
+      await expect(page.getByRole('textbox', { name: 'Edit Locked' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      await expect(panel.getByLabel('Secret', { exact: true })).toHaveCount(0);
+      await expect(panel.getByRole('checkbox', { name: 'Presence of Secret' })).toHaveCount(0);
+      await expect(panel.getByRole('checkbox', { name: 'Presence of Locked' })).toHaveCount(0);
+      await expect(panel.getByRole('textbox', { name: 'Locked', exact: true })).toBeDisabled();
+      await panel.getByRole('textbox', { name: 'Note', exact: true }).fill('new');
+      expect(await save(page)).toContain('secret="keep" locked="fixed" note="new"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('secret="keep" locked="fixed" note="old"');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('secret="keep" locked="fixed" note="new"');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
@@ -1459,7 +1497,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();
       await expect(category).toHaveValue('99');
       await expect(panel.getByRole('status')).toContainText('preserved');
-      await panel.getByLabel('URL name', { exact: true }).fill('changed');
+      await panel.getByLabel('Servings', { exact: true }).fill('3');
       expect(await save(page)).toContain('category_id="99"');
       await category.selectOption({ label: 'Dessert' });
       expect(await save(page)).toContain('category_id="3"');

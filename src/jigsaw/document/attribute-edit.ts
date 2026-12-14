@@ -16,6 +16,8 @@ export interface AttributeField {
   qualifiedName: string;
   required: boolean;
   editable: boolean;
+  hidden: boolean;
+  readOnly: boolean;
   reason: string | null;
   type: SchemaType;
   present: boolean;
@@ -37,12 +39,15 @@ export function attributeFields(node: ComplexNode, config?: NodeConfiguration): 
     const id = key(schema.namespaceURI, schema.name);
     if (seen.has(id)) return;
     seen.add(id);
+    const access = config?.getAttributeAccess(node.name, node.namespaceURI, schema.name, schema.namespaceURI);
     const reason = extraReason ?? schema.unsupportedReason ??
-      (schema.type === SchemaType.Complex ? 'This attribute type is not supported for editing.' : null);
+      (schema.type === SchemaType.Complex ? 'This attribute type is not supported for editing.' : null) ??
+      (access?.hidden || access?.readOnly ? 'This attribute is read-only in the editor configuration.' : null);
     fields.push({
       name: schema.name, namespaceURI: schema.namespaceURI,
       qualifiedName: existing?.name ?? (schema.namespaceURI === XML ? `xml:${schema.name}` : schema.name),
-      required: schema.use === SchemaAttributeUse.Required, editable: !reason, reason,
+      required: schema.use === SchemaAttributeUse.Required, editable: !reason, hidden: !!access?.hidden,
+      readOnly: !!access?.readOnly, reason,
       type: schema.type, present: !!existing, value: existing?.value ?? '',
       valueOptions: config?.getAttributeValues(node.name, node.namespaceURI, schema.name, schema.namespaceURI),
     });
@@ -90,9 +95,12 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[], con
   const fields = attributeFields(node, config);
   if (!fields.some((field) => field.namespaceURI === XML && field.name === 'lang') &&
       values.some((value) => value.namespaceURI === XML && value.name === 'lang')) {
+    const access = config?.getAttributeAccess(node.name, node.namespaceURI, 'lang', XML);
     fields.push({
       name: 'lang', namespaceURI: XML, qualifiedName: 'xml:lang', required: false,
-      editable: true, reason: null, type: SchemaType.String, present: false, value: '',
+      editable: !access?.hidden && !access?.readOnly, hidden: !!access?.hidden, readOnly: !!access?.readOnly,
+      reason: access?.hidden || access?.readOnly ? 'This attribute is read-only in the editor configuration.' : null,
+      type: SchemaType.String, present: false, value: '',
     });
   }
   const updates = new Map<string, AttributeValue>();

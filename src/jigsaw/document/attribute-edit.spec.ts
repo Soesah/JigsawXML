@@ -28,6 +28,34 @@ const values = (editor: JigsawEditor): AttributeValue[] =>
     .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
 
 describe('attribute editing', () => {
+  it('preserves hidden and read-only attributes and rejects direct or forged edits', () => {
+    const editor = make('<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" note="old"/>');
+    editor.nodeConfig = new NodeConfiguration([{ node: 'doc', namespaceURI: 'urn:doc', name: 'Document', attributes: [
+      { attribute: 'id', namespaceURI: 'urn:doc', name: 'ID', hidden: true },
+      { attribute: 'note', name: 'Note', readOnly: true },
+    ] }]);
+    const root = editor.document.root;
+    const fields = attributeFields(root, editor.nodeConfig);
+    const hidden = fields.find(field => field.name === 'id')!;
+    const readOnly = fields.find(field => field.name === 'note')!;
+    expect(hidden).toMatchObject({ hidden: true, editable: false });
+    expect(readOnly).toMatchObject({ readOnly: true, editable: false });
+    const before = attributeSignature(root);
+    const allowed = fields.filter(field => field.editable)
+      .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
+    allowed.find(field => field.name === 'lang')!.value = 'en';
+    expect(editor.editAttributes(root, allowed, before, null)).toBeNull();
+    expect(root.attributes.find(attribute => attribute.name === 'd:id')!.value).toBe('3');
+    expect(root.attributes.find(attribute => attribute.name === 'note')!.value).toBe('old');
+    const selection = { id: root.uuid, offset: 0 };
+    expect(editor.setAttributeValue(root, hidden, '9', selection, selection)).toContain('changed');
+    expect(editor.setAttributeValue(root, readOnly, 'new', selection, selection)).toContain('changed');
+    expect(editor.editAttributes(root, [...allowed, { name: 'note', namespaceURI: null, present: false, value: '' }],
+      attributeSignature(root), null)).toContain('available attributes');
+    editor.undo();
+    expect(editor.document.getXML().documentElement.getAttribute('note')).toBe('old');
+  });
+
   it('chooses valid initial values from choices and supported integer restrictions', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="doc"><xs:complexType>

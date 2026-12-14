@@ -339,7 +339,7 @@ export class EditorControls {
       anchor.dataset.jigsawEditAttributeNamespace;
     const field = target && attributeFields(target, this.editor.nodeConfig).find(candidate =>
       candidate.name === name && candidate.namespaceURI === (namespace || null));
-    if (!target || !field || !this.content?.contains(anchor)) return false;
+    if (!target || !field || field.hidden || !this.content?.contains(anchor)) return false;
     if (anchor instanceof HTMLButtonElement && anchor.getAttribute('aria-haspopup') === 'menu') {
       anchor.focus({ preventScroll: true });
       anchor.click();
@@ -653,7 +653,7 @@ export class EditorControls {
 
   private renderAttributeSection(body: HTMLElement, target: ComplexNode,
     state: { signature: string }, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
-    const fields = attributeFields(target, this.editor.nodeConfig).sort((left, right) => {
+    const fields = attributeFields(target, this.editor.nodeConfig).filter(field => !field.hidden).sort((left, right) => {
       const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeIndex(
         target.name, target.namespaceURI, field.name, field.namespaceURI);
       const a = index(left);

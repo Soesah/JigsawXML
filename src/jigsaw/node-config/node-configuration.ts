@@ -26,6 +26,8 @@ export interface AttributeConfig extends ValueConfiguration {
   help?: string;
   namespaceURI?: string | null;
   index?: number;
+  hidden?: boolean;
+  readOnly?: boolean;
 }
 
 export const inlineRoles = ['bold', 'italic', 'underline', 'strikethrough', 'code', 'superscript', 'subscript'] as const;
@@ -90,6 +92,8 @@ export class NodeConfiguration {
         return typeof value.attribute !== 'string' || !value.attribute || value.attribute.includes(':') ||
           typeof value.name !== 'string' ||
           (value.help !== undefined && typeof value.help !== 'string') ||
+          (value.hidden !== undefined && typeof value.hidden !== 'boolean') ||
+          (value.readOnly !== undefined && typeof value.readOnly !== 'boolean') ||
           (value.index !== undefined && (typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0)) ||
           (value.namespaceURI !== undefined && value.namespaceURI !== null && typeof value.namespaceURI !== 'string');
       }))))) {
@@ -224,6 +228,20 @@ export class NodeConfiguration {
       if (attribute) return attribute.index;
     }
     return undefined;
+  }
+
+  public getAttributeAccess(nodeName: string, nodeNamespace: string | null,
+    name: string, namespaceURI: string | null): { hidden: boolean; readOnly: boolean } {
+    let hidden: boolean | undefined;
+    let readOnly: boolean | undefined;
+    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
+      for (const attribute of entry.attributes ?? []) {
+        if (attribute.attribute !== name || (attribute.namespaceURI || null) !== namespaceURI) continue;
+        hidden ??= attribute.hidden;
+        readOnly ??= attribute.readOnly;
+      }
+    }
+    return { hidden: hidden ?? false, readOnly: readOnly ?? false };
   }
 
   public validateSchema(schema: SchemaDocument): void {

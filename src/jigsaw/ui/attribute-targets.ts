@@ -3,7 +3,7 @@ import { ComplexNode } from '../document/elements/complex-node';
 import { JigsawEditor } from '../jigsaw-editor';
 
 export function hasAttributePanel(editor: JigsawEditor, target: ComplexNode): boolean {
-  return attributeFields(target).some(field => field.editable || field.present) ||
+  return attributeFields(target, editor.nodeConfig).some(field => !field.hidden && (field.editable || field.present || field.readOnly)) ||
     !!editor.nodeConfig.getNodeValues(target.name, target.namespaceURI);
 }
 

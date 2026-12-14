@@ -25,3 +25,19 @@ it('distinguishes namespace-scoped ancestors with identical configured names', (
   expect(attributeSectionLabel(editor, section)).toBe('Item / Item');
   expect(attributeSectionLabel(editor, document.root)).toBe('Item');
 });
+
+it('omits hidden-only targets but retains absent read-only fields', () => {
+  const document = new ComplexDocument(parseXMLDocument('<root/>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="root"><xs:complexType><xs:attribute name="id" type="xs:string"/>
+      </xs:complexType></xs:element></xs:schema>`));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document, nodeConfig: new NodeConfiguration([{ node: 'root', name: 'Root', attributes: [
+    { attribute: 'id', name: 'ID', hidden: true },
+  ] }]) });
+  expect(attributePanelTargets(editor, document.root)).toEqual([]);
+  editor.nodeConfig = new NodeConfiguration([{ node: 'root', name: 'Root', attributes: [
+    { attribute: 'id', name: 'ID', readOnly: true },
+  ] }]);
+  expect(attributePanelTargets(editor, document.root)).toEqual([document.root]);
+});

@@ -6,7 +6,7 @@ import { restoreTextSelection } from '../util/text-selection';
 
 function setup() {
   const owner = { uuid: 'owner' } as ComplexNode;
-  const field: AttributeField = { name: 'count', namespaceURI: null, qualifiedName: 'count',
+  const field: AttributeField = { name: 'count', namespaceURI: null, qualifiedName: 'count', hidden: false, readOnly: false,
     required: true, editable: true, reason: null, type: SchemaType.Number, present: true, value: '12' };
   const handlers: DirectAttributeHandlers = {
     change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn(), choices: jest.fn(),

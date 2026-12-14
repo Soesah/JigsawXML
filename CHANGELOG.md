@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added hidden and read-only attribute configuration; the recipe demo hides its ID and locks its slug.
 - Updated an open Attributes panel as document focus changes, preserving unchanged sections and drafts.
 - Moved configured node instructions from Editor help to Document info.
 - Limited editor height to the viewport with independent document and attribute-panel scrolling.
