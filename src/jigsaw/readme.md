@@ -55,6 +55,13 @@ Node entries may also specify attribute labels:
 Use an attribute's local name and optional `namespaceURI` to distinguish
 namespaced attributes, and optionally set the node's `namespaceURI` to target
 a namespaced element. Unconfigured attributes retain their XML names.
+An attribute entry may specify a nonnegative safe-integer `index`, for example
+`{ "attribute": "category_id", "name": "Category", "index": 0 }`.
+Indexed fields appear first in ascending order; equal indices retain their
+original schema/metadata order, followed by unindexed fields in that same stable
+order. Indices distinguish attribute namespaces and are display-only: they never
+reorder or change XML attributes. Explicit node namespaces take precedence over
+legacy wildcard entries, as with labels and values.
 
 ### Labeled values and restrictions
 

@@ -91,6 +91,23 @@ it('offers non-restricting suggestions and a node value picker without changing 
   controls.dispose();
 });
 
+it('orders panel fields stably by index without reordering or changing serialized attributes', () => {
+  const { editor, controls, host, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'id', name: 'Identifier', index: 3 },
+    { attribute: 'count', name: 'Count', index: 0 },
+    { attribute: 'note', name: 'Note', index: 0 },
+  ] }]);
+  const before = new XMLSerializer().serializeToString(documentModel.getXML());
+  controls.openAttributes(documentModel.root);
+  const labels = Array.from(host.querySelectorAll('.jigsaw-attribute-panel form > label'))
+    .map(label => label.querySelector('span')?.textContent).filter(Boolean);
+  expect(labels).toEqual(['Note', 'Count', 'Identifier']);
+  expect(new XMLSerializer().serializeToString(documentModel.getXML())).toBe(before);
+  expect(editor.canUndo).toBe(false);
+  controls.dispose();
+});
+
 it('opens find with editor shortcuts, leaves IME and dialog fields alone, and restores toolbar focus', () => {
   const { controls, host, paragraph } = setup();
   const press = (target: HTMLElement, key: string, extra: KeyboardEventInit = {}) => {

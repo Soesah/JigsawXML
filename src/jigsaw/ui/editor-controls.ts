@@ -406,7 +406,14 @@ export class EditorControls {
       : this.content?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
     this.rememberSelection();
     let original = attributeSignature(target);
-    const fields = attributeFields(target, this.editor.nodeConfig);
+    const fields = attributeFields(target, this.editor.nodeConfig).sort((left, right) => {
+      const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeIndex(
+        target.name, target.namespaceURI, field.name, field.namespaceURI);
+      const a = index(left);
+      const b = index(right);
+      if (a === undefined) return b === undefined ? 0 : 1;
+      return b === undefined ? -1 : a - b;
+    });
     const panel = node('aside', undefined, 'jigsaw-attribute-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', this.label('Attributes', 'Attributen'));

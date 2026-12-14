@@ -24,6 +24,7 @@ export interface AttributeConfig extends ValueConfiguration {
   attribute: string;
   name: string;
   namespaceURI?: string | null;
+  index?: number;
 }
 
 export const inlineRoles = ['bold', 'italic', 'underline', 'strikethrough', 'code', 'superscript', 'subscript'] as const;
@@ -81,6 +82,7 @@ export class NodeConfiguration {
         const value = attribute as Record<string, unknown>;
         return typeof value.attribute !== 'string' || !value.attribute || value.attribute.includes(':') ||
           typeof value.name !== 'string' ||
+          (value.index !== undefined && (typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0)) ||
           (value.namespaceURI !== undefined && value.namespaceURI !== null && typeof value.namespaceURI !== 'string');
       }))))) {
       throw new Error('Editor configuration must contain valid node labels, optional help and attribute labels.');
@@ -188,6 +190,16 @@ export class NodeConfiguration {
       const attribute = entry.attributes?.find(item =>
         item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.values);
       if (attribute) return this.resolveValues(attribute);
+    }
+    return undefined;
+  }
+
+  public getAttributeIndex(nodeName: string, nodeNamespace: string | null,
+    name: string, namespaceURI: string | null): number | undefined {
+    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
+      const attribute = entry.attributes?.find(item =>
+        item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.index !== undefined);
+      if (attribute) return attribute.index;
     }
     return undefined;
   }
