@@ -246,6 +246,8 @@ unsupported; unsupported schema types and facets are rejected. Supported restric
 for edited string/integer/boolean values. The editor does not validate language tags. Attribute changes are
 undoable, and opening the panel retains the document selection. Valid changes
 are applied immediately; invalid values stay in the panel until corrected.
+For editable integer text fields, Up and Down adjust the value by one, subject
+to the same schema and configured-value checks; each accepted step is undoable.
 Values containing line breaks are read-only in the single-line input so they
 cannot be silently changed or truncated.
 Use the check icon beside an optional attribute's label to add or remove it.

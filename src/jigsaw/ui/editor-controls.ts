@@ -736,6 +736,23 @@ export class EditorControls {
         refresh(field.value, field.present);
         updateDisabled();
       });
+      if (input instanceof HTMLInputElement) input.addEventListener('keydown', (event) => {
+        if (input.type !== 'text' || field.type !== SchemaType.Number ||
+            input.disabled || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+            (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') ||
+            input.getAttribute('aria-invalid') === 'true' || !/^[ \t\r\n]*[+-]?\d+[ \t\r\n]*$/.test(input.value)) return;
+        event.preventDefault();
+        const previous = field.value;
+        field.value = (BigInt(input.value.trim()) + (event.key === 'ArrowUp' ? 1n : -1n)).toString();
+        input.value = field.value;
+        if (update(input, field)) {
+          field.value = previous;
+          input.value = previous;
+          input.removeAttribute('aria-invalid');
+        } else {
+          refresh(field.value, field.present);
+        }
+      });
       input.addEventListener('beforeinput', (event) => {
         const data = (event as InputEvent).data;
         if (data && /[\r\n]/.test(data)) {

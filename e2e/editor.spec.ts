@@ -1219,8 +1219,13 @@ for (const processor of ['fallback', 'native'] as const) {
       const duration = panel.getByRole('group', { name: 'Step' }).getByLabel('Duration (minutes)', { exact: true });
       const recipeSection = panel.getByRole('group', { name: 'Recipe' });
       const servings = recipeSection.getByLabel('Servings', { exact: true });
-      expect((await recipeSection.locator('.jigsaw-attribute-field-heading > label > span').allTextContents()).slice(0, 6))
-        .toEqual(['Category', 'Servings', 'Preparation time', 'URL name', 'Language', 'Published']);
+      const configuredOrder = await page.evaluate(async () => {
+        const config = await (await fetch('/config.json')).json();
+        return config.nodes.find((entry: { node: string }) => entry.node === 'recipe').attributes
+          .filter((entry: { hidden?: boolean }) => !entry.hidden).map((entry: { name: string }) => entry.name);
+      });
+      expect((await recipeSection.locator('.jigsaw-attribute-field-heading > label > span').allTextContents())
+        .slice(0, configuredOrder.length)).toEqual(configuredOrder);
       await expect(panel.getByLabel('Recipe ID', { exact: true })).toHaveCount(0);
       await expect(panel.getByLabel('URL name', { exact: true })).toBeDisabled();
       await expect(duration).toHaveValue('5');
@@ -1322,6 +1327,25 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).not.toContain('duration="0"');
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       expect(await save(page)).toContain('duration="0"');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('adjusts integer attributes with arrow keys and preserves undo and redo', async ({ localPage: page }) => {
+      await mount(page);
+      const step = page.locator('.jigsaw-content li.step[contenteditable="true"]').first();
+      await selectText(step, 0, 4);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const duration = page.getByRole('group', { name: 'Step' }).getByLabel('Duration (minutes)', { exact: true });
+      await duration.focus();
+      await page.keyboard.press('ArrowUp');
+      await expect(duration).toHaveValue('6');
+      expect(await save(page)).toContain('<step duration="6">Chop the onion');
+      await page.keyboard.press('ArrowDown');
+      await expect(duration).toHaveValue('5');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<step duration="6">Chop the onion');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<step duration="5">Chop the onion');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 

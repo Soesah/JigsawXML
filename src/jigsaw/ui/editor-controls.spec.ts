@@ -149,6 +149,32 @@ it('adds absent numeric and boolean attributes with valid initial values and sup
   controls.dispose();
 });
 
+it('adjusts integer fields precisely with arrow keys, constraints, and history', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<doc count="9007199254740993"/>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="doc"><xs:complexType>
+      <xs:attribute name="count" use="required"><xs:simpleType><xs:restriction base="xs:integer">
+        <xs:minInclusive value="9007199254740993"/><xs:maxInclusive value="9007199254740994"/>
+      </xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element></xs:schema>`));
+  controls.openAttributes(editor.document.root);
+  const input = host.querySelector<HTMLInputElement>('.jigsaw-attribute-panel input[type=text]')!;
+  const press = (key: string, extra: KeyboardEventInit = {}) => input.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }));
+  expect(press('ArrowUp')).toBe(false);
+  expect(input.value).toBe('9007199254740994');
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe(input.value);
+  expect(press('ArrowUp')).toBe(false);
+  expect(input.value).toBe('9007199254740994');
+  expect(host.querySelector('[role=alert]')!.textContent).toContain('at most');
+  expect(press('ArrowDown', { shiftKey: true })).toBe(true);
+  expect(input.value).toBe('9007199254740994');
+  editor.undo();
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe('9007199254740993');
+  editor.redo();
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe('9007199254740994');
+  controls.dispose();
+});
+
 it('keeps the panel open and document focus when the new context has no attributes', () => {
   const { editor, controls, host, paragraph } = setup();
   editor.document = new ComplexDocument(parseXMLDocument('<doc><p id="a">hello</p></doc>'),
