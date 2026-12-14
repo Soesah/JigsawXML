@@ -4,7 +4,7 @@
   "private": true,
   "description": "Browser-based, schema-aware XML editor for Vue",
   "author": "Carl Giesberts <carl@front-crafter.nl>",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/lib/jigsaw.js",
   "module": "./dist/lib/jigsaw.js",

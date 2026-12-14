@@ -40,7 +40,7 @@ Register the default plugin exported by `src/jigsaw/index.ts` (or
 `dist/lib/jigsaw.js`) with a Vuex store, as in `src/jigsaw/demo/main.ts`.
 For a local package installation, import `jigsaw-xml-editor` and
 `jigsaw-xml-editor/style.css`; the package remains private until the owner
-chooses a license and distribution method.
+chooses a distribution method.
 The host supplies XML, XSD, XSL and configuration URLs, serves
 `public/editor-xsl-transform.xsl` (also copied to `dist/lib`) at
 `/editor-xsl-transform.xsl`, and handles
@@ -79,8 +79,7 @@ Unrelated application files, other branches, original merge topology, and the
 recipe collection are not included. Historical revisions are provided for
 context and are not guaranteed to build independently.
 
-No project-wide license was present in the source repository; the editor is
-therefore marked `UNLICENSED` pending the owner's choice. The JigsawMD-derived
+The editor is licensed under the [MIT License](LICENSE). The JigsawMD-derived
 assets retain their MIT notice in `src/jigsaw/assets/JigsawMD-LICENSE`; the
 bundled XSLT polyfill is BSD-3-Clause, with its notice in
 `third-party/xslt-polyfill-LICENSE`. Installed dependencies carry their own

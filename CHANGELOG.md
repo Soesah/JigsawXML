@@ -47,5 +47,5 @@ Schema support is partial, and editing operations are rejected when Jigsaw
 cannot preserve the XML safely. Browser fallback support, external XSLT
 resources, XSD constructs, selections, formatting boundaries and XML
 round-tripping have important limits documented in the
-[editor guide](src/jigsaw/readme.md). The repository has no project-wide
-license selected and the package is private.
+[editor guide](src/jigsaw/readme.md). The repository is MIT-licensed and the
+package is private.
