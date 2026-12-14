@@ -9,6 +9,7 @@ import JigsawNodeToolbar from '@/jigsaw/components/toolbar/JigsawNodeToolbar.vue
 import { EditorEvent } from './core/event-emitter';
 import JigsawAttributeDialog from './components/JigsawAttributeDialog.vue';
 import { ComplexNode } from './document/elements/complex-node';
+import { AttributeField } from './document/attribute-edit';
 
 const { xml, stylesheet, schema, config } = defineProps({
   xml: {
@@ -45,6 +46,7 @@ const contentRevision = ref(0);
 const documentLanguage = ref('');
 const attributeDialog = ref<InstanceType<typeof JigsawAttributeDialog> | null>(null);
 const openAttributes = (node: ComplexNode) => { void attributeDialog.value?.open(node); };
+const openAttribute = (node: ComplexNode, field: AttributeField) => { void attributeDialog.value?.open(node, field); };
 const dark = ref(false);
 let colorPreference: MediaQueryList | null = null;
 const updateColor = () => { dark.value = colorPreference?.matches ?? false; };
@@ -121,7 +123,7 @@ onUnmounted(() => {
     <div v-if="editError" class="jigsaw-error" role="alert">{{ editError }}</div>
     <div class="jigsaw-content" :spellcheck="spellcheck" :lang="documentLanguage || undefined"
       @input.capture="contentRevision++">
-      <EditableContent />
+      <EditableContent :locale="locale" @edit-attribute="openAttribute" />
     </div>
     <JigsawNodeToolbar :locale="locale" @attributes="openAttributes" />
     <JigsawAttributeDialog ref="attributeDialog" :editor="editor" :locale="locale" />

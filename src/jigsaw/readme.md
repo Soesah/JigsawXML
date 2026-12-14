@@ -123,6 +123,13 @@ undoable, and opening the dialog retains the document selection.
 Values containing line breaks are read-only in the single-line input so they
 cannot be silently changed or truncated.
 
+Stylesheets can mark a rendered value with
+`data-jigsaw-edit-attribute="local-name"` to open that attribute in the dialog.
+The nearest mapped ancestor must identify its owning XML element. For a
+namespaced attribute, also set `data-jigsaw-edit-attribute-namespace` to its
+namespace URI. Only present, supported attributes without line breaks become
+interactive; the displayed content itself is not edited as XML text.
+
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,
 duplicate mappings and transformations that change the text are not editable.

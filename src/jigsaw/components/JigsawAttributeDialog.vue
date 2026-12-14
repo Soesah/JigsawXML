@@ -24,7 +24,7 @@ const restoreSelection = () => {
   selection?.removeAllRanges();
   selection?.addRange(savedRange);
 };
-const open = async (node: ComplexNode) => {
+const open = async (node: ComplexNode, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>) => {
   savedSelection = props.editor.captureSelection();
   const selection = document.getSelection();
   savedRange = savedSelection && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
@@ -35,6 +35,13 @@ const open = async (node: ComplexNode) => {
   error.value = '';
   await nextTick();
   dialog.value?.showModal();
+  if (focus) {
+    const input = Array.from(dialog.value?.querySelectorAll<HTMLInputElement>('input[data-attribute-name]') ?? [])
+      .find((candidate) => candidate.dataset.attributeName === focus.name &&
+        (candidate.dataset.attributeNamespace || null) === focus.namespaceURI);
+    input?.focus();
+    input?.select();
+  }
 };
 const close = (restore = true) => {
   dialog.value?.close();
@@ -92,6 +99,7 @@ defineExpose({ open });
         <label class="attribute-label">
           <span>{{ label(field) }}<small v-if="label(field) !== field.qualifiedName"> ({{ field.qualifiedName }})</small><small v-if="field.required"> ({{ locale === 'nl' ? 'verplicht' : 'required' }})</small><small v-if="field.type === SchemaType.Number"> · {{ locale === 'nl' ? 'geheel getal' : 'integer' }}</small></span>
           <input type="text" :inputmode="field.type === SchemaType.Number ? 'numeric' : 'text'"
+            :data-attribute-name="field.name" :data-attribute-namespace="field.namespaceURI ?? ''"
             :value="hasLineBreak(field) ? field.value.replace(/\r/g, '\\r').replace(/\n/g, '\\n') : field.value"
             :disabled="!field.editable || !field.present || hasLineBreak(field)" :aria-required="field.required"
             @input="setValue(field, $event)" @paste="paste" @beforeinput="beforeInput" @drop.prevent="drop">

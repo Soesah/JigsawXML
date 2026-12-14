@@ -62,7 +62,7 @@
 	<xsl:template match="@servings">
 		<div class="servings">
 			<span class="icon icon-person"></span>
-			<xsl:value-of select="."/>
+			<span data-jigsaw-edit-attribute="servings"><xsl:value-of select="."/></span>
 			<xsl:if test=". != ''">
 				<xsl:choose>
 					<xsl:when test=". = 1"> Persoon</xsl:when>
@@ -75,7 +75,7 @@
 	<xsl:template match="@preparation_time">
 		<div class="preparation-time">
 			<span class="icon icon-clock"></span>
-			<xsl:value-of select="."/>
+			<span data-jigsaw-edit-attribute="preparation_time"><xsl:value-of select="."/></span>
 		</div>
 	</xsl:template>
 

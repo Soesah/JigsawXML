@@ -7,6 +7,8 @@ import { EditorEvent } from '../core/event-emitter';
 
 export default defineComponent({
   name: 'EditableContent',
+  emits: ['edit-attribute'],
+  props: { locale: { type: String, default: 'en' } },
   data: () => ({ revision: 0 }),
   computed: {
     ...mapState('jigsaw', {
@@ -35,6 +37,10 @@ export default defineComponent({
             beforeInput: this.editor.handleBeforeInput.bind(this.editor),
             compositionStart: this.editor.handleCompositionStart.bind(this.editor),
             compositionEnd: this.editor.handleCompositionEnd.bind(this.editor),
+            editAttribute: (node, field) => this.$emit('edit-attribute', node, field),
+            attributeLabel: (node, field) => `${this.locale === 'nl' ? 'Bewerk' : 'Edit'} ${
+              this.editor.nodeConfig.getAttributePrettyName(node.name, node.namespaceURI,
+                field.name, field.namespaceURI, field.qualifiedName)}`,
           }),
         { key: this.revision },
       );
@@ -89,6 +95,12 @@ export default defineComponent({
 
 <style scoped>
 *[contentEditable='true']:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+*[data-jigsaw-edit-attribute][role='button'] { cursor: pointer; border-radius: 2px; }
+*[data-jigsaw-edit-attribute][role='button']:hover,
+*[data-jigsaw-edit-attribute][role='button']:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

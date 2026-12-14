@@ -4,6 +4,7 @@ import { ComplexDocument } from '../document/complex-document';
 import { ComplexNode } from '../document/elements/complex-node';
 import { isElement, isText } from '../document/elements/complex-node-base';
 import { SchemaType } from '../schema/definition/schema-definition';
+import { AttributeField, attributeFields } from '../document/attribute-edit';
 
 export class VNodeRenderer {
   private document: ComplexDocument;
@@ -21,6 +22,8 @@ export class VNodeRenderer {
       beforeInput: (evt: InputEvent) => void;
       compositionStart: () => void;
       compositionEnd: () => void;
+      editAttribute?: (node: ComplexNode, field: AttributeField) => void;
+      attributeLabel?: (node: ComplexNode, field: AttributeField) => string;
     },
     counts?: Map<string, number>,
   ): VNode {
@@ -37,6 +40,38 @@ export class VNodeRenderer {
     const options: Record<string, unknown> = {};
     for (const attr of Array.from(node.attributes)) {
       options[attr.name] = attr.value;
+    }
+    const attributeName = node.getAttribute('data-jigsaw-edit-attribute');
+    const editAttribute = inputOptions?.editAttribute;
+    if (attributeName && editAttribute) {
+      let ancestor = node.parentElement;
+      let model: ComplexNode | null = null;
+      while (ancestor && !model) {
+        const id = this.nodeId(ancestor);
+        if (id) model = this.document.root.getComplexNode(id);
+        ancestor = ancestor.parentElement;
+      }
+      const field = model && attributeFields(model).find((candidate) =>
+        candidate.name === attributeName &&
+        candidate.namespaceURI === (node.getAttribute('data-jigsaw-edit-attribute-namespace') || null) &&
+        candidate.editable && candidate.present && !/[\r\n]/.test(candidate.value));
+      if (model && field) {
+        const target = model;
+        const edit = () => editAttribute(target, field);
+        options.role = 'button';
+        options.tabindex = 0;
+        options.contenteditable = 'false';
+        options['aria-label'] = inputOptions?.attributeLabel?.(target, field) ?? `Edit ${field.qualifiedName}`;
+        options.onMousedown = (event: MouseEvent) => event.preventDefault();
+        options.onClick = edit;
+        options.onKeydown = (event: KeyboardEvent) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            event.stopPropagation();
+            edit();
+          }
+        };
+      }
     }
 
     const children = [...node.childNodes]

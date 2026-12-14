@@ -578,6 +578,34 @@ describe('Jigsaw editor regressions', () => {
     app.unmount();
   });
 
+  it('opens only supported rendered attributes on their mapped XML element', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType>
+        <xs:attribute name="servings" type="xs:string" use="required"/>
+        <xs:attribute name="fixed" type="xs:string" fixed="yes"/>
+      </xs:complexType></xs:element>
+    </xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<doc servings="4" fixed="yes"/>'), parseXMLDocument(schema));
+    const transformed = parseXMLDocument(`<main><?editor-id ${doc.root.uuid}?>
+      <span data-jigsaw-edit-attribute="servings">4</span>
+      <span data-jigsaw-edit-attribute="fixed">yes</span>
+      <span data-jigsaw-edit-attribute="missing">no</span></main>`);
+    const edit = jest.fn();
+    const host = document.createElement('div');
+    const app = createApp({ render: () => new VNodeRenderer(doc).nodeToVNode(
+      transformed.documentElement, jest.fn(), jest.fn(), undefined,
+      { beforeInput: jest.fn(), compositionStart: jest.fn(), compositionEnd: jest.fn(), editAttribute: edit },
+    ) });
+    app.mount(host);
+    const [valid, fixed, missing] = Array.from(host.querySelectorAll('span'));
+    expect(valid.getAttribute('role')).toBe('button');
+    expect(fixed.hasAttribute('role')).toBe(false);
+    expect(missing.hasAttribute('role')).toBe(false);
+    valid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(edit).toHaveBeenCalledWith(doc.root, expect.objectContaining({ name: 'servings', value: '4' }));
+    app.unmount();
+  });
+
   it('pastes plain text into a mapped editable element', () => {
     const doc = model('<doc><p>hello</p></doc>');
     const p = doc.root.firstElementChild;
