@@ -264,6 +264,53 @@ it('offers a direct schema-valid add action when an empty ingredients section op
   controls.dispose();
 });
 
+it('keeps breadcrumb menus exclusive and dismisses them on Escape, outside click or focus', () => {
+  const { controls, host, documentModel } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient>' +
+    '<ingredient><name>Pepper</name></ingredient></ingredients></recipe>');
+  controls.setContext(documentModel.root.elementChildNodes[1].firstElementChild);
+  const menus = Array.from(host.querySelectorAll<HTMLDetailsElement>('.jigsaw-breadcrumbs details'));
+  expect(menus).toHaveLength(2);
+  const first = menus[0].querySelector<HTMLElement>('summary')!;
+  const second = menus[1].querySelector<HTMLElement>('summary')!;
+  first.click();
+  expect(menus[0].open).toBe(true);
+  second.click();
+  expect(menus[0].open).toBe(false);
+  expect(menus[1].open).toBe(true);
+  second.focus();
+  second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(menus[1].open).toBe(false);
+  expect(document.activeElement).toBe(second);
+  first.click();
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+  expect(menus[0].open).toBe(false);
+  second.click();
+  second.focus();
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  outside.focus();
+  expect(menus[1].open).toBe(false);
+  controls.dispose();
+});
+
+it('keeps clicks inside a breadcrumb menu open in a closed shadow root', () => {
+  const { controls, host, documentModel } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient></ingredients></recipe>');
+  const wrapper = document.createElement('div');
+  const shadow = wrapper.attachShadow({ mode: 'closed' });
+  shadow.append(host);
+  document.body.append(wrapper);
+  controls.setContext(documentModel.root.elementChildNodes[1]);
+  const menu = host.querySelector<HTMLDetailsElement>('.jigsaw-breadcrumbs details')!;
+  menu.querySelector('summary')!.click();
+  menu.querySelector('button')!.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+  expect(menu.open).toBe(true);
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+  expect(menu.open).toBe(false);
+  controls.dispose();
+});
+
 it('restores the logical selection when a document render replaces the selected node', () => {
   const restore = jest.fn(() => true);
   const { controls, documentModel, paragraph, host } = setup(restore);

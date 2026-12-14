@@ -29,6 +29,41 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
 
 export class EditorBreadcrumbs extends HTMLElement {
   private readonly nav = node('nav', undefined, 'jigsaw-breadcrumbs');
+  private readonly internalPointers = new WeakSet<Event>();
+  private readonly outsidePointer = (event: PointerEvent) => {
+    if (!this.internalPointers.has(event)) this.closeMenus();
+  };
+
+  constructor() {
+    super();
+    this.addEventListener('pointerdown', (event) => {
+      this.internalPointers.add(event);
+      const menu = event.composedPath().find((item): item is HTMLDetailsElement =>
+        item instanceof HTMLDetailsElement && this.nav.contains(item));
+      this.closeMenus(menu);
+    });
+    this.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const open = this.nav.querySelector<HTMLDetailsElement>('details[open]');
+      if (!open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeMenus();
+      open.querySelector<HTMLElement>('summary')?.focus();
+    });
+    this.addEventListener('focusout', (event) => {
+      if (!(event.relatedTarget instanceof Node) || !this.contains(event.relatedTarget)) this.closeMenus();
+    });
+  }
+
+  connectedCallback(): void { document.addEventListener('pointerdown', this.outsidePointer); }
+  disconnectedCallback(): void { document.removeEventListener('pointerdown', this.outsidePointer); }
+
+  private closeMenus(except?: HTMLDetailsElement): void {
+    this.nav.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((menu) => {
+      if (menu !== except) menu.open = false;
+    });
+  }
 
   render(editor: JigsawEditor, context: ComplexNode, locale: 'en' | 'nl'): void {
     this.nav.setAttribute('aria-label', 'Document context');
@@ -50,7 +85,10 @@ export class EditorBreadcrumbs extends HTMLElement {
         return;
       }
       details.append(summary, actions);
-      details.addEventListener('toggle', () => { if (details.open) positionMenu(details); });
+      summary.addEventListener('click', () => { if (!details.open) this.closeMenus(details); });
+      details.addEventListener('toggle', () => {
+        if (details.open) { this.closeMenus(details); positionMenu(details); }
+      });
       this.nav.append(details);
     });
     if (context.schema.isComplexType && !context.mixed && !context.elementChildNodes.length &&
