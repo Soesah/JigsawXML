@@ -638,6 +638,24 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('category_id="1"');
     });
 
+    test('styles breadcrumb Delete like other context menus in both themes', async ({ localPage: page }) => {
+      await mount(page);
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
+      await selectText(paragraph, 0, 4);
+      for (const [scheme, color] of [['light', 'rgb(180, 35, 24)'], ['dark', 'rgb(255, 171, 168)']] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.locator('jigsaw-editor-breadcrumbs summary[aria-current="location"]').click();
+        const breadcrumb = page.locator('jigsaw-editor-breadcrumbs details[open]');
+        await expect(breadcrumb.locator('[data-context-action="delete"]')).toHaveCSS('color', color);
+        await page.keyboard.press('Escape');
+        await selectText(paragraph, 0, 4);
+        await paragraph.press('Shift+F10');
+        const menu = page.getByRole('menu', { name: 'Document actions' });
+        await expect(menu.locator('[data-context-action="delete"]').first()).toHaveCSS('color', color);
+        await page.keyboard.press('Escape');
+      }
+    });
+
     test('wraps long contextual help without changing menu width', async ({ localPage: page }) => {
       const config = await page.evaluate(async () => {
         const config = await (await fetch('/config.json')).json();
