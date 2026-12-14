@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<xsl:stylesheet version="1.0" 
+<xsl:stylesheet version="1.0"
 	xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
 
 	<xsl:template match="recipe">
@@ -86,7 +86,6 @@
 		</span>
 	</xsl:template>
 
-	<xsl:template match="cook|servings|preparation-time"/>
 
 	<xsl:template match="cook" mode="text">
 		<xsl:text> van </xsl:text>
