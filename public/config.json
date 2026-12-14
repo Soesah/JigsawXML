@@ -9,6 +9,9 @@
     "orderedList": { "name": "ordered-list" },
     "listItem": { "name": "item" }
   },
+  "splitItems": [
+    { "container": { "name": "ingredients" }, "item": { "name": "ingredient" }, "content": { "name": "name" } }
+  ],
   "nodes": [
   {
     "node": "recipe",

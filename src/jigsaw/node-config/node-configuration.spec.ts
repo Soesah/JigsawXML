@@ -21,8 +21,23 @@ describe('editor mappings', () => {
     { nodes: [{ node: 'p', name: 'Paragraph', help: 1 }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'x:a', name: 'A' }] }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 7 }] }] },
+    { nodes: [], splitItems: {} },
+    { nodes: [], splitItems: [{ container: { name: 'p:x' }, item: { name: 'i' }, content: { name: 'p' } }] },
+    { nodes: [], splitItems: [{ container: { name: 'x' }, item: { name: 'i' } }] },
   ])('rejects invalid mapping configuration', (config) => {
     expect(() => new NodeConfiguration(config)).toThrow(/editor/i);
+  });
+
+  it('matches structured item split mappings by expanded name', () => {
+    const config = new NodeConfiguration({ nodes: [], splitItems: [{
+      container: { name: 'list', namespaceURI: 'urn:list' },
+      item: { name: 'item', namespaceURI: 'urn:list' },
+      content: { name: 'name' },
+    }] });
+    const container = { name: 'list', namespaceURI: 'urn:list' };
+    const item = { name: 'item', namespaceURI: 'urn:list' };
+    expect(config.canSplitItem(container, item, { name: 'name', namespaceURI: null })).toBe(true);
+    expect(config.canSplitItem(container, item, { name: 'name', namespaceURI: 'urn:list' })).toBe(false);
   });
 
   it('exposes configured node instructions for both legacy and mapped configurations', () => {

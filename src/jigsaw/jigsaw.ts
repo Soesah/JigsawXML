@@ -181,6 +181,7 @@ export class JigsawEditor extends EventEmitter {
       if (key === KeyUtil.EnterKey) {
         prefix.setEnd(range.endContainer, range.endOffset);
         if (this.splitTextNode(candidate, offset, prefix.toString().length)) return;
+        if (target === el && this.splitConfiguredItem(candidate, offset, prefix.toString().length)) return;
       } else {
         const previous = key === KeyUtil.BackspaceKey;
         if (offset !== (previous ? 0 : this.textValue(candidate).length)) return;
@@ -813,6 +814,39 @@ export class JigsawEditor extends EventEmitter {
       current.mixed || current.schema.type === SchemaType.String
         ? current : current.elementChildNodes.map(focusTarget).find((child) => child !== undefined);
     this.emit('changedDocument', { id: (focusTarget(next) ?? next).uuid, offset: 0 });
+    return true;
+  }
+
+  private splitConfiguredItem(content: ComplexNode, start: number, end: number): boolean {
+    const item = content.parentNode;
+    const container = item?.parentNode;
+    if (!item || !container || item.hasAttributes || content.hasAttributes ||
+        !this.nodeConfig?.canSplitItem(
+          { name: container.schema.name, namespaceURI: container.namespaceURI },
+          { name: item.schema.name, namespaceURI: item.namespaceURI },
+          { name: content.schema.name, namespaceURI: content.namespaceURI })) return false;
+    const tail = this.splitChildren(content, end);
+    if (!tail) return false;
+    const prefix = new ComplexNode(content.name, null, content.schema, 0, content.namespaceURI);
+    prefix.setChildNodes(tail[0]);
+    const head = this.splitChildren(prefix, start);
+    if (!head || !content.acceptsChildren(head[0]) || !content.acceptsChildren(tail[1])) return false;
+    const next = new ComplexNode(item.name, container, item.schema, item.index + 1, item.namespaceURI);
+    next.setAttributes(item.attributes.map((attribute) =>
+      new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
+    const nextContent = new ComplexNode(content.name, next, content.schema, 0, content.namespaceURI);
+    nextContent.setAttributes(content.attributes.map((attribute) =>
+      new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
+    nextContent.setChildNodes(tail[1]);
+    if (!next.acceptsChildren([nextContent])) return false;
+    next.setChildNodes([nextContent]);
+    const children = [...container.childNodes];
+    children.splice(item.index + 1, 0, next);
+    if (!container.acceptsChildren(children)) return false;
+    this.recordHistory(this.snapshot());
+    content.setChildNodes(head[0]);
+    container.setChildNodes(children);
+    this.emit('changedDocument', { id: nextContent.uuid, offset: 0 });
     return true;
   }
 

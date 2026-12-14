@@ -776,6 +776,82 @@ describe('Jigsaw editor regressions', () => {
   });
 
   it.each([
+    [0, '', 'Tomatoes'],
+    [3, 'Tom', 'atoes'],
+    [8, 'Tomatoes', ''],
+  ])('splits a recipe ingredient name at offset %i while retaining its amount', (offset, before, after) => {
+    const schema = readFileSync(join(process.cwd(), 'public/recipe.xsd'), 'utf8');
+    const config = JSON.parse(readFileSync(join(process.cwd(), 'public/config.json'), 'utf8'));
+    const xml = '<recipe id="1" slug="soup" servings="4" preparation_time="30" category_id="1" xml:lang="en">' +
+      '<title>Soup</title><ingredients><ingredient><name>Tomatoes</name><amount>1 kg</amount>' +
+      '<remark>ripe</remark></ingredient><ingredient><name>Onion</name></ingredient></ingredients></recipe>';
+    const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration(config) });
+    const ingredients = doc.root.elementChildNodes.find((child) => child.name === 'ingredients')!;
+    const item = ingredients.firstElementChild;
+    const name = item.firstElementChild;
+    const container = document.createElement('li');
+    container.setAttribute('data-editor-node-id', item.uuid);
+    container.innerHTML = `<span>1 kg</span><span data-editor-node-id="${name.uuid}">Tomatoes</span><span>ripe</span>`;
+    document.body.appendChild(container);
+    const element = container.querySelectorAll('span')[1];
+    const range = document.createRange();
+    range.setStart(element.firstChild!, offset);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    element.addEventListener('keydown', editor.handleDomEvent.bind(editor), { once: true });
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(ingredients.elementChildNodes).toHaveLength(3);
+    const [first, second, third] = ingredients.elementChildNodes;
+    expect(first.firstElementChild.childNodes.map((child) => child instanceof ComplexText ? child.value : '').join('')).toBe(before);
+    expect(first.elementChildNodes.map((child) => child.name)).toEqual(['name', 'amount', 'remark']);
+    expect(first.elementChildNodes[1].firstChild).toEqual(expect.objectContaining({ value: '1 kg' }));
+    expect(second.firstElementChild.childNodes.map((child) => child instanceof ComplexText ? child.value : '').join('')).toBe(after);
+    expect(third.firstElementChild.firstChild).toEqual(expect.objectContaining({ value: 'Onion' }));
+    expect(changed).toHaveBeenCalledWith({ name: 'changedDocument', data: { id: second.firstElementChild.uuid, offset: 0 } });
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(xml);
+    editor.redo();
+    expect(editor.document.root.elementChildNodes.find((child) => child.name === 'ingredients')?.elementChildNodes).toHaveLength(3);
+    container.remove();
+  });
+
+  it('does not split a configured item if a required sibling would be missing', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="item" maxOccurs="2"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="name"/><xs:element ref="amount"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="name" type="xs:string"/><xs:element name="amount" type="xs:string"/>
+    </xs:schema>`;
+    const xml = '<list><item><name>hello</name><amount>1</amount></item></list>';
+    const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
+      nodes: [], splitItems: [{ container: { name: 'list' }, item: { name: 'item' }, content: { name: 'name' } }],
+    }) });
+    const item = doc.root.firstElementChild;
+    const name = item.firstElementChild;
+    const el = document.createElement('span');
+    el.setAttribute('data-editor-node-id', name.uuid);
+    el.textContent = 'hello';
+    document.body.appendChild(el);
+    const range = document.createRange();
+    range.setStart(el.firstChild!, 2);
+    range.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    el.addEventListener('keydown', editor.handleDomEvent.bind(editor), { once: true });
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(xml);
+    expect(editor.canUndo).toBe(false);
+    el.remove();
+  });
+
+  it.each([
     { max: '1', attributes: '' },
     { max: '2', attributes: ' xml:lang="en"' },
   ])('does not split a list item when schema limits or attributes prevent it', ({ max, attributes }) => {

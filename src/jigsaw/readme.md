@@ -132,6 +132,13 @@ namespaced attribute, also set `data-jigsaw-edit-attribute-namespace` to its
 namespace URI. Only present, supported attributes without line breaks become
 interactive; the displayed content itself is not edited as XML text.
 
+For structured repeating items, `splitItems` can map `container`, `item` and
+direct `content` child element names (each with an optional `namespaceURI`).
+Enter in the mapped child splits it into a new sibling item if both items meet
+the schema. Other children remain on the original item; items or content with
+non-namespace attributes, or schemas requiring additional children on the new
+item, cannot be split this way.
+
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,
 duplicate mappings and transformations that change the text are not editable.

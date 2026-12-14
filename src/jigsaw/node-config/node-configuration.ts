@@ -24,9 +24,16 @@ export interface ElementMapping {
   namespaceURI: string | null;
 }
 
+export interface SplitItemMapping {
+  container: ElementMapping;
+  item: ElementMapping;
+  content: ElementMapping;
+}
+
 export class NodeConfiguration {
   private config: NodeConfig[];
   private mappings: Partial<Record<TextEditorRole, ElementMapping>> = {};
+  private splitItems: SplitItemMapping[] = [];
 
   constructor(config: unknown) {
     const object = !Array.isArray(config) && config !== null && typeof config === 'object'
@@ -46,6 +53,27 @@ export class NodeConfiguration {
       throw new Error('Editor configuration must contain valid node labels, optional help and attribute labels.');
     }
     this.config = nodes as NodeConfig[];
+    if (object?.splitItems !== undefined) {
+      if (!Array.isArray(object.splitItems)) throw new Error('Editor splitItems must be an array.');
+      this.splitItems = object.splitItems.map((entry: unknown) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          throw new Error('Each editor splitItems entry must specify container, item and content mappings.');
+        }
+        const mapping = entry as Record<string, unknown>;
+        const element = (value: unknown): ElementMapping => {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            throw new Error('Each editor splitItems mapping must specify a local element name.');
+          }
+          const { name, namespaceURI } = value as Record<string, unknown>;
+          if (typeof name !== 'string' || !name || name.includes(':') ||
+              (namespaceURI !== undefined && namespaceURI !== null && typeof namespaceURI !== 'string')) {
+            throw new Error('Each editor splitItems mapping must specify a local element name and optional namespaceURI.');
+          }
+          return { name, namespaceURI: namespaceURI || null };
+        };
+        return { container: element(mapping.container), item: element(mapping.item), content: element(mapping.content) };
+      });
+    }
     if (!object || object.mappings === undefined) return;
     if (!object.mappings || typeof object.mappings !== 'object' || Array.isArray(object.mappings)) {
       throw new Error('Editor mappings must be an object.');
@@ -67,6 +95,13 @@ export class NodeConfiguration {
   public getMapping(role: TextEditorRole): ElementMapping | undefined { return this.mappings[role]; }
 
   public getMappedRoles(): TextEditorRole[] { return Object.keys(this.mappings) as TextEditorRole[]; }
+
+  public canSplitItem(container: ElementMapping, item: ElementMapping, content: ElementMapping): boolean {
+    const matches = (left: ElementMapping, right: ElementMapping) =>
+      left.name === right.name && left.namespaceURI === right.namespaceURI;
+    return this.splitItems.some((mapping) => matches(mapping.container, container) &&
+      matches(mapping.item, item) && matches(mapping.content, content));
+  }
 
   public getNodeHelp(): NodeConfig[] {
     return this.config.filter((entry) => !!entry.help?.trim());
