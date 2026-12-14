@@ -139,6 +139,12 @@ the schema. Other children remain on the original item; items or content with
 non-namespace attributes, or schemas requiring additional children on the new
 item, cannot be split this way.
 
+Inline formatting can be removed from a selected portion of a mapped element,
+or toggled off at the caret for subsequent plain typing. Markup or attributes
+that cannot be split without loss remain protected. IME composition directly
+at a newly toggled formatting boundary is not supported; select existing text
+to change its formatting instead.
+
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,
 duplicate mappings and transformations that change the text are not editable.

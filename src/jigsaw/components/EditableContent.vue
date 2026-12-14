@@ -55,13 +55,27 @@ export default defineComponent({
     },
     onDocumentChange(event: EditorEvent) {
       this.revision++;
-      const { id, offset, selectionEnd } = event.data;
+      const { id, offset, selectionEnd, caretBoundary } = event.data;
       nextTick(() => {
         const element = Array.from(document.querySelectorAll('[data-editor-node-id]'))
           .find((el) => el.getAttribute('data-editor-node-id') === id);
         if (!(element instanceof HTMLElement)) return;
         element.focus();
         const range = document.createRange();
+        if (caretBoundary) {
+          const anchor = Array.from(element.children)
+            .find((child) => child.getAttribute('data-editor-node-id') === caretBoundary.id);
+          if (anchor) {
+            const text = document.createTextNode('');
+            element.insertBefore(text, caretBoundary.side === 'before' ? anchor : anchor.nextSibling);
+            range.setStart(text, 0);
+            range.collapse(true);
+            const selection = document.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+            return;
+          }
+        }
         const pointAt = (position: number, preferNext = false): [Node, number] => {
           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
           let text = walker.nextNode();
