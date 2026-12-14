@@ -221,9 +221,9 @@ describe('Jigsaw components', () => {
       '../document/attribute-edit': {
         attributeFields: () => [
           { name: 'id', namespaceURI: null, qualifiedName: 'id', required: true,
-            editable: true, reason: null, type: 1, present: true, initiallyPresent: true, value: '99999999999999999999' },
+            editable: true, reason: null, type: 1, present: true, value: '99999999999999999999' },
           { name: 'note', namespaceURI: null, qualifiedName: 'note', required: false,
-            editable: true, reason: null, type: 0, present: true, initiallyPresent: true, value: 'first\nsecond' },
+            editable: true, reason: null, type: 0, present: true, value: 'first\nsecond' },
         ],
         attributeSignature: () => 'original',
       },

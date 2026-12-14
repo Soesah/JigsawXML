@@ -92,4 +92,28 @@ describe('attribute editing', () => {
     expect(editor.editAttributes(node, values(editor), 'stale', null)).toMatch(/changed/);
     expect(editor.canUndo).toBe(false);
   });
+
+  it('removes optional attributes without disturbing required fields or namespace bindings', () => {
+    const xml = '<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" note="old" d:tag="yes" fixed="constant"/>';
+    const editor = make(xml);
+    const node = editor.document.root;
+    expect(editor.editAttributes(node, values(editor), attributeSignature(node), null)).toBeNull();
+    expect(editor.canUndo).toBe(false);
+    const updates = values(editor);
+    updates.find((field) => field.name === 'note')!.present = false;
+    updates.find((field) => field.name === 'tag')!.present = false;
+    expect(editor.editAttributes(node, updates, attributeSignature(node), null)).toBeNull();
+    let result = editor.document.getXML().documentElement;
+    expect(result.hasAttribute('note')).toBe(false);
+    expect(result.hasAttributeNS('urn:doc', 'tag')).toBe(false);
+    expect(result.getAttributeNS('urn:doc', 'id')).toBe('3');
+    expect(result.getAttribute('fixed')).toBe('constant');
+    expect(result.lookupNamespaceURI('d')).toBe('urn:doc');
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(xml);
+    editor.redo();
+    result = editor.document.getXML().documentElement;
+    expect(result.hasAttribute('note')).toBe(false);
+    expect(result.hasAttributeNS('urn:doc', 'tag')).toBe(false);
+  });
 });

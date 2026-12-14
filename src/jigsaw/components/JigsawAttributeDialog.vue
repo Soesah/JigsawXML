@@ -104,7 +104,7 @@ defineExpose({ open });
             :disabled="!field.editable || !field.present || hasLineBreak(field)" :aria-required="field.required"
             @input="setValue(field, $event)" @paste="paste" @beforeinput="beforeInput" @drop.prevent="drop">
         </label>
-        <label v-if="!field.required && field.editable && !field.initiallyPresent" class="presence">
+        <label v-if="!field.required && field.editable" class="presence">
           <input v-model="field.present" type="checkbox">
           {{ locale === 'nl' ? 'Aanwezig' : 'Present' }}
         </label>

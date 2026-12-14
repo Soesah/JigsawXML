@@ -17,7 +17,6 @@ export interface AttributeField {
   reason: string | null;
   type: SchemaType;
   present: boolean;
-  initiallyPresent: boolean;
   value: string;
 }
 
@@ -41,7 +40,7 @@ export function attributeFields(node: ComplexNode): AttributeField[] {
       name: schema.name, namespaceURI: schema.namespaceURI,
       qualifiedName: existing?.name ?? (schema.namespaceURI === XML ? `xml:${schema.name}` : schema.name),
       required: schema.use === SchemaAttributeUse.Required, editable: !reason, reason,
-      type: schema.type, present: !!existing, initiallyPresent: !!existing, value: existing?.value ?? '',
+      type: schema.type, present: !!existing, value: existing?.value ?? '',
     });
   };
   node.schema.attributes.forEach((schema) => add(schema, node.attributes.find((attribute) =>
@@ -79,7 +78,6 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
     const value = updates.get(key(field.namespaceURI, field.name));
     const present = value?.present ?? field.present;
     if (field.required && !present) return { error: `Attribute '${field.qualifiedName}' is required.` };
-    if (value && field.present && !present) return { error: `Removing attribute '${field.qualifiedName}' is not supported.` };
     if (!value || !present) continue;
     if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(value.value)) {
       return { error: `Attribute '${field.qualifiedName}' contains invalid XML characters.` };
@@ -102,7 +100,13 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
     const update = updates.get(key(field.namespaceURI, field.name))!;
     const index = attributes.findIndex((attribute) =>
       attribute.namespaceURI === field.namespaceURI && localName(attribute.name) === field.name);
-    if (!update.present) continue;
+    if (!update.present) {
+      if (index >= 0) {
+        attributes.splice(index, 1);
+        changed = true;
+      }
+      continue;
+    }
     if (index >= 0 && attributes[index].value === update.value) continue;
     const schema = node.schema.attributes.find((attribute) =>
       attribute.name === field.name && attribute.namespaceURI === field.namespaceURI) ?? attributes[index]?.schema;
