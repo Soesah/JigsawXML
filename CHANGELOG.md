@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Moved the XSD validation limitation to Editor help and marked up its keyboard shortcuts as code.
 - Matched attribute field spacing to Settings and gave disabled text/select fields theme-aware backgrounds.
 - Added one ancestor-aware Attributes action to the toolbar and menus, with separate panel sections for each eligible element; the recipe demo includes step duration in minutes.
 - Moved optional attribute presence controls beside labels and help, with localized state tooltips and consistent label/input spacing.

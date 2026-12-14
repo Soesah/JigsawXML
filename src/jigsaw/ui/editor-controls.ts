@@ -603,8 +603,6 @@ export class EditorControls {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     });
     this.dialogs.append(panel);
-    body.append(node('p', this.label('String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.',
-      'Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
     let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
     for (const owner of targets) {
       const section = node('section', undefined, 'jigsaw-attribute-section');
@@ -842,6 +840,8 @@ export class EditorControls {
   private openHelp(): void {
     this.rememberSelection();
     const { dialog, body } = this.dialog(this.label('Editor help', 'Bewerkingshulp'));
+    body.append(node('p', this.label('String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.',
+      'Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
     const entries = this.editor.nodeConfig.getNodeHelp();
     if (!entries.length) body.append(node('p', this.label('No node instructions configured.', 'Geen instructies voor elementen ingesteld.')));
     const list = node('dl');
@@ -857,7 +857,11 @@ export class EditorControls {
       ['Ctrl/Cmd+Shift+X', 'Strikethrough (when configured)', 'Doorhalen (indien ingesteld)'],
       ['Ctrl/Cmd+Shift+7 / 8', 'Numbered / bulleted list (when configured)', 'Genummerde lijst / opsomming (indien ingesteld)'],
       ['Shift+F10', 'Document context menu', 'Documentcontextmenu'],
-    ]) shortcuts.append(node('dt', keys), node('dd', this.label(en, nl)));
+    ]) {
+      const term = node('dt');
+      term.append(node('code', keys));
+      shortcuts.append(term, node('dd', this.label(en, nl)));
+    }
     body.append(shortcuts); dialog.showModal();
   }
 

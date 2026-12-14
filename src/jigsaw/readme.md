@@ -66,7 +66,8 @@ integration is supplied.
 
 Each node entry can include an optional plain-text `help` string, for example
 `{ "node": "step", "name": "Step", "help": "Describe one preparation step." }`.
-The logo menu's Editor help dialog lists configured instructions. This works
+The logo menu's Editor help dialog lists configured instructions, keyboard
+shortcuts, and the supported XSD validation limitation. This works
 with both the original array and the `nodes` array in the object form.
 The same menu provides Document info, Settings and an About dialog.
 It shows the Jigsaw package version and, when the host passes an HTTP(S) URL

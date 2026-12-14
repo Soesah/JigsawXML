@@ -100,6 +100,31 @@ it('localizes optional attribute presence descriptions', () => {
   controls.dispose();
 });
 
+it('shows the schema limitation and marked-up shortcuts in localized editor help', () => {
+  const { controls, host, documentModel } = setup();
+  controls.openAttributes(documentModel.root);
+  expect(host.querySelector('.jigsaw-attribute-panel')!.textContent).not.toContain('full XSD validation');
+  host.querySelector<HTMLButtonElement>('.jigsaw-attribute-panel [aria-label="Close"]')!.click();
+  host.querySelector<HTMLButtonElement>('[aria-label="Editor help"]')!.click();
+  let dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(dialog.textContent).toContain(
+    'String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.');
+  expect(Array.from(dialog.querySelectorAll('dt code'), code => code.textContent)).toContain('Ctrl/Cmd+Enter');
+  expect(dialog.querySelectorAll('dt code')).toHaveLength(8);
+  dialog.close();
+  host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+  dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const language = dialog.querySelectorAll('select')[1];
+  language.value = 'nl';
+  language.dispatchEvent(new Event('change'));
+  dialog.close();
+  host.querySelector<HTMLButtonElement>('[aria-label="Bewerkingshulp"]')!.click();
+  dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(dialog.textContent).toContain('volledige XSD-validatie is niet beschikbaar.');
+  expect(dialog.querySelectorAll('dt code')).toHaveLength(8);
+  controls.dispose();
+});
+
 it('opens an exclusive keyboard-accessible choice menu and the owning attributes panel', () => {
   const { editor, controls, host, content, documentModel } = setup();
   editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
