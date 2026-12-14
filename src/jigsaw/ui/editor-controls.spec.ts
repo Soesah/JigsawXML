@@ -1,5 +1,5 @@
 import { ComplexDocument } from '../document/complex-document';
-import { JigsawEditor } from '../jigsaw';
+import { JigsawEditor } from '../jigsaw-editor';
 import { NodeConfiguration } from '../node-config/node-configuration';
 import { parseXMLDocument } from '../util/dom.util';
 import { EditorControls } from './editor-controls';

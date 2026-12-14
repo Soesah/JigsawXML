@@ -1,4 +1,4 @@
-import { JigsawEditor, EditorSelection } from '../jigsaw';
+import { JigsawEditor, EditorSelection } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
 import { AttributeField, attributeFields, attributeSignature } from '../document/attribute-edit';
 import { countDocumentWords } from '../util/word-count';

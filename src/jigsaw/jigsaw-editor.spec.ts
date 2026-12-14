@@ -2,7 +2,7 @@
 import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
 import { ComplexText } from './document/elements/complex-text';
-import { JigsawEditor } from './jigsaw';
+import { JigsawEditor } from './jigsaw-editor';
 import { HTTPService } from './services/http.service';
 import { parseXMLDocument } from './util/dom.util';
 import { schemaDocument1 } from './schema/parser/schema-parser.unit';

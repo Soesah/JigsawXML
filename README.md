@@ -67,6 +67,10 @@ assign related properties together in the same JavaScript turn. Do not replace
 them while there are unsaved edits unless discarding those edits is intended.
 Each element manages its own editor instance.
 
+For TypeScript consumers, the element class and event map are exported as
+`JigsawXML` and `JigsawXMLEventMap`. The former `JigsawElement` and
+`JigsawElementEventMap` exports remain as deprecated aliases.
+
 The component renders into its light DOM, rather than a shadow root, so
 document selection and ordinary host stylesheets also apply to XSL output.
 Editor chrome styles are scoped to `jigsaw-xml`; hosts should scope their

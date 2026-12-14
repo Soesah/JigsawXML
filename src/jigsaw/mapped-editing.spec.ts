@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
-import { JigsawEditor } from './jigsaw';
+import { JigsawEditor } from './jigsaw-editor';
 import { NodeConfiguration } from './node-config/node-configuration';
 import { parseXMLDocument } from './util/dom.util';
 

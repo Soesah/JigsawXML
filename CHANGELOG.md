@@ -13,6 +13,7 @@ Dates are commit dates, not release dates.
 - Aligned the component's toolbar, dialogs and palettes with JigsawMD.
 - Removed the obsolete framework-specific components, state store and build tooling.
 - Split the toolbar and breadcrumbs into native, light-DOM control components.
+- Renamed the element class to `JigsawXML`, retaining the former class and event-map exports as deprecated aliases.
 
 ## 2026-12-14 — Standalone editor and demo
 

@@ -1,4 +1,4 @@
-import { JigsawEditor } from '../jigsaw';
+import { JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
 import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../node-config/node-configuration';
 import { button, node, positionMenu } from './control-dom';

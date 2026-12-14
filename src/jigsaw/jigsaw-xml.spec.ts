@@ -1,7 +1,10 @@
-import { JigsawEditor } from './jigsaw';
-import './jigsaw-element';
+import { JigsawEditor } from './jigsaw-editor';
+import './jigsaw-xml';
+import { JigsawElement, JigsawXML } from './index';
 
-jest.mock('./jigsaw', () => ({
+jest.mock('./jigsaw-xml.css', () => ({}));
+
+jest.mock('./jigsaw-editor', () => ({
   JigsawEditor: jest.fn().mockImplementation(() => ({
     ready: Promise.resolve(),
     document: { root: { attributes: [] } },
@@ -38,6 +41,11 @@ const Editor = jest.mocked(JigsawEditor);
 afterEach(() => {
   document.body.replaceChildren();
   Editor.mockClear();
+});
+
+it('registers the renamed class and preserves the previous package export', () => {
+  expect(customElements.get('jigsaw-xml')).toBe(JigsawXML);
+  expect(JigsawElement).toBe(JigsawXML);
 });
 
 it('coalesces document properties and dispatches a typed save event', async () => {

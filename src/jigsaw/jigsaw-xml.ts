@@ -1,4 +1,4 @@
-import { JigsawEditor } from './jigsaw';
+import { JigsawEditor } from './jigsaw-editor';
 import { EditorEvent } from './core/event-emitter';
 import { DOMRenderer } from './renderer/dom-renderer';
 import { ComplexNode } from './document/elements/complex-node';
@@ -7,13 +7,13 @@ import { EditorControls } from './ui/editor-controls';
 
 export interface JigsawSaveDetail { xml: string }
 export interface JigsawErrorDetail { message: string; error: unknown; phase: 'initialize' | 'render' | 'edit' }
-export interface JigsawElementEventMap {
+export interface JigsawXMLEventMap {
   save: CustomEvent<JigsawSaveDetail>;
   error: CustomEvent<JigsawErrorDetail>;
   ready: CustomEvent<void>;
 }
 
-export class JigsawElement extends HTMLElement {
+export class JigsawXML extends HTMLElement {
   private documents = { xml: '', schema: '', stylesheet: '', config: [] as unknown };
   private supplied = new Set<'xml' | 'schema' | 'stylesheet'>();
   private editor: JigsawEditor | null = null;
@@ -31,8 +31,8 @@ export class JigsawElement extends HTMLElement {
     }
   };
 
-  addEventListener<K extends keyof JigsawElementEventMap>(
-    type: K, listener: (this: JigsawElement, event: JigsawElementEventMap[K]) => void,
+  addEventListener<K extends keyof JigsawXMLEventMap>(
+    type: K, listener: (this: JigsawXML, event: JigsawXMLEventMap[K]) => void,
     options?: boolean | AddEventListenerOptions,
   ): void;
   addEventListener<K extends keyof HTMLElementEventMap>(
@@ -247,8 +247,8 @@ export class JigsawElement extends HTMLElement {
   }
 }
 
-if (!customElements.get('jigsaw-xml')) customElements.define('jigsaw-xml', JigsawElement);
+if (!customElements.get('jigsaw-xml')) customElements.define('jigsaw-xml', JigsawXML);
 
 declare global {
-  interface HTMLElementTagNameMap { 'jigsaw-xml': JigsawElement }
+  interface HTMLElementTagNameMap { 'jigsaw-xml': JigsawXML }
 }

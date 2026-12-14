@@ -1,6 +1,6 @@
 import { ComplexDocument } from './complex-document';
 import { attributeFields, attributeSignature, AttributeValue } from './attribute-edit';
-import { JigsawEditor } from '../jigsaw';
+import { JigsawEditor } from '../jigsaw-editor';
 import { parseXMLDocument } from '../util/dom.util';
 
 const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:doc"
