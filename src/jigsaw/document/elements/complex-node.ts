@@ -3,6 +3,8 @@ import { ComplexChoice } from '../structure/complex-choice';
 import { ComplexSequence } from '../structure/complex-sequence';
 import { ComplexText } from './complex-text';
 import { ComplexAttribute } from './complex-attribute';
+import { ComplexComment } from './complex-comment';
+import { ComplexProcessingInstruction } from './complex-processing-instruction';
 import { UUIDUtil } from '../../util/uuid.util';
 import { SchemaElement } from '../../schema/definition/schema-element';
 import { SchemaType } from '../../schema/definition/schema-definition';
@@ -19,7 +21,7 @@ import {
   isElement,
 } from './complex-node-base';
 
-export type ComplexNodes = ComplexNode | ComplexText;
+export type ComplexNodes = ComplexNode | ComplexText | ComplexComment | ComplexProcessingInstruction;
 
 export class ComplexNode extends ComplexNodeBase {
   // Distinguish stale snapshot copies, even when a framework wraps nodes in proxies.
@@ -74,6 +76,19 @@ export class ComplexNode extends ComplexNodeBase {
     return this.childNodes.filter((child) => isElement(child)) as ComplexNode[];
   }
 
+  /** DOM text editing cannot identify invisible metadata or adjacent CDATA boundaries. */
+  public get supportsDOMTextEditing(): boolean {
+    if (this.childNodes.some((child) => !isText(child) && !isElement(child))) return false;
+    const text = this.childNodes.filter(isText);
+    return !text.some((child) => child.cdata) ||
+      (text.length === 1 && this.elementChildNodes.length === 0);
+  }
+
+  public get hasXMLMetadata(): boolean {
+    return this.childNodes.some((child) =>
+      isText(child) ? child.cdata : isElement(child) ? child.hasXMLMetadata : true);
+  }
+
   get firstElementChild(): ComplexNode {
     return this.elementChildNodes[0];
   }
@@ -91,7 +106,7 @@ export class ComplexNode extends ComplexNodeBase {
       // a text node can be removed from a string typed element
       return this.schema.type === SchemaType.String;
     } else if (isComment(child)) {
-      return true;
+      return false;
     } else if (isElement(child)) {
       // verify with the schema if a child can be removed from a complexType
       if (this.schema.isComplexType) {
@@ -221,7 +236,7 @@ export class ComplexNode extends ComplexNodeBase {
     }
 
     this.childNodes.forEach((cn: ComplexNodes) => {
-      el.appendChild(isText(cn) ? cn.buildXML(document) : cn.buildXML(document, includeUUIDs, editorPrefix));
+      el.appendChild(isElement(cn) ? cn.buildXML(document, includeUUIDs, editorPrefix) : cn.buildXML(document));
     });
 
     return el;

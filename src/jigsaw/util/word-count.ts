@@ -1,9 +1,10 @@
 import { ComplexNode } from '../document/elements/complex-node';
-import { isText } from '../document/elements/complex-node-base';
+import { isElement, isText } from '../document/elements/complex-node-base';
 
 export function countDocumentWords(root: ComplexNode, locale?: string): { words: number; approximate: boolean } {
   const text = (node: ComplexNode): string => {
-    const parts = node.childNodes.map((child) => isText(child) ? child.value : text(child));
+    const parts = node.childNodes.flatMap((child) =>
+      isText(child) ? [child.value] : isElement(child) ? [text(child)] : []);
     return node.mixed || !node.schema.isComplexType ? parts.join('') : parts.join(' ');
   };
   const value = text(root).replaceAll('\u200b', '');

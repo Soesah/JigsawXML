@@ -5,7 +5,7 @@ import { NodeType } from '../../core/info';
 export class ComplexComment extends ComplexNodeBase {
   public value: string = '';
 
-  constructor(value: string, parent: ComplexNode, index: number) {
+  constructor(value: string, parent: ComplexNode | null, index: number) {
     super();
     this.type = NodeType.COMMENT;
     this.index = index;

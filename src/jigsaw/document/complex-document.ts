@@ -2,6 +2,8 @@ import { NodeType } from '../core/info';
 import { ComplexText } from './elements/complex-text';
 import { ComplexNode } from './elements/complex-node';
 import { ComplexAttribute } from './elements/complex-attribute';
+import { ComplexComment } from './elements/complex-comment';
+import { ComplexProcessingInstruction } from './elements/complex-processing-instruction';
 import { SchemaParser } from '../schema/parser/schema-parser';
 import { SchemaDocument } from '../schema/schema-document';
 import { SchemaAttribute } from '../schema/definition/schema-attribute';
@@ -15,12 +17,11 @@ const XSI_NAMESPACE = 'http://www.w3.org/2001/XMLSchema-instance';
 export class ComplexDocument {
   public root: ComplexNode;
   public schema: SchemaDocument;
+  private readonly beforeRoot: Array<ComplexComment | ComplexProcessingInstruction>;
+  private readonly afterRoot: Array<ComplexComment | ComplexProcessingInstruction>;
 
   constructor(document: Document, xsd: Document) {
     const inspect = (node: Node) => {
-      if (node.nodeType === Node.COMMENT_NODE || node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) {
-        throw new Error('XML comments and processing instructions are not supported by the editor.');
-      }
       if (node.nodeType === Node.DOCUMENT_TYPE_NODE) {
         throw new Error('XML document types are not supported by the editor.');
       }
@@ -30,6 +31,17 @@ export class ComplexDocument {
       node.childNodes.forEach(inspect);
     };
     inspect(document);
+    const siblings = [...document.childNodes];
+    const rootIndex = siblings.indexOf(document.documentElement);
+    const metadata = (nodes: ChildNode[]) => nodes.map((node, index) => {
+      if (node.nodeType === Node.COMMENT_NODE) return new ComplexComment(node.nodeValue ?? '', null, index);
+      if (node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) {
+        return new ComplexProcessingInstruction((node as ProcessingInstruction).target, node.nodeValue ?? '', null, index);
+      }
+      throw new Error(`Unsupported XML document node type: ${node.nodeType}.`);
+    });
+    this.beforeRoot = metadata(siblings.slice(0, rootIndex));
+    this.afterRoot = metadata(siblings.slice(rootIndex + 1));
     const parser = new SchemaParser();
 
     this.schema = parser.parse(xsd);
@@ -62,7 +74,9 @@ export class ComplexDocument {
     let index = 0;
     while (prefixes.has(prefix)) prefix = `editor${++index}`;
 
+    this.beforeRoot.forEach((node) => document.appendChild(node.buildXML(document)));
     document.appendChild(this.root.buildXML(document, includeUUIDs, prefix));
+    this.afterRoot.forEach((node) => document.appendChild(node.buildXML(document)));
 
     return document;
   }
@@ -78,11 +92,6 @@ export class ComplexDocument {
 
     complexNode.setChildNodes(
       [...node.childNodes]
-        .filter((child: ChildNode) =>
-          child.nodeType === NodeType.ELEMENT ||
-          child.nodeType === NodeType.TEXT ||
-          child.nodeType === NodeType.CDATA_SECTION,
-        )
         .map((child: ChildNode, index: number) => {
           switch (child.nodeType) {
             case NodeType.TEXT:
@@ -91,13 +100,20 @@ export class ComplexDocument {
                 child.textContent || '',
                 complexNode,
                 index,
+                child.nodeType === NodeType.CDATA_SECTION,
               );
-            default:
+            case NodeType.COMMENT:
+              return new ComplexComment(child.nodeValue ?? '', complexNode, index);
+            case NodeType.PROCESSING_INSTRUCTION:
+              return new ComplexProcessingInstruction((child as ProcessingInstruction).target, child.nodeValue ?? '', complexNode, index);
+            case NodeType.ELEMENT:
               return this.parseComplexNode(
                 child as Element,
                 complexNode,
                 index,
               );
+            default:
+              throw new Error(`Unsupported XML node type: ${child.nodeType}.`);
           }
         }),
     );

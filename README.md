@@ -101,8 +101,11 @@ The [editor guide](src/jigsaw/readme.md) describes supported mappings and
 editing operations, namespace handling, browser fallback and deployment
 requirements. In particular, Jigsaw supports only part of XSD; it does not
 fully validate existing XML on load or validate all values and facets. XML
-comments, processing instructions and document types are rejected, and
-CDATA is serialized as text. Use trusted XML and stylesheets.
+comments, processing instructions and CDATA are retained on save and in history.
+Ambiguous DOM edits or formatting that could discard these nodes are protected;
+single-section CDATA text can be edited. Document types and entity declarations
+are rejected before parsing; no DTD or external-entity resolution is supported.
+Use trusted XML and stylesheets.
 
 The XSLT fallback is intended for self-contained XSLT 1.0 stylesheets;
 external includes, imports and `document()` resources failed in Chrome

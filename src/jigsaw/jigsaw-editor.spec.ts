@@ -406,8 +406,6 @@ describe('Jigsaw editor regressions', () => {
   });
 
   it('refuses XML content that the model cannot preserve', () => {
-    expect(() => model('<doc><!-- note --><p>one</p></doc>')).toThrow('comments and processing instructions');
-    expect(() => model('<?note value?><doc><p>one</p></doc>')).toThrow('comments and processing instructions');
     expect(() => model('<!DOCTYPE doc><doc><p>one</p></doc>')).toThrow('document types');
     expect(() => parseXMLDocument('<doc>')).toThrow('Invalid XML');
   });

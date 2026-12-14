@@ -1,6 +1,10 @@
 import { EDITOR_NAMESPACE } from '../core/info';
 
 export const parseXMLDocument = (contents: string): Document => {
+  const markup = contents.match(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE\b/g);
+  if (markup?.includes('<!DOCTYPE')) {
+    throw new Error('XML document types and entity declarations are not supported by the editor.');
+  }
   const parser = new DOMParser();
   const document = parser.parseFromString(contents, 'text/xml');
   if (document.getElementsByTagName('parsererror').length) {

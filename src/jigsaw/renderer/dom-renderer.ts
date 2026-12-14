@@ -82,7 +82,9 @@ export class DOMRenderer {
         }
       }
       for (const child of Array.from(node.childNodes)) {
-        if (child.nodeType === Node.TEXT_NODE) element.appendChild(document.createTextNode(child.textContent ?? ''));
+        if (child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) {
+          element.appendChild(document.createTextNode(child.textContent ?? ''));
+        }
         else if (child.nodeType === Node.ELEMENT_NODE) element.appendChild(renderNode(child as Element));
       }
       return element;
@@ -91,22 +93,23 @@ export class DOMRenderer {
   }
 
   private nodeId(element: Element): string | null {
-    const instruction = Array.from(element.childNodes).find((child) =>
+    const instructions = Array.from(element.childNodes).filter((child) =>
       child.nodeType === Node.PROCESSING_INSTRUCTION_NODE && (child as ProcessingInstruction).target === 'editor-id');
-    return instruction?.textContent || null;
+    return instructions.length === 1 ? instructions[0].textContent || null : null;
   }
 
   private isContentEditable(id: string, element: Element): boolean {
     const model = this.model.root.getComplexNode(id);
     if (!model || (!model.mixed && model.schema.type !== SchemaType.String)) return false;
     const matches = (current: ComplexNode, rendered: Element): boolean => {
+      if (!current.supportsDOMTextEditing) return false;
       const modelElements = current.childNodes.filter(isElement);
       const renderedElements = Array.from(rendered.children);
       if (modelElements.length !== renderedElements.length) return false;
       if (renderedElements.some((child, index) =>
         this.nodeId(child) !== modelElements[index].uuid || !matches(modelElements[index], child))) return false;
       const text = (node: ComplexNode): string => node.childNodes.map((child) =>
-        isText(child) ? child.value : text(child)).join('');
+        isText(child) ? child.value : isElement(child) ? text(child) : '').join('');
       return rendered.textContent === text(current);
     };
     return matches(model, element);

@@ -13,7 +13,9 @@ import { KeyUtil } from './util/key.util';
 import { EditTextCommand } from './document/commands/edit-text.command';
 import { ComplexNode, ComplexNodes } from './document/elements/complex-node';
 import { ComplexText } from './document/elements/complex-text';
-import { isElement, isText } from './document/elements/complex-node-base';
+import { ComplexComment } from './document/elements/complex-comment';
+import { ComplexProcessingInstruction } from './document/elements/complex-processing-instruction';
+import { isProcessingInstruction, isElement, isText } from './document/elements/complex-node-base';
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
@@ -217,7 +219,7 @@ export class JigsawEditor extends EventEmitter {
       if (parent && anchor && boundary) {
         const index = anchor.index + (boundary.side === 'after' ? 1 : 0);
         const offset = parent.childNodes.slice(0, index).reduce((sum, child) =>
-          sum + (isText(child) ? child.value.length : this.textValue(child).length), 0);
+          sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
         this.emit('changedDocument', { id: parent.uuid, offset, caretBoundary: boundary });
       }
       return;
@@ -228,6 +230,7 @@ export class JigsawEditor extends EventEmitter {
     const node = this.document.getComplexNode(id);
     const updates: Array<{ node: ComplexNode; children: Array<string | ComplexNode> }> = [];
     const collect = (model: ComplexNode, dom: Element): boolean => {
+      if (!model.supportsDOMTextEditing) return false;
       const elements = model.childNodes.filter(isElement);
       const children: Array<string | ComplexNode> = [];
       let elementIndex = 0;
@@ -252,6 +255,7 @@ export class JigsawEditor extends EventEmitter {
       }
       flush();
       const remaining = children.filter((child): child is ComplexNode => child instanceof ComplexNode);
+      if (elements.some((child) => !remaining.includes(child) && child.hasXMLMetadata)) return false;
       if (remaining.length !== elements.length && !model.acceptsChildren(remaining)) return false;
       updates.push({ node: model, children });
       return true;
@@ -265,7 +269,8 @@ export class JigsawEditor extends EventEmitter {
     const signature = (children: Array<string | ComplexNode>) => JSON.stringify(children.map((child) =>
       typeof child === 'string' ? ['text', child] : ['element', child.uuid]));
     const changed = updates.some((update) => signature(update.children) !== signature(
-      update.node.childNodes.map((child) => isText(child) ? child.value : child),
+      update.node.childNodes.flatMap((child): Array<string | ComplexNode> =>
+        isText(child) ? [child.value] : isElement(child) ? [child] : []),
     ));
     if (!changed) {
       this.pendingInput = null;
@@ -286,6 +291,10 @@ export class JigsawEditor extends EventEmitter {
         command.execute(text, this.document, child);
         return text;
       });
+      if (!children.length && existing.length === 1 && existing[0].cdata) {
+        command.execute(existing[0], this.document, '');
+        children.push(existing[0]);
+      }
       update.node.setChildNodes(children);
     });
     this.emit('editError', null);
@@ -329,7 +338,7 @@ export class JigsawEditor extends EventEmitter {
           evt.preventDefault();
           const index = anchor.index + (boundary.side === 'after' ? 1 : 0);
           const offset = parent.childNodes.slice(0, index).reduce((sum, child) =>
-            sum + (isText(child) ? child.value.length : this.textValue(child).length), 0);
+            sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
           const children = [...parent.childNodes];
           children.splice(index, 0, new ComplexText(evt.data, parent, index));
           this.recordHistory(this.snapshot());
@@ -421,6 +430,7 @@ export class JigsawEditor extends EventEmitter {
     const id = element.getAttribute('data-editor-node-id');
     const node = id && this.document.root.getComplexNode(id);
     const matchesModel = (model: ComplexNode, dom: Element): boolean => {
+      if (model.hasXMLMetadata) return false;
       const modelParts: Array<string | ComplexNode> = [];
       const domParts: Array<string | Element> = [];
       const append = <T>(parts: Array<string | T>, value: string | T) => {
@@ -428,7 +438,10 @@ export class JigsawEditor extends EventEmitter {
           parts[parts.length - 1] = (parts[parts.length - 1] as string) + value;
         } else if (value !== '') parts.push(value);
       };
-      model.childNodes.forEach((child) => append(modelParts, isText(child) ? child.value : child));
+      model.childNodes.forEach((child) => {
+        if (isText(child)) append(modelParts, child.value);
+        else if (isElement(child)) append(modelParts, child);
+      });
       for (const child of Array.from(dom.childNodes)) {
         if (child.nodeType === Node.TEXT_NODE) append(domParts, child.textContent ?? '');
         else if (child instanceof Element) append(domParts, child);
@@ -451,7 +464,7 @@ export class JigsawEditor extends EventEmitter {
       if (!node.parentNode || node.attributes.length) return null;
       const parent = node.parentNode;
       const before = parent.childNodes.slice(0, node.index).reduce((sum, child) =>
-        sum + (isText(child) ? child.value.length : this.textValue(child).length), 0);
+        sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
       if (!selection.isCollapsed && start === 0 && end === this.textValue(node).length) {
         const children = [...parent.childNodes];
         children.splice(node.index, 1, ...node.childNodes);
@@ -509,7 +522,7 @@ export class JigsawEditor extends EventEmitter {
     let position = 0;
     for (let index = 0; index < node.childNodes.length; index++) {
       const child = node.childNodes[index];
-      const length = isText(child) ? child.value.length : this.textValue(child).length;
+      const length = isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0;
       if (isText(child) && start >= position && end <= position + length) {
         const from = start - position;
         const to = end - position;
@@ -673,7 +686,7 @@ export class JigsawEditor extends EventEmitter {
 
   public canRemoveNode(node: ComplexNode): boolean {
     const current = this.liveNode(node);
-    return !!current?.canBeRemoved();
+    return !!current?.canBeRemoved() && !current.hasXMLMetadata;
   }
 
   public removeNode(node: ComplexNode): boolean {
@@ -681,7 +694,7 @@ export class JigsawEditor extends EventEmitter {
     if (!current) return false;
     node = current;
     const parent = node.parentNode;
-    if (!parent || !parent.canRemoveChild(node)) return false;
+    if (!parent || !parent.canRemoveChild(node) || node.hasXMLMetadata) return false;
     this.recordHistory(this.snapshot());
     parent.setChildNodes(parent.childNodes.filter((child) => child !== node));
     this.emit('changedDocument', { id: parent.uuid, offset: 0 });
@@ -727,7 +740,7 @@ export class JigsawEditor extends EventEmitter {
     const visit = (parent: ComplexNode) => {
       parent.childNodes.forEach((node, textIndex) => {
         if (!isText(node)) {
-          visit(node);
+          if (isElement(node)) visit(node);
           return;
         }
         if (!parent.mixed && parent.schema.type !== SchemaType.String) return;
@@ -794,7 +807,7 @@ export class JigsawEditor extends EventEmitter {
     const first = matches.find((match) => match.text !== replacement)!;
     const parent = this.textMatches.get(first)!.parent;
     const offset = parent.childNodes.slice(0, first.textIndex).reduce((length, child) =>
-      length + (isText(child) ? child.value.length : this.textValue(child).length), 0);
+      length + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
     this.emit('changedFocus', parent);
     this.emit('changedDocument', { id: parent.uuid, offset: offset + first.start + replacement.length });
     return count;
@@ -806,7 +819,7 @@ export class JigsawEditor extends EventEmitter {
 
   private textValue(node: ComplexNode): string {
     return node.childNodes.map((child) =>
-      isText(child) ? child.value : this.textValue(child),
+      isText(child) ? child.value : isElement(child) ? this.textValue(child) : '',
     ).join('');
   }
 
@@ -815,8 +828,11 @@ export class JigsawEditor extends EventEmitter {
     copy.uuid = node.uuid;
     copy.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
     copy.setChildNodes(node.childNodes.map((child) => isText(child)
-      ? new ComplexText(child.value, copy, child.index)
-      : this.cloneNode(child, copy)));
+      ? new ComplexText(child.value, copy, child.index, child.cdata)
+      : isElement(child) ? this.cloneNode(child, copy)
+        : isProcessingInstruction(child)
+          ? new ComplexProcessingInstruction(child.target, child.value, copy, child.index)
+          : new ComplexComment(child.value, copy, child.index)));
     return copy;
   }
 
@@ -886,10 +902,12 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private splitChildren(node: ComplexNode, offset: number): [ComplexNodes[], ComplexNodes[]] | null {
+    if (node.hasXMLMetadata) return null;
     const left: ComplexNodes[] = [];
     const right: ComplexNodes[] = [];
     let remaining = offset;
     for (const child of node.childNodes) {
+      if (!isText(child) && !isElement(child)) return null;
       const length = isText(child) ? child.value.length : this.textValue(child).length;
       if (isText(child)) {
         const split = Math.max(0, Math.min(remaining, length));

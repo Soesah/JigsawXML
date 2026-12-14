@@ -7,6 +7,7 @@ Dates are commit dates, not release dates.
 ## Unreleased
 
 - Bundled the enrichment XSL stylesheet with the component, removing the host root-asset requirement.
+- Preserved XML comments, processing instructions and CDATA across serialization/history; protected ambiguous edits and rejected DTDs before parsing.
 
 - Added the `<jigsaw-xml>` custom element with document-content properties and
   bubbling save/error events. The demo uses the component directly.
