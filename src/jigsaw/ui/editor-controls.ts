@@ -1,6 +1,6 @@
 import { JigsawEditor, EditorSelection } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
-import { AttributeField, attributeFields, attributeSignature } from '../document/attribute-edit';
+import { AttributeField, attributeFields, attributeSignature, initialAttributeValue } from '../document/attribute-edit';
 import { countDocumentWords } from '../util/word-count';
 import { countBlockNodes } from '../util/block-node-count';
 import { version } from '../../../package.json';
@@ -13,7 +13,6 @@ import logo from '../assets/front-crafter.svg';
 import { valueControl } from './value-control';
 import { matchingChoice } from '../node-config/node-configuration';
 import { SchemaType } from '../schema/definition/schema-definition';
-import { parseBooleanValue } from '../schema/definition/schema-simple-type';
 import { attributePanelTargets, attributeSectionLabel } from './attribute-targets';
 
 const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
@@ -747,16 +746,14 @@ export class EditorControls {
           const previousPresent = field.present;
           const previousValue = field.value;
           field.present = checkbox.checked;
-          if (booleanInput && field.present &&
-              (parseBooleanValue(field.value) === undefined || !allowedBoolean(field.value))) {
-            field.value = allowedBoolean('false') ? 'false' : 'true';
-          }
+          if (field.present) field.value = initialAttributeValue(target, field) ?? field.value;
           if (update(checkbox, field)) {
             field.present = previousPresent;
             field.value = previousValue;
             checkbox.checked = previousPresent;
           }
           describePresence();
+          if (!booleanInput) input.value = field.value;
           refresh(field.value, field.present);
           updateDisabled();
         });

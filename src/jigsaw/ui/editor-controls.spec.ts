@@ -100,6 +100,27 @@ it('localizes optional attribute presence descriptions', () => {
   controls.dispose();
 });
 
+it('adds absent numeric and boolean attributes with valid initial values and supports undo', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<doc/>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="doc"><xs:complexType>
+      <xs:attribute name="count" type="xs:integer"/><xs:attribute name="flag" type="xs:boolean"/>
+    </xs:complexType></xs:element></xs:schema>`));
+  controls.openAttributes(editor.document.root);
+  host.querySelector<HTMLInputElement>('[aria-label="Presence of count"]')!.click();
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe('0');
+  expect(host.querySelector<HTMLInputElement>('input[id^="jigsaw-attribute-input-"]')!.value).toBe('0');
+  host.querySelector<HTMLInputElement>('[aria-label="Presence of flag"]')!.click();
+  expect(editor.document.getXML().documentElement.getAttribute('flag')).toBe('false');
+  editor.undo();
+  expect(editor.document.getXML().documentElement.hasAttribute('flag')).toBe(false);
+  editor.undo();
+  expect(editor.document.getXML().documentElement.hasAttribute('count')).toBe(false);
+  editor.redo();
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe('0');
+  controls.dispose();
+});
+
 it('shows the schema limitation and marked-up shortcuts in localized editor help', () => {
   const { controls, host, documentModel } = setup();
   controls.openAttributes(documentModel.root);

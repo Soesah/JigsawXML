@@ -235,6 +235,10 @@ are applied immediately; invalid values stay in the panel until corrected.
 Values containing line breaks are read-only in the single-line input so they
 cannot be silently changed or truncated.
 Use the check icon beside an optional attribute's label to add or remove it.
+When adding an absent attribute, the editor chooses an initial value accepted by
+its supported restrictions and configured choices when one can be determined
+(such as `0` for an unconstrained integer or `false` for a boolean). This is not
+support for XSD `default` or `fixed` declarations.
 Its tooltip states whether the attribute is set in the document; an absent
 attribute does not imply a supported schema default. Help opens below the field.
 Required and read-only attributes cannot be removed.

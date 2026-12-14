@@ -1,5 +1,5 @@
 import { ComplexDocument } from './complex-document';
-import { attributeFields, attributeSignature, AttributeValue } from './attribute-edit';
+import { attributeFields, attributeSignature, AttributeValue, initialAttributeValue } from './attribute-edit';
 import { JigsawEditor } from '../jigsaw-editor';
 import { parseXMLDocument } from '../util/dom.util';
 import { NodeConfiguration } from '../node-config/node-configuration';
@@ -28,6 +28,34 @@ const values = (editor: JigsawEditor): AttributeValue[] =>
     .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
 
 describe('attribute editing', () => {
+  it('chooses valid initial values from choices and supported integer restrictions', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType>
+        <xs:attribute name="plain" type="xs:integer"/>
+        <xs:attribute name="bounded"><xs:simpleType><xs:restriction base="xs:integer">
+          <xs:minExclusive value="9007199254740992"/><xs:maxInclusive value="9007199254740995"/>
+        </xs:restriction></xs:simpleType></xs:attribute>
+        <xs:attribute name="limited"><xs:simpleType><xs:restriction base="xs:integer">
+          <xs:enumeration value="7"/><xs:enumeration value="9"/>
+        </xs:restriction></xs:simpleType></xs:attribute>
+        <xs:attribute name="flag" type="xs:boolean"/>
+      </xs:complexType></xs:element></xs:schema>`;
+    const root = new ComplexDocument(parseXMLDocument('<doc/>'), parseXMLDocument(schema)).root;
+    const config = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+      { attribute: 'limited', name: 'Limited', values: [{ name: 'Nine', value: 9 }] },
+      { attribute: 'flag', name: 'Flag', values: [{ name: 'Yes', value: 'true' }] },
+    ] }]);
+    const fields = attributeFields(root, config);
+    const initial = (name: string) => initialAttributeValue(root, fields.find(field => field.name === name)!);
+    expect(initial('plain')).toBe('0');
+    expect(initial('bounded')).toBe('9007199254740993');
+    expect(initial('limited')).toBe('9');
+    expect(initial('flag')).toBe('true');
+    const plain = fields.find(field => field.name === 'plain')!;
+    plain.value = '+004';
+    expect(initialAttributeValue(root, plain)).toBe('+004');
+  });
+
   it('validates namespaced boolean attributes without rewriting their lexical values', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:doc"
       attributeFormDefault="qualified"><xs:element name="doc"><xs:complexType>

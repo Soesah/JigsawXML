@@ -1211,6 +1211,26 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('initializes an absent integer through its presence control', async ({ localPage: page }) => {
+      await mount(page);
+      const step = page.locator('.jigsaw-content li.step[contenteditable="true"]').nth(1);
+      await selectText(step, 0, 1);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const section = page.getByRole('group', { name: 'Step' });
+      const value = section.getByRole('textbox', { name: 'Duration (minutes)', exact: true });
+      const presence = section.getByRole('checkbox', { name: 'Presence of Duration (minutes)' });
+      await expect(value).toBeDisabled();
+      await presence.check();
+      await expect(value).toHaveValue('0');
+      await expect(value).toBeEnabled();
+      expect(await save(page)).toContain('duration="0"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).not.toContain('duration="0"');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('duration="0"');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('styles disabled text and choices clearly in light, dark and forced colors', async ({ localPage: page }) => {
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
         <xs:element name="root"><xs:complexType>

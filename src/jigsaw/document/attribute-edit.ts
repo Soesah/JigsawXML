@@ -61,6 +61,30 @@ export function attributeSignature(node: ComplexNode): string {
   return JSON.stringify(node.attributes.map((attribute) => [attribute.namespaceURI, attribute.name, attribute.value]));
 }
 
+export function initialAttributeValue(node: ComplexNode, field: AttributeField): string | undefined {
+  const schema = node.schema.attributes.find((attribute) =>
+    attribute.name === field.name && attribute.namespaceURI === field.namespaceURI);
+  const simpleType = schema?.simpleType ?? (field.type === SchemaType.String || field.type === SchemaType.Number ||
+    field.type === SchemaType.Boolean ? { type: field.type, restrictions: [] } : undefined);
+  if (!simpleType) return undefined;
+  const candidates = [field.value, ...(field.valueOptions?.values.map((choice) => choice.value) ?? [])];
+  if (field.type === SchemaType.Boolean) candidates.push('false', 'true');
+  for (const facets of simpleType.restrictions) candidates.push(...(facets.enumeration ?? []));
+  if (field.type === SchemaType.Number) {
+    candidates.push('0');
+    for (const facets of simpleType.restrictions) {
+      if (facets.minInclusive !== undefined) candidates.push(facets.minInclusive);
+      if (facets.minExclusive !== undefined) candidates.push((BigInt(facets.minExclusive.trim()) + 1n).toString());
+      if (facets.maxInclusive !== undefined) candidates.push(facets.maxInclusive);
+      if (facets.maxExclusive !== undefined) candidates.push((BigInt(facets.maxExclusive.trim()) - 1n).toString());
+    }
+  }
+  return candidates.find((candidate) =>
+    !/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(candidate) &&
+    !validateSimpleValue(candidate, simpleType) &&
+    !validateConfiguredValue(field.valueOptions, candidate, field.type));
+}
+
 export function buildAttributes(node: ComplexNode, values: AttributeValue[], config?: NodeConfiguration):
   { attributes: ComplexAttribute[]; changed: boolean } | { error: string } {
   const fields = attributeFields(node, config);
