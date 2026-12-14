@@ -2,6 +2,14 @@ export interface NodeConfig {
   node: string;
   name: string;
   help?: string;
+  namespaceURI?: string | null;
+  attributes?: AttributeConfig[];
+}
+
+export interface AttributeConfig {
+  attribute: string;
+  name: string;
+  namespaceURI?: string | null;
 }
 
 export const inlineRoles = ['bold', 'italic', 'underline', 'strikethrough', 'code', 'superscript', 'subscript'] as const;
@@ -26,8 +34,16 @@ export class NodeConfiguration {
     const nodes = object ? object.nodes : config;
     if (!Array.isArray(nodes) || nodes.some((entry) => !entry || typeof entry !== 'object' ||
       typeof entry.node !== 'string' || typeof entry.name !== 'string' ||
-      (entry.help !== undefined && typeof entry.help !== 'string'))) {
-      throw new Error('Editor configuration must contain a nodes array with node and name strings and optional help strings.');
+      (entry.help !== undefined && typeof entry.help !== 'string') ||
+      (entry.namespaceURI !== undefined && entry.namespaceURI !== null && typeof entry.namespaceURI !== 'string') ||
+      (entry.attributes !== undefined && (!Array.isArray(entry.attributes) || entry.attributes.some((attribute: unknown) => {
+        if (!attribute || typeof attribute !== 'object' || Array.isArray(attribute)) return true;
+        const value = attribute as Record<string, unknown>;
+        return typeof value.attribute !== 'string' || !value.attribute || value.attribute.includes(':') ||
+          typeof value.name !== 'string' ||
+          (value.namespaceURI !== undefined && value.namespaceURI !== null && typeof value.namespaceURI !== 'string');
+      }))))) {
+      throw new Error('Editor configuration must contain valid node labels, optional help and attribute labels.');
     }
     this.config = nodes as NodeConfig[];
     if (!object || object.mappings === undefined) return;
@@ -54,6 +70,22 @@ export class NodeConfiguration {
 
   public getNodeHelp(): NodeConfig[] {
     return this.config.filter((entry) => !!entry.help?.trim());
+  }
+
+  public getAttributePrettyName(nodeName: string, nodeNamespace: string | null, attributeName: string,
+    attributeNamespace: string | null, fallback: string): string {
+    const localName = nodeName.split(':').pop();
+    const candidates = this.config.filter((entry) =>
+      (entry.node === nodeName || entry.node === localName) &&
+      (entry.namespaceURI === undefined || (entry.namespaceURI || null) === nodeNamespace));
+    const ordered = [...candidates.filter((entry) => entry.namespaceURI !== undefined),
+      ...candidates.filter((entry) => entry.namespaceURI === undefined)];
+    for (const candidate of ordered) {
+      const attribute = candidate.attributes?.find((item) =>
+        item.attribute === attributeName && (item.namespaceURI || null) === attributeNamespace);
+      if (attribute) return attribute.name;
+    }
+    return fallback;
   }
 
   public getNodePrettyName(node: string): string {

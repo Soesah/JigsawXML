@@ -50,6 +50,12 @@ with both the original array and the `nodes` array in the object form.
 The same menu provides document information, settings and an About dialog
 showing the host application's version and project link.
 
+Node entries may also specify attribute labels:
+`{ "node": "recipe", "name": "Recipe", "attributes": [{ "attribute": "id", "name": "Recipe ID" }] }`.
+Use an attribute's local name and optional `namespaceURI` to distinguish
+namespaced attributes, and optionally set the node's `namespaceURI` to target
+a namespaced element. Unconfigured attributes retain their XML names.
+
 The `config` URL can still contain the original array of node labels. To opt in
 to text-editor controls, use an object containing that array as `nodes` and a
 `mappings` object. Each mapping names an XSD element by **local name** and,
@@ -114,6 +120,8 @@ and undeclared XML metadata are read-only. Attributes with fixed/default
 values, inline restrictions or other types are shown read-only. The editor
 does not validate other XSD facets or language tags. Attribute changes are
 undoable, and opening the dialog retains the document selection.
+Values containing line breaks are read-only in the single-line input so they
+cannot be silently changed or truncated.
 
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,

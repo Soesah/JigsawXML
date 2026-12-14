@@ -19,6 +19,8 @@ describe('editor mappings', () => {
     { nodes: [], mappings: { bold: { name: 'strong', namespaceURI: 4 } } },
     { nodes: 'bad' },
     { nodes: [{ node: 'p', name: 'Paragraph', help: 1 }] },
+    { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'x:a', name: 'A' }] }] },
+    { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'a', name: 7 }] }] },
   ])('rejects invalid mapping configuration', (config) => {
     expect(() => new NodeConfiguration(config)).toThrow(/editor/i);
   });
@@ -29,5 +31,19 @@ describe('editor mappings', () => {
     for (const config of [nodes, { nodes, mappings: {} }]) {
       expect(new NodeConfiguration(config).getNodeHelp()).toEqual([nodes[0]]);
     }
+  });
+
+  it('resolves attribute labels by node and expanded names with a safe fallback', () => {
+    const config = new NodeConfiguration({ nodes: [
+      { node: 'doc', name: 'Document', attributes: [{ attribute: 'id', name: 'Identifier' }] },
+      { node: 'doc', namespaceURI: 'urn:doc', name: 'Namespaced', attributes: [
+        { attribute: 'id', name: 'Scoped ID', namespaceURI: 'urn:doc' },
+        { attribute: 'lang', name: 'Language', namespaceURI: 'http://www.w3.org/XML/1998/namespace' },
+      ] },
+    ] });
+    expect(config.getAttributePrettyName('d:doc', 'urn:doc', 'id', 'urn:doc', 'd:id')).toBe('Scoped ID');
+    expect(config.getAttributePrettyName('d:doc', 'urn:doc', 'id', null, 'id')).toBe('Identifier');
+    expect(config.getAttributePrettyName('d:doc', 'urn:doc', 'lang', 'http://www.w3.org/XML/1998/namespace', 'xml:lang')).toBe('Language');
+    expect(config.getAttributePrettyName('d:doc', 'urn:other', 'id', 'urn:doc', 'd:id')).toBe('d:id');
   });
 });

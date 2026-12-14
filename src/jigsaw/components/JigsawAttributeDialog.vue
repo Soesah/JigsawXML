@@ -51,6 +51,29 @@ const save = () => {
   }
   close();
 };
+const hasLineBreak = (field: AttributeField) => /[\r\n]/.test(field.value);
+const label = (field: AttributeField) => target.value
+  ? props.editor.nodeConfig.getAttributePrettyName(target.value.name, target.value.namespaceURI,
+    field.name, field.namespaceURI, field.qualifiedName) : field.qualifiedName;
+const setValue = (field: AttributeField, event: Event) => {
+  field.value = (event.target as HTMLInputElement).value;
+  error.value = '';
+};
+const paste = (event: ClipboardEvent) => {
+  if (!event.clipboardData || /[\r\n]/.test(event.clipboardData.getData('text/plain'))) {
+    event.preventDefault();
+    error.value = props.locale === 'nl' ? 'Plakken met regeleinden wordt niet ondersteund.' : 'Pasting line breaks is not supported.';
+  }
+};
+const beforeInput = (event: InputEvent) => {
+  if (event.data && /[\r\n]/.test(event.data)) {
+    event.preventDefault();
+    error.value = props.locale === 'nl' ? 'Regeleinden worden niet ondersteund.' : 'Line breaks are not supported.';
+  }
+};
+const drop = () => {
+  error.value = props.locale === 'nl' ? 'Slepen naar dit veld wordt niet ondersteund.' : 'Dropping text into this field is not supported.';
+};
 defineExpose({ open });
 </script>
 <template>
@@ -65,7 +88,7 @@ defineExpose({ open });
     <p v-if="!fields.length">{{ locale === 'nl' ? 'Geen attributen beschikbaar.' : 'No attributes available.' }}</p>
     <form v-else @submit.prevent="save">
       <fieldset v-for="field in fields" :key="`${field.namespaceURI ?? ''}|${field.name}`">
-        <legend>{{ field.qualifiedName }}<span v-if="field.required"> ({{ locale === 'nl' ? 'verplicht' : 'required' }})</span></legend>
+        <legend>{{ label(field) }}<small v-if="label(field) !== field.qualifiedName"> ({{ field.qualifiedName }})</small><span v-if="field.required"> ({{ locale === 'nl' ? 'verplicht' : 'required' }})</span></legend>
         <p v-if="field.namespaceURI" class="hint">{{ field.namespaceURI }}</p>
         <label v-if="!field.required && field.editable && !field.initiallyPresent" class="presence">
           <input v-model="field.present" type="checkbox">
@@ -73,9 +96,15 @@ defineExpose({ open });
         </label>
         <label>
           <span>{{ field.type === SchemaType.Number ? (locale === 'nl' ? 'Geheel getal' : 'Integer') : (locale === 'nl' ? 'Waarde' : 'Value') }}</span>
-          <textarea v-model="field.value" rows="2" :disabled="!field.editable || !field.present" />
+          <input type="text" :inputmode="field.type === SchemaType.Number ? 'numeric' : 'text'"
+            :value="hasLineBreak(field) ? field.value.replace(/\r/g, '\\r').replace(/\n/g, '\\n') : field.value"
+            :disabled="!field.editable || !field.present || hasLineBreak(field)"
+            @input="setValue(field, $event)" @paste="paste" @beforeinput="beforeInput" @drop.prevent="drop">
         </label>
         <p v-if="field.reason" class="hint">{{ field.reason }}</p>
+        <p v-if="field.editable && hasLineBreak(field)" class="hint">{{ locale === 'nl'
+          ? 'Waarden met regeleinden kunnen hier niet worden bewerkt.'
+          : 'Values containing line breaks cannot be edited here.' }}</p>
       </fieldset>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="buttons">
@@ -93,20 +122,20 @@ dialog::backdrop { background: #0007; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px;
   border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; }
 .header h3 { margin: 0; }
-button, textarea, input { font: inherit; }
+button, input { font: inherit; }
 button { border: 1px solid var(--border); border-radius: 5px; background: transparent; color: inherit; padding: 6px 12px; cursor: pointer; }
 .header button { border-color: transparent; font-size: 22px; line-height: 1; }
 button:hover { background: var(--hover); }
-button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hint { color: var(--muted-text); font-size: .9em; overflow-wrap: anywhere; }
 form { display: grid; gap: 10px; }
 fieldset { min-width: 0; border: 1px solid var(--border-subtle); border-radius: 5px; }
 legend { font-weight: 600; overflow-wrap: anywhere; }
 label:not(.presence) { display: grid; gap: 4px; }
 .presence { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 6px; border: 1px solid var(--input-border);
+input[type="text"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid var(--input-border);
   border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: light; }
-textarea:disabled { opacity: .7; }
+input[type="text"]:disabled { opacity: .7; }
 [role="alert"] { color: var(--error); }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .primary { color: white; background: var(--confirm); border-color: var(--confirm); }

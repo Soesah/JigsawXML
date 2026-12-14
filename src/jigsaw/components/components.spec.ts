@@ -2,7 +2,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { compileScript, parse } from '@vue/compiler-sfc';
-import { createApp, defineComponent, nextTick } from 'vue';
+import { createApp, defineComponent, h, nextTick, ref } from 'vue';
 import { createStore } from 'vuex';
 import * as ts from 'typescript';
 import { jigsawStore } from '../store';
@@ -213,6 +213,50 @@ describe('Jigsaw components', () => {
     expect(settings.theme).toHaveBeenCalledWith('dark');
     expect(settings.locale).toHaveBeenCalledWith('nl');
     expect(settings.spellcheck).toHaveBeenCalledWith(false);
+    app.unmount();
+  });
+
+  it('uses configured attribute labels and preserves values that cannot fit a single-line input', async () => {
+    const component = loadComponent('JigsawAttributeDialog.vue', {
+      '../document/attribute-edit': {
+        attributeFields: () => [
+          { name: 'id', namespaceURI: null, qualifiedName: 'id', required: true,
+            editable: true, reason: null, type: 1, present: true, initiallyPresent: true, value: '99999999999999999999' },
+          { name: 'note', namespaceURI: null, qualifiedName: 'note', required: false,
+            editable: true, reason: null, type: 0, present: true, initiallyPresent: true, value: 'first\nsecond' },
+        ],
+        attributeSignature: () => 'original',
+      },
+      '../schema/definition/schema-definition': require('../schema/definition/schema-definition'),
+    });
+    const editor = {
+      captureSelection: () => null,
+      nodeConfig: { getNodePrettyName: () => 'Document',
+        getAttributePrettyName: (_node: string, _ns: string, name: string) => name === 'id' ? 'Identifier' : name },
+      editAttributes: jest.fn(() => null),
+    };
+    const host = document.createElement('div');
+    const mounted = ref<{ open: (node: object) => Promise<void> } | null>(null);
+    const app = createApp(defineComponent({
+      setup: () => () => h(component, { ref: mounted, editor, locale: 'en' }),
+    }));
+    app.mount(host);
+    const dialog = host.querySelector('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    await mounted.value!.open({ name: 'doc', namespaceURI: null });
+    await nextTick();
+    const fields = host.querySelectorAll('fieldset');
+    expect(fields[0].querySelector('legend')?.textContent).toContain('Identifier');
+    expect(fields[0].querySelector<HTMLInputElement>('input[type=text]')?.value).toBe('99999999999999999999');
+    expect(fields[1].querySelector<HTMLInputElement>('input[type=text]')?.disabled).toBe(true);
+    expect(fields[1].querySelector<HTMLInputElement>('input[type=text]')?.value).toBe('first\\nsecond');
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'a\nb' } });
+    fields[0].querySelector('input[type=text]')!.dispatchEvent(paste);
+    await nextTick();
+    expect(paste.defaultPrevented).toBe(true);
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('line breaks');
     app.unmount();
   });
 });

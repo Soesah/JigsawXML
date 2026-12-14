@@ -12,7 +12,15 @@
   "nodes": [
   {
     "node": "recipe",
-    "name": "Recipe"
+    "name": "Recipe",
+    "attributes": [
+      { "attribute": "id", "name": "Recipe ID" },
+      { "attribute": "slug", "name": "URL name" },
+      { "attribute": "servings", "name": "Servings" },
+      { "attribute": "preparation_time", "name": "Preparation time" },
+      { "attribute": "category_id", "name": "Category ID" },
+      { "attribute": "lang", "name": "Language", "namespaceURI": "http://www.w3.org/XML/1998/namespace" }
+    ]
   },
   {
     "node": "image",
@@ -79,7 +87,8 @@
   },
   {
     "node": "author",
-    "name": "Author"
+    "name": "Author",
+    "attributes": [{ "attribute": "id", "name": "Author ID" }]
   },
   {
     "node": "block",
