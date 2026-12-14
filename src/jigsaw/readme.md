@@ -115,7 +115,7 @@ human-readable label; `value` is an XML string or a safe JavaScript integer:
 ```
 
 Supplying `values` restricts edits to these choices by default and renders a
-select in the attribute panel. `restrictValues: false` instead offers labeled
+select for string/integer attributes in the attribute panel. `restrictValues: false` instead offers labeled
 suggestions in a text field while permitting other schema-valid values.
 The same options on a simple-text node add a **Value** picker to its Attributes
 panel and constrain text editing, replacement and structural editing too.
@@ -123,19 +123,21 @@ Values are not labels in the saved XML.
 
 All choices must satisfy the supported XSD type/facets. XML integer values are
 compared numerically (`+01` and `1` denote the same choice); strings match exactly.
+Boolean attributes compare `true` with `1` and `false` with `0`.
 Existing lexical spellings are preserved until intentionally edited. Use strings
 for integers outside JavaScript's safe integer range. Choices must be nonempty,
 uniquely valued, named, single-line XML values; malformed, duplicate, undeclared
 or schema-conflicting choices fail initialization explicitly. Value policies
-require supported simple string/integer content, not mixed or complex markup.
+require supported simple string/integer content or a boolean attribute, not mixed or complex markup.
 Replacing ambiguous metadata-bearing content remains protected.
 
 Existing schema-valid XML values outside a restricted list are **preserved** and
 shown as a disabled current option with a notice. Opening the panel or editing
 another field does not replace them. They can be removed if the attribute is
 optional, or explicitly changed to a configured choice; undo restores them.
-Optional presence and XSD-required attributes still behave normally; no first
-choice is automatically inserted. Configuration cannot override XSD constraints.
+Optional presence and XSD-required attributes still behave normally. Adding an
+absent boolean attribute uses `false`, or `true` when only true is configured.
+Configuration cannot override XSD constraints.
 Fixed/default declarations remain explicitly unsupported by the XSD parser;
 configuration does not reinterpret or synthesize them.
 
@@ -216,11 +218,16 @@ mapped formatting controls for inline text.
 
 The Attributes toolbar button edits the focused element; the same action is
 available for each ancestor in the insertion and breadcrumb menus. Declared
-`xs:string` and `xs:integer` attributes can be added or edited. Integers must use XSD
-integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
+`xs:string`, `xs:integer` and `xs:boolean` attributes can be added or edited.
+Boolean attributes use a checkbox, accept `true`, `false`, `1` and `0`, and
+retain their original spelling until changed. An optional attribute's presence
+is separate from its checkbox value. Configured boolean choices restrict which
+checkbox changes are available; a current value outside the choices is preserved
+until changed. Unconfigured boolean output opens the Attributes panel instead of
+allowing free-text editing. Integers must use XSD integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
 and undeclared XML metadata are read-only. Attributes with fixed/default
 values or other types are shown read-only; supported restrictions are checked
-for edited string/integer values. The editor does not validate language tags. Attribute changes are
+for edited string/integer/boolean values. The editor does not validate language tags. Attribute changes are
 undoable, and opening the panel retains the document selection. Valid changes
 are applied immediately; invalid values stay in the panel until corrected.
 Values containing line breaks are read-only in the single-line input so they
@@ -340,7 +347,10 @@ host-provided URL.
 XSD support is partial. Initialization validates roots, declared attributes,
 required values, child order/occurrences and supported typed content before
 rendering. Structural checks use the parser's supported element, sequence, choice,
-occurrence and substitution-group rules. String/integer simple types support
+occurrence and substitution-group rules. Boolean attributes support the four XSD
+lexical values, including named or inline restrictions without facets; boolean
+element content, boolean facets and `simpleContent` boolean bases are not supported.
+String/integer simple types support
 named or inline restrictions with enumeration, length/minLength/maxLength for
 strings and min/maxInclusive/min/maxExclusive for exact integers. The same
 supported value restrictions apply to DOM editing, find/replace and attributes;

@@ -12,6 +12,23 @@ const valueSchema = () => new ComplexDocument(parseXMLDocument('<doc/>'), parseX
   </xs:schema>`)).schema;
 
 describe('editor mappings', () => {
+  it('compares boolean choices by value and rejects invalid or duplicate choices', () => {
+    const schema = new ComplexDocument(parseXMLDocument('<doc flag="1"/>'), parseXMLDocument(
+      `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="doc"><xs:complexType>
+        <xs:attribute name="flag" type="xs:boolean"/>
+      </xs:complexType></xs:element></xs:schema>`)).schema;
+    const config = (values: Array<{ name: string; value: string | number }>) =>
+      new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [{ attribute: 'flag', name: 'Flag', values }] }]);
+    const choices = config([{ name: 'Yes', value: 'true' }, { name: 'No', value: 0 }]);
+    expect(() => choices.validateSchema(schema)).not.toThrow();
+    const options = choices.getAttributeValues('doc', null, 'flag', null)!;
+    expect(matchingChoice(options, ' 1 ', SchemaType.Boolean)).toBe(0);
+    expect(matchingChoice(options, 'false', SchemaType.Boolean)).toBe(1);
+    expect(matchingChoice(options, 'no', SchemaType.Boolean)).toBe(-1);
+    expect(() => config([{ name: 'Yes', value: 'true' }, { name: 'Also yes', value: 1 }]).validateSchema(schema))
+      .toThrow(/duplicate/i);
+    expect(() => config([{ name: 'Invalid', value: 'yes' }]).validateSchema(schema)).toThrow(/boolean/);
+  });
   it('accepts legacy node labels and optional expanded-name mappings', () => {
     const legacy = new NodeConfiguration([{ node: 'p', name: 'Paragraph' }]);
     expect(legacy.getNodePrettyName('p')).toBe('Paragraph');

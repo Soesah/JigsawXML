@@ -10,7 +10,7 @@ const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn
     <xs:attribute name="id" type="xs:integer" use="required"/>
     <xs:attribute name="note" type="xs:string" form="unqualified"/>
     <xs:attribute name="fixed" type="xs:string" fixed="constant" form="unqualified"/>
-    <xs:attribute name="other" type="xs:boolean" form="unqualified"/>
+    <xs:attribute name="other" type="xs:date" form="unqualified"/>
     <xs:attribute ref="t:tag"/>
     <xs:attribute ref="xml:lang" use="required"/>
   </xs:complexType></xs:element>
@@ -28,6 +28,38 @@ const values = (editor: JigsawEditor): AttributeValue[] =>
     .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
 
 describe('attribute editing', () => {
+  it('validates namespaced boolean attributes without rewriting their lexical values', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:doc"
+      attributeFormDefault="qualified"><xs:element name="doc"><xs:complexType>
+      <xs:attribute name="published" type="xs:boolean" use="required"/>
+      <xs:attribute name="optional" type="xs:boolean"/>
+      <xs:attribute name="note" type="xs:string" form="unqualified"/>
+      </xs:complexType></xs:element></xs:schema>`;
+    const xml = '<d:doc xmlns:d="urn:doc" d:published="1" note="old"/>';
+    const document = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document, subscribers: [] });
+    const root = document.root;
+    const changes = values(editor);
+    changes.find(field => field.name === 'note')!.value = 'new';
+    const optional = changes.find(field => field.name === 'optional')!;
+    optional.present = true;
+    optional.value = 'false';
+    expect(editor.editAttributes(root, changes, attributeSignature(root), null)).toBeNull();
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'published')).toBe('1');
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'optional')).toBe('false');
+    changes.find(field => field.name === 'published')!.value = 'yes';
+    expect(editor.editAttributes(root, changes, attributeSignature(root), null)).toMatch(/boolean/);
+    changes.find(field => field.name === 'published')!.value = '0';
+    expect(editor.editAttributes(root, changes, attributeSignature(root), null)).toBeNull();
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'published')).toBe('0');
+    editor.undo();
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'published')).toBe('1');
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(document.getXML())).toBe(xml);
+    editor.redo();
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'optional')).toBe('false');
+  });
   it('edits a direct namespaced attribute with distinct before/after caret history and live validation', () => {
     const xml = '<d:doc xmlns:d="urn:doc" d:id="123" xml:lang="en" note="unchanged"/>';
     const editor = make(xml);

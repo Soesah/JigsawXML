@@ -48,6 +48,36 @@ beforeAll(() => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 
+it('keeps boolean value, optional presence and configured help independent', () => {
+  const { editor, controls, host } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'flag', name: 'Flag', help: 'Flag help.' },
+    { attribute: 'required', name: 'Required' },
+  ] }]);
+  editor.document = new ComplexDocument(parseXMLDocument('<doc flag="1" required="false"/>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="doc"><xs:complexType>
+      <xs:attribute name="flag" type="xs:boolean"/><xs:attribute name="required" type="xs:boolean" use="required"/>
+    </xs:complexType></xs:element></xs:schema>`));
+  controls.openAttributes(editor.document.root);
+  const flag = host.querySelector<HTMLInputElement>('.jigsaw-attribute-field input[type=checkbox]')!;
+  const presence = host.querySelector<HTMLInputElement>('.jigsaw-attribute-presence input')!;
+  const required = Array.from(host.querySelectorAll<HTMLInputElement>('.jigsaw-attribute-boolean input'))[1];
+  expect(flag.checked).toBe(true);
+  expect(required.checked).toBe(false);
+  expect(required.required).toBe(false);
+  expect(editor.canUndo).toBe(false);
+  host.querySelector<HTMLButtonElement>('[aria-label="Help for Flag"]')!.click();
+  expect(host.querySelector('.jigsaw-inline-help')?.textContent).toBe('Flag help.');
+  flag.click();
+  expect(editor.document.getXML().documentElement.getAttribute('flag')).toBe('false');
+  presence.click();
+  expect(editor.document.getXML().documentElement.hasAttribute('flag')).toBe(false);
+  expect(flag.disabled).toBe(true);
+  presence.click();
+  expect(editor.document.getXML().documentElement.getAttribute('flag')).toBe('false');
+  controls.dispose();
+});
+
 it('opens an exclusive keyboard-accessible choice menu and the owning attributes panel', () => {
   const { editor, controls, host, content, documentModel } = setup();
   editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [

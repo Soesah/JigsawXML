@@ -1062,6 +1062,58 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toBe('<value code="B2">best</value>');
     });
 
+    test('edits boolean attributes without conflating absence and false', async ({ localPage: page }) => {
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="4" published="1"') });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const published = panel.getByRole('checkbox', { name: 'Published', exact: true });
+      const presence = panel.locator('.jigsaw-attribute-field').filter({ has: page.getByRole('checkbox', { name: 'Published', exact: true }) })
+        .locator('xpath=following-sibling::label[contains(@class, "jigsaw-attribute-presence")][1]')
+        .getByRole('checkbox');
+      await expect(published).toBeChecked();
+      await expect(presence).toBeChecked();
+      const original = await save(page);
+      expect(original).toContain('published="1"');
+      await panel.getByRole('button', { name: 'Help for Published' }).click();
+      await expect(panel.getByText('Mark the recipe as published when it is ready to share.')).toBeVisible();
+      await published.focus();
+      await page.keyboard.press('Space');
+      expect(await save(page)).toContain('published="false"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('published="1"');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('published="false"');
+      await presence.uncheck();
+      expect(await save(page)).not.toContain('published=');
+      await expect(published).toBeDisabled();
+      await presence.check();
+      expect(await save(page)).toContain('published="false"');
+      await expect(published).not.toBeChecked();
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).not.toContain('published=');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('honors restricted boolean choices and preserves an unlisted existing value', async ({ localPage: page }) => {
+      const config = [{ node: 'recipe', name: 'Recipe', attributes: [
+        { attribute: 'published', name: 'Published', values: [{ name: 'Published', value: 'true' }] },
+      ] }];
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="4" published="0"'), config });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const published = panel.getByRole('checkbox', { name: 'Published', exact: true });
+      await expect(published).not.toBeChecked();
+      await expect(panel.getByRole('status')).toContainText('preserved');
+      expect(await save(page)).toContain('published="0"');
+      await published.check();
+      expect(await save(page)).toContain('published="true"');
+      await expect(published).toBeDisabled();
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('published="0"');
+      await expect(published).toBeEnabled();
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('edits labeled category choices, preserves unlisted values, and restores them through history', async ({ localPage: page }) => {
       await mount(page);
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();

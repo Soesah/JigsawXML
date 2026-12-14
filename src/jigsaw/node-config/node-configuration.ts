@@ -1,6 +1,6 @@
 import { SchemaDocument } from '../schema/schema-document';
 import { SchemaType } from '../schema/definition/schema-definition';
-import { validateSimpleValue } from '../schema/definition/schema-simple-type';
+import { parseBooleanValue, validateSimpleValue } from '../schema/definition/schema-simple-type';
 
 export interface ValueChoice { name: string; value: string | number }
 export interface ValueConfiguration {
@@ -54,9 +54,15 @@ export interface EditorConfiguration {
 }
 
 export function matchingChoice(options: ResolvedValues, value: string, type: SchemaType): number {
-  return options.values.findIndex(choice => type === SchemaType.Number &&
-    /^[ \t\r\n]*[+-]?\d+[ \t\r\n]*$/.test(value) && /^[ \t\r\n]*[+-]?\d+[ \t\r\n]*$/.test(choice.value)
-    ? BigInt(choice.value) === BigInt(value.trim()) : choice.value === value);
+  return options.values.findIndex(choice => {
+    if (type === SchemaType.Boolean) {
+      const current = parseBooleanValue(value);
+      return current !== undefined && current === parseBooleanValue(choice.value);
+    }
+    return type === SchemaType.Number &&
+      /^[ \t\r\n]*[+-]?\d+[ \t\r\n]*$/.test(value) && /^[ \t\r\n]*[+-]?\d+[ \t\r\n]*$/.test(choice.value)
+      ? BigInt(choice.value) === BigInt(value.trim()) : choice.value === value;
+  });
 }
 
 export function validateConfiguredValue(options: ResolvedValues | undefined, value: string,
@@ -224,14 +230,15 @@ export class NodeConfiguration {
     const validate = (config: ValueConfiguration, type: SchemaType,
       simpleType: Parameters<typeof validateSimpleValue>[1] | undefined, description: string, unsupported?: string | null) => {
       const resolved = this.resolveValues(config)!;
-      if (unsupported || (type !== SchemaType.String && type !== SchemaType.Number)) {
-        throw new Error(`Editor values for ${description} require a supported simple string/integer type.`);
+      if (unsupported || (type !== SchemaType.String && type !== SchemaType.Number && type !== SchemaType.Boolean)) {
+        throw new Error(`Editor values for ${description} require a supported simple string, integer or boolean type.`);
       }
       const seen = new Set<string>();
       for (const choice of resolved.values) {
         const error = validateSimpleValue(choice.value, simpleType ?? { type, restrictions: [] });
         if (error) throw new Error(`Editor value '${choice.name}' for ${description} ${error}.`);
-        const key = type === SchemaType.Number ? BigInt(choice.value).toString() : choice.value;
+        const key = type === SchemaType.Number ? BigInt(choice.value).toString() :
+          type === SchemaType.Boolean ? String(parseBooleanValue(choice.value)) : choice.value;
         if (seen.has(key)) throw new Error(`Duplicate editor value for ${description}.`);
         seen.add(key);
       }

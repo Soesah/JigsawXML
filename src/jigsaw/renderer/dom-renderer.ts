@@ -85,6 +85,7 @@ export class DOMRenderer {
         if (model && field) {
           const target = model;
           if (handlers.directAttribute && !id &&
+              (field.type !== SchemaType.Boolean || field.valueOptions?.restrictValues) &&
               (automatic || attributeCounts.get(attributeKey(node)) === 1) && node.textContent === field.value &&
               Array.from(node.childNodes).every(child =>
                 child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) &&

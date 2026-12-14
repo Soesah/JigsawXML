@@ -449,20 +449,21 @@ export class SchemaParser {
     return this.getChildElements(this.schema.documentElement, kind).find((child) => child.getAttribute('name') === name);
   }
 
-  private resolveSimpleType(context: Element, value: string, ancestors: Element[]): SchemaSimpleType {
+  private resolveSimpleType(context: Element, value: string, ancestors: Element[], allowBoolean = false): SchemaSimpleType {
     const name = this.qname(context, value);
     if (name.namespaceURI === SCHEMA_NAMESPACE_URI) {
       if (name.name === 'string') return { type: SchemaType.String, restrictions: [] };
       if (name.name === 'integer') return { type: SchemaType.Number, restrictions: [] };
+      if (allowBoolean && name.name === 'boolean') return { type: SchemaType.Boolean, restrictions: [] };
       throw new Error(`Unsupported simple type '${value}'`);
     }
     if (name.namespaceURI !== this.targetNamespace) throw new Error(`External simple type '${value}' is not supported`);
     const type = this.findNamedType('xs:simpleType', name.name);
     if (!type) throw new Error(`Simple type '${value}' not found`);
-    return this.parseSimpleType(type, ancestors);
+    return this.parseSimpleType(type, ancestors, allowBoolean);
   }
 
-  private parseSimpleType(node: Element, ancestors: Element[]): SchemaSimpleType {
+  private parseSimpleType(node: Element, ancestors: Element[], allowBoolean = false): SchemaSimpleType {
     if (ancestors.includes(node)) throw new Error('Circular simple type restriction is not supported');
     const children = this.getChildElements(node).filter((child) => this.schemaTag(child) !== 'xs:annotation');
     if (children.length !== 1 || this.schemaTag(children[0]) !== 'xs:restriction') {
@@ -471,7 +472,7 @@ export class SchemaParser {
     const restriction = children[0];
     const base = restriction.getAttribute('base');
     if (!base) throw new Error('Simple type restriction requires a base type');
-    return this.restrictSimpleType(this.resolveSimpleType(restriction, base, [...ancestors, node]),
+    return this.restrictSimpleType(this.resolveSimpleType(restriction, base, [...ancestors, node], allowBoolean),
       this.getChildElements(restriction).filter((child) => this.schemaTag(child) !== 'xs:annotation'));
   }
 
@@ -481,6 +482,9 @@ export class SchemaParser {
       const tag = this.schemaTag(part);
       const name = tag.slice(3) as keyof SchemaValueFacets;
       const value = part.getAttribute('value');
+      if (base.type === SchemaType.Boolean) {
+        throw new Error(`Unsupported boolean facet '${part.nodeName}'`);
+      }
       if (!['enumeration', 'length', 'minLength', 'maxLength', 'minInclusive', 'maxInclusive', 'minExclusive', 'maxExclusive'].includes(name)) {
         throw new Error(`Unsupported simple type facet '${part.nodeName}'`);
       }
@@ -540,10 +544,10 @@ export class SchemaParser {
       this.document.validationIssues.push(`Unsupported declaration on attribute '${resolvedName.name}'`);
     }
     let simpleType: SchemaSimpleType | undefined;
-    if (inline) simpleType = this.parseSimpleType(inline, []);
-    else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI && ['string', 'integer'].includes(resolvedType.name) ||
+    if (inline) simpleType = this.parseSimpleType(inline, [], true);
+    else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI && ['string', 'integer', 'boolean'].includes(resolvedType.name) ||
       resolvedType?.namespaceURI === this.targetNamespace && this.findNamedType('xs:simpleType', resolvedType.name))) {
-      simpleType = this.resolveSimpleType(typeContext, type, []);
+      simpleType = this.resolveSimpleType(typeContext, type, [], true);
     } else if (!type) simpleType = { type: SchemaType.String, restrictions: [] };
     if (simpleType) parsedType = simpleType.type;
     const fixedOrDefault = [el, typeContext].some((declaration) =>

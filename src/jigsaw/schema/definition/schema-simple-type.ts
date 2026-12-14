@@ -1,7 +1,7 @@
 import { SchemaType } from './schema-definition';
 
 export interface SchemaSimpleType {
-  type: SchemaType.String | SchemaType.Number;
+  type: SchemaType.String | SchemaType.Number | SchemaType.Boolean;
   restrictions: SchemaValueFacets[];
 }
 
@@ -16,9 +16,17 @@ export interface SchemaValueFacets {
   maxExclusive?: string;
 }
 
+export function parseBooleanValue(value: string): boolean | undefined {
+  const normalized = value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+  if (normalized === 'true' || normalized === '1') return true;
+  if (normalized === 'false' || normalized === '0') return false;
+  return undefined;
+}
+
 /** Returns a diagnostic, or null when the value satisfies the supported type. */
 export function validateSimpleValue(value: string, simpleType: SchemaSimpleType): string | null {
   const number = simpleType.type === SchemaType.Number;
+  if (simpleType.type === SchemaType.Boolean && parseBooleanValue(value) === undefined) return 'must be a boolean';
   const normalized = number ? value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : value;
   if (number && !/^[+-]?[0-9]+$/.test(normalized)) return 'must be an integer';
   const numeric = number ? BigInt(normalized) : null;

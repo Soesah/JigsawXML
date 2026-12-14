@@ -148,7 +148,7 @@ jigsaw-xml .jigsaw-attribute-panel {
 jigsaw-xml .jigsaw-attribute-panel header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
 jigsaw-xml .jigsaw-attribute-panel header h3 { margin: 0; }
 jigsaw-xml .jigsaw-attribute-panel label { display: grid; gap: 6px; }
-jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-presence { display: flex; align-items: center; gap: 8px; }
+jigsaw-xml .jigsaw-attribute-panel :is(.jigsaw-attribute-presence, .jigsaw-attribute-boolean) { display: flex; align-items: center; gap: 8px; }
 jigsaw-xml .jigsaw-attribute-panel form { display: grid; gap: 10px; }
 jigsaw-xml .jigsaw-attribute-field { display: grid; min-width: 0; gap: 6px; }
 jigsaw-xml .jigsaw-attribute-field-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
@@ -216,17 +216,17 @@ jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select, jigsaw-xml .jigs
   color: var(--input-foreground); background: var(--input-background); color-scheme: light;
 }
 jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select { width: 100%; }
-jigsaw-xml dialog input[type="checkbox"] {
+jigsaw-xml :is(dialog, .jigsaw-attribute-panel) input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box;
   inline-size: 1.5em; block-size: 1.5em; margin-block: 0; margin-left: 0; vertical-align: -.25em;
   border: 1.5px solid var(--input-border); border-radius: 4px; background: var(--background) center / 100% 100% no-repeat;
   color: var(--confirm); cursor: pointer;
 }
-jigsaw-xml dialog input[type="checkbox"]:checked {
+jigsaw-xml :is(dialog, .jigsaw-attribute-panel) input[type="checkbox"]:checked {
   border-color: var(--confirm); background-color: var(--confirm);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-jigsaw-xml dialog input[type="checkbox"]:disabled { opacity: .6; cursor: default; }
+jigsaw-xml :is(dialog, .jigsaw-attribute-panel) input[type="checkbox"]:disabled { opacity: .6; cursor: default; }
 jigsaw-xml dialog select {
   appearance: none; -webkit-appearance: none; cursor: pointer; padding-inline-end: 2.25em;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%2324292f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -236,7 +236,7 @@ jigsaw-xml dialog select:dir(rtl), jigsaw-xml[dir="rtl"] dialog select { backgro
 jigsaw-xml dialog select:hover:not(:disabled) { border-color: var(--confirm); }
 jigsaw-xml dialog select:disabled { opacity: .6; cursor: default; }
 @media (forced-colors: active) {
-  jigsaw-xml dialog input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; border: revert; background: revert; }
+  jigsaw-xml :is(dialog, .jigsaw-attribute-panel) input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; border: revert; background: revert; }
   jigsaw-xml dialog select { appearance: auto; -webkit-appearance: auto; background-image: none; }
 }
 jigsaw-xml .jigsaw-toolbar select { max-width: 100%; padding: 4px 8px; }

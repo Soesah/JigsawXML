@@ -21,6 +21,7 @@
       { "attribute": "slug", "name": "URL name", "index": 4 },
       { "attribute": "servings", "name": "Servings", "index": 1, "help": "Enter the number of people this recipe serves." },
       { "attribute": "preparation_time", "name": "Preparation time", "index": 2 },
+      { "attribute": "published", "name": "Published", "index": 6, "help": "Mark the recipe as published when it is ready to share." },
       { "attribute": "category_id", "name": "Category", "index": 0, "help": "Choose the category that best describes this recipe.", "values": [
         { "name": "Soup", "value": 1 },
         { "name": "Main course", "value": 2 },

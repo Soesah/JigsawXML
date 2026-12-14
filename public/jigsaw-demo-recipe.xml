@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<recipe id="1" slug="tomato-soup" servings="4" preparation_time="30" category_id="1" xml:lang="en">
+<recipe id="1" slug="tomato-soup" servings="4" preparation_time="30" category_id="1" published="true" xml:lang="en">
   <title>Tomato soup</title>
   <description>
     <paragraph>A simple soup with <strong>fresh tomatoes</strong> and herbs.</paragraph>

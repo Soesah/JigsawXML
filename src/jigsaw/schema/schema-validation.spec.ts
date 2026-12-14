@@ -81,6 +81,29 @@ describe('document schema validation', () => {
 });
 
 describe('simple types', () => {
+  it('checks boolean attribute lexical values and rejects unsupported boolean constructs', () => {
+    const xsd = schema(`<xs:simpleType name="Flag"><xs:restriction base="xs:boolean"/></xs:simpleType>
+      <xs:element name="doc"><xs:complexType>
+        <xs:attribute name="flag" type="Flag" use="required"/>
+      </xs:complexType></xs:element>`);
+    for (const value of ['true', 'false', '1', '0', ' true ']) {
+      expect(() => check(xsd, `<doc flag="${value}"/>`)).not.toThrow();
+    }
+    for (const value of ['', 'TRUE', 'yes', '2', 'tr ue']) {
+      expect(() => check(xsd, `<doc flag="${value}"/>`)).toThrow(/boolean/);
+    }
+    expect(() => check(xsd, '<doc/>')).toThrow(/required/);
+    for (const constraint of ['default="true"', 'fixed="false"']) {
+      const restricted = schema(`<xs:element name="doc"><xs:complexType>
+        <xs:attribute name="flag" type="xs:boolean" ${constraint}/>
+      </xs:complexType></xs:element>`);
+      expect(() => check(restricted, '<doc/>')).toThrow(/fixed\/default/i);
+    }
+    const facets = schema(`<xs:element name="doc"><xs:complexType><xs:attribute name="flag">
+      <xs:simpleType><xs:restriction base="xs:boolean"><xs:enumeration value="true"/></xs:restriction></xs:simpleType>
+      </xs:attribute></xs:complexType></xs:element>`);
+    expect(() => check(facets, '<doc flag="true"/>')).toThrow(/unsupported boolean facet/i);
+  });
   const facets = schema(`
     <xs:simpleType name="Word"><xs:restriction base="xs:string">
       <xs:minLength value="2"/><xs:maxLength value="3"/>

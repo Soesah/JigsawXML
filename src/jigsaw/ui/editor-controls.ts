@@ -12,6 +12,8 @@ import { appendContextActions, ContextAction } from './editor-breadcrumbs';
 import logo from '../assets/front-crafter.svg';
 import { valueControl } from './value-control';
 import { matchingChoice } from '../node-config/node-configuration';
+import { SchemaType } from '../schema/definition/schema-definition';
+import { parseBooleanValue } from '../schema/definition/schema-simple-type';
 
 const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
 let nextAttributeInputId = 0;
@@ -587,8 +589,8 @@ export class EditorControls {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     });
     this.dialogs.append(panel);
-    body.append(node('p', this.label('String/integer values and supported restrictions are checked; full XSD validation is not available.',
-      'Tekst, gehele getallen en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
+    body.append(node('p', this.label('String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.',
+      'Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
     if (!fields.length) body.append(node('p', this.label('No attributes available.', 'Geen attributen beschikbaar.')));
     const form = node('form');
     const error = node('p');
@@ -618,6 +620,7 @@ export class EditorControls {
         source.focus({ preventScroll: true });
         if (source instanceof HTMLInputElement && start !== null && end !== null) source.setSelectionRange(start, end);
       }
+      return result;
     };
     let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
     const nodeOptions = this.editor.nodeConfig.getNodeValues(target.name, target.namespaceURI);
@@ -642,16 +645,26 @@ export class EditorControls {
         field.name, field.namespaceURI, field.qualifiedName);
       label.append(node('span', prettyName));
       const { control: input, extra, refresh } = valueControl(field.valueOptions, field.value, field.type, this.locale);
+      const booleanInput = input instanceof HTMLInputElement && input.type === 'checkbox' ? input : null;
+      const allowedBoolean = (value: string) => !field.valueOptions?.restrictValues ||
+        matchingChoice(field.valueOptions, value, SchemaType.Boolean) >= 0;
+      const updateDisabled = () => {
+        input.disabled = !field.editable || (!field.present && !field.required) ||
+          (!!booleanInput && !allowedBoolean(booleanInput.checked ? 'false' : 'true')) ||
+          (!!(input instanceof HTMLInputElement && input.type === 'text') && /[\r\n]/.test(field.value));
+      };
       refresh(field.value, field.present);
       controls.set(field, [input]);
-      input.disabled = !field.editable || (!field.present && !field.required) ||
-        (input instanceof HTMLInputElement && /[\r\n]/.test(field.value));
-      input.required = field.required;
-      input.addEventListener(input instanceof HTMLSelectElement ? 'change' : 'input', () => {
-        field.value = input.value;
+      updateDisabled();
+      input.required = field.required && !booleanInput;
+      input.addEventListener(input instanceof HTMLSelectElement || booleanInput ? 'change' : 'input', () => {
+        const previous = field.value;
+        field.value = booleanInput ? String(booleanInput.checked) : input.value;
         if (field.required) field.present = true;
-        update(input, field);
+        const result = update(input, field);
+        if (result && booleanInput) field.value = previous;
         refresh(field.value, field.present);
+        updateDisabled();
       });
       input.addEventListener('beforeinput', (event) => {
         const data = (event as InputEvent).data;
@@ -675,17 +688,21 @@ export class EditorControls {
         const { toggle, content } = helpToggle(this.label(`Help for ${prettyName}`, `Hulp voor ${prettyName}`), help);
         input.id = `jigsaw-attribute-input-${++nextAttributeInputId}`;
         label.htmlFor = input.id;
+        if (booleanInput) { label.classList.add('jigsaw-attribute-boolean'); label.prepend(input); }
         heading.append(label, toggle);
-        wrapper.append(heading, input, content);
+        wrapper.append(heading);
+        if (!booleanInput) wrapper.append(input);
+        wrapper.append(content);
         form.append(wrapper);
       } else {
-        label.append(input);
+        if (booleanInput) { label.classList.add('jigsaw-attribute-boolean'); label.prepend(input); }
+        else label.append(input);
         form.append(label);
       }
       form.append(extra);
       if (field.namespaceURI) form.append(node('small', field.namespaceURI));
       if (field.reason) form.append(node('small', field.reason));
-      if (field.editable && input instanceof HTMLInputElement && /[\r\n]/.test(field.value)) {
+      if (field.editable && input instanceof HTMLInputElement && input.type === 'text' && /[\r\n]/.test(field.value)) {
         form.append(node('small', this.label('Values containing line breaks cannot be edited here.',
           'Waarden met regeleinden kunnen hier niet worden bewerkt.')));
       }
@@ -696,10 +713,20 @@ export class EditorControls {
         checkbox.type = 'checkbox';
         checkbox.checked = field.present;
         checkbox.addEventListener('change', () => {
+          const previousPresent = field.present;
+          const previousValue = field.value;
           field.present = checkbox.checked;
-          input.disabled = !field.present || (input instanceof HTMLInputElement && /[\r\n]/.test(field.value));
-          update(checkbox, field);
+          if (booleanInput && field.present &&
+              (parseBooleanValue(field.value) === undefined || !allowedBoolean(field.value))) {
+            field.value = allowedBoolean('false') ? 'false' : 'true';
+          }
+          if (update(checkbox, field)) {
+            field.present = previousPresent;
+            field.value = previousValue;
+            checkbox.checked = previousPresent;
+          }
           refresh(field.value, field.present);
+          updateDisabled();
         });
         presence.append(checkbox, document.createTextNode(this.label(' Present', ' Aanwezig')));
         form.append(presence);
@@ -709,9 +736,10 @@ export class EditorControls {
     form.append(error);
     form.addEventListener('submit', (event) => event.preventDefault());
     body.append(form);
-    const initial = focusInput ?? form.querySelector<HTMLInputElement | HTMLSelectElement>('input:not(:disabled), select:not(:disabled)') ?? closeButton;
+    const initial = (focusInput && !focusInput.disabled ? focusInput : null) ??
+      form.querySelector<HTMLInputElement | HTMLSelectElement>('input:not(:disabled), select:not(:disabled)') ?? closeButton;
     initial.focus();
-    if (focusInput instanceof HTMLInputElement) focusInput.select();
+    if (initial === focusInput && focusInput instanceof HTMLInputElement && focusInput.type === 'text') focusInput.select();
   }
 
   private applyTheme(): void {

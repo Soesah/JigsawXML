@@ -6,6 +6,7 @@ export enum SchemaType {
   Number,
   Complex,
   Abstract,
+  Boolean,
 }
 
 export enum ElementType {
