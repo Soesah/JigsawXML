@@ -24,6 +24,9 @@ remain in the panel until corrected and do not change the XML.
 Node configuration can supply labeled value choices, including restrictive
 category selects or advisory suggestions. Existing unlisted values remain
 intact and are clearly marked. See [value configuration](src/jigsaw/readme.md#labeled-values-and-restrictions).
+Raw, uniquely marked attribute displays (including recipe servings/time) are
+editable directly, with schema/configured-choice checks and caret-aware history.
+Invalid drafts never replace saved XML; see [stylesheet mappings](src/jigsaw/readme.md).
 Blocked edits show an accessible warning at the editor's bottom right for two
 seconds; unexpected edit failures use an error notification. Public error events
 continue to be emitted.

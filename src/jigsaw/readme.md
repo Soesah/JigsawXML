@@ -200,11 +200,32 @@ Use the Present checkbox to add or remove editable optional attributes;
 required and read-only attributes cannot be removed.
 
 Stylesheets can mark a rendered value with
-`data-jigsaw-edit-attribute="local-name"` to open that attribute in the panel.
+`data-jigsaw-edit-attribute="local-name"` to edit that attribute directly:
+
+```xml
+<span data-jigsaw-edit-attribute="servings"><xsl:value-of select="@servings"/></span>
+```
+
 The nearest mapped ancestor must identify its owning XML element. For a
 namespaced attribute, also set `data-jigsaw-edit-attribute-namespace` to its
 namespace URI. Only present, supported attributes without line breaks become
-interactive; the displayed content itself is not edited as XML text.
+interactive. A unique plain-text marker whose text exactly equals the raw XML
+attribute becomes a labeled text input, or a select for restricted configured
+choices. Keep units, labels and generated text outside the marker. Duplicate,
+transformed or nested displays retain the attribute-panel button instead of
+guessing how to reverse the transformation. Missing/read-only attributes remain
+noninteractive; fixed/default declarations are still unsupported at load.
+
+Valid input updates the XML immediately, preserving namespaces and lexical
+values. Schema/configuration-invalid intermediate input stays local, is marked
+invalid and reports an edit warning; it never enters saved XML or undo history.
+Escape or leaving the field discards an invalid draft. Optional empty string
+values remain present attributes; use the panel to remove them. Composition is
+deferred until it ends. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (or Ctrl/Cmd+Y) use editor
+history and restore the attribute caret; Ctrl/Cmd+Enter saves only when the
+current draft is valid. Other native input shortcuts retain browser behavior.
+The recipe's servings/time attributes are strings in its XSD, so time labels
+such as `30 min` remain valid; integer schemas enforce integer lexical values.
 
 For structured repeating items, `splitItems` can map `container`, `item` and
 direct `content` child element names (each with an optional `namespaceURI`).

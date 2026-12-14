@@ -21,7 +21,7 @@ import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
-import { AttributeValue, attributeSignature, buildAttributes } from './document/attribute-edit';
+import { AttributeField, AttributeValue, attributeFields, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
 import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
 import { validateDocument } from './schema/schema-validation';
@@ -38,6 +38,7 @@ export interface EditorSelection {
   id: string;
   offset: number;
   selectionEnd?: number;
+  attribute?: { name: string; namespaceURI: string | null };
 }
 
 interface EditorSnapshot {
@@ -771,7 +772,8 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
-  public editAttributes(node: ComplexNode, values: AttributeValue[], original: string, selection: EditorSelection | null): string | null {
+  public editAttributes(node: ComplexNode, values: AttributeValue[], original: string, selection: EditorSelection | null,
+    afterSelection: EditorSelection | null = selection): string | null {
     const current = this.liveNode(node);
     if (!current || attributeSignature(current) !== original) {
       return 'This element or its attributes have changed. Reopen the panel.';
@@ -785,9 +787,22 @@ export class JigsawEditor extends EventEmitter {
     this.recordHistory(snapshot);
     node.setAttributes(result.attributes);
     this.emit('editError', null);
-    const target = selection && this.document.root.getComplexNode(selection.id) ? selection : { id: node.uuid, offset: 0 };
+    const target = afterSelection && this.document.root.getComplexNode(afterSelection.id) ? afterSelection : { id: node.uuid, offset: 0 };
     this.emit('changedDocument', target);
     return null;
+  }
+
+  public setAttributeValue(node: ComplexNode, field: AttributeField, value: string,
+    before: EditorSelection, after: EditorSelection): string | null {
+    if (!this.liveNode(node)) return 'This element has changed. Reopen the editor.';
+    const fields = attributeFields(node, this.nodeConfig).filter(item => item.editable);
+    const current = fields.find(item => item.name === field.name && item.namespaceURI === field.namespaceURI);
+    if (!current?.present || current.value !== field.value) return 'This attribute has changed. Reopen the editor.';
+    const values = fields.map(item => ({
+      name: item.name, namespaceURI: item.namespaceURI, present: item.present,
+      value: item === current ? value : item.value,
+    }));
+    return this.editAttributes(node, values, attributeSignature(node), before, after);
   }
 
   public setNodeValue(node: ComplexNode, value: string, selection: EditorSelection | null): string | null {
@@ -961,6 +976,19 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public captureSelection(): EditorSelection | null {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    if ((active instanceof HTMLInputElement || active instanceof HTMLSelectElement) &&
+        active.dataset.jigsawAttributeOwner && active.dataset.jigsawAttributeName) {
+      if (!this.document.root.getComplexNode(active.dataset.jigsawAttributeOwner)) return null;
+      return {
+        id: active.dataset.jigsawAttributeOwner,
+        attribute: { name: active.dataset.jigsawAttributeName, namespaceURI: active.dataset.jigsawAttributeNamespace || null },
+        offset: active instanceof HTMLInputElement ? active.selectionStart ?? 0 : 0,
+        ...(active instanceof HTMLInputElement && active.selectionStart !== active.selectionEnd
+          ? { selectionEnd: active.selectionEnd ?? 0 } : {}),
+      };
+    }
     const selection = document.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
     const element = range?.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
@@ -998,8 +1026,10 @@ export class JigsawEditor extends EventEmitter {
     const target = snapshot.selection ?? { id: snapshot.root.uuid, offset: 0 };
     const node = this.document.root.getComplexNode(target.id) ?? this.document.root;
     this.emit('changedFocus', node);
-    const length = this.textValue(node).length;
-    this.emit('changedDocument', { id: node.uuid, offset: Math.min(target.offset, length),
+    const length = target.attribute
+      ? node.attributes.find(attribute => attribute.name.split(':').pop() === target.attribute!.name &&
+        attribute.namespaceURI === target.attribute!.namespaceURI)?.value.length ?? 0 : this.textValue(node).length;
+    this.emit('changedDocument', { id: node.uuid, ...(target.attribute ? { attribute: target.attribute } : {}), offset: Math.min(target.offset, length),
       ...(target.selectionEnd === undefined ? {} : { selectionEnd: Math.min(target.selectionEnd, length) }) });
     this.emit('changedHistory');
   }
@@ -1200,6 +1230,12 @@ export class JigsawEditor extends EventEmitter {
     if (result.documentElement.namespaceURI !== 'http://www.w3.org/1999/XSL/Transform' ||
         !['stylesheet', 'transform'].includes(result.documentElement.localName)) {
       throw new Error('Failed to enrich the XSL stylesheet: the result is not an XSL stylesheet.');
+    }
+    // Firefox drops declarations used only in XPath expressions during enrichment.
+    for (const attribute of Array.from(xsl.documentElement.attributes)) {
+      if (attribute.namespaceURI === 'http://www.w3.org/2000/xmlns/') {
+        result.documentElement.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
+      }
     }
     result.documentElement.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:editor', EDITOR_NAMESPACE);
     return result;

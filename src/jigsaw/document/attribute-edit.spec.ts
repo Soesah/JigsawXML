@@ -28,6 +28,47 @@ const values = (editor: JigsawEditor): AttributeValue[] =>
     .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
 
 describe('attribute editing', () => {
+  it('edits a direct namespaced attribute with distinct before/after caret history and live validation', () => {
+    const xml = '<d:doc xmlns:d="urn:doc" d:id="123" xml:lang="en" note="unchanged"/>';
+    const editor = make(xml);
+    const original = editor.document.root;
+    const field = attributeFields(original).find(item => item.name === 'id')!;
+    const before = { id: original.uuid, attribute: { name: 'id', namespaceURI: 'urn:doc' }, offset: 1, selectionEnd: 2 };
+    const after = { ...before, offset: 2, selectionEnd: 2 };
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    expect(editor.setAttributeValue(original, field, '', before, after)).toContain('integer');
+    expect(editor.canUndo).toBe(false);
+    expect(editor.setAttributeValue(original, field, '+0023', before, after)).toBeNull();
+    expect(changed).toHaveBeenLastCalledWith({ name: 'changedDocument', data: after });
+    expect(editor.document.getXML().documentElement.getAttributeNS('urn:doc', 'id')).toBe('+0023');
+    expect(editor.document.getXML().documentElement.getAttribute('note')).toBe('unchanged');
+    expect(editor.setAttributeValue(original, field, '99', before, after)).toContain('changed');
+    editor.undo();
+    expect(changed).toHaveBeenLastCalledWith({ name: 'changedDocument', data: before });
+    expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(xml);
+    expect(editor.setAttributeValue(original, field, '99', before, after)).toContain('changed');
+    editor.redo();
+    expect(editor.document.getXML().documentElement.getAttributeNS('urn:doc', 'id')).toBe('+0023');
+  });
+
+  it('rechecks direct choices and preserves unedited namespaced attributes', () => {
+    const editor = make('<d:doc xmlns:d="urn:doc" d:id="1" note="original" xml:lang="en"/>');
+    editor.nodeConfig = new NodeConfiguration([{ node: 'doc', namespaceURI: 'urn:doc', name: 'Document', attributes: [
+      { attribute: 'id', namespaceURI: 'urn:doc', name: 'ID', values: [{ name: 'One', value: 1 }, { name: 'Two', value: 2 }] },
+    ] }]);
+    const root = editor.document.root;
+    const fields = attributeFields(root, editor.nodeConfig);
+    const selection = { id: root.uuid, offset: 0 };
+    expect(editor.setAttributeValue(root, fields.find(field => field.name === 'id')!, '3', selection, selection))
+      .toContain('configured');
+    expect(editor.canUndo).toBe(false);
+    expect(editor.setAttributeValue(root, fields.find(field => field.name === 'note')!, 'new', selection, selection)).toBeNull();
+    expect(editor.document.getXML().documentElement.getAttributeNS('urn:doc', 'id')).toBe('1');
+    expect(editor.setAttributeValue(root, fields.find(field => field.name === 'tag')!, 'new', selection, selection)).toContain('changed');
+    expect(editor.setAttributeValue(root, fields.find(field => field.name === 'fixed')!, 'new', selection, selection)).toContain('changed');
+  });
+
   it('restricts configured choices by expanded name without changing unlisted existing values or their lexical form', () => {
     const xml = '<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" note="old"/>';
     const editor = make(xml);

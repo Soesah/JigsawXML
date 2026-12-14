@@ -2,6 +2,7 @@ import { ComplexDocument } from '../document/complex-document';
 import { parseXMLDocument } from '../util/dom.util';
 import { DOMRenderer, DOMRendererHandlers } from './dom-renderer';
 import { ComplexNode } from '../document/elements/complex-node';
+import { NodeConfiguration } from '../node-config/node-configuration';
 
 const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="doc"><xs:complexType><xs:sequence>
@@ -106,4 +107,53 @@ it('does not expose fixed or unknown attributes as interactive controls', () => 
   expect(missing.hasAttribute('role')).toBe(false);
   valid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   expect(handlers.editAttribute).toHaveBeenCalledWith(model.root, expect.objectContaining({ name: 'servings', value: '4' }));
+});
+
+it('directly edits only a unique, plain, exact attribute display', () => {
+  const { root, handlers, render } = setup();
+  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn() };
+  const output = render(`<main><?editor-id ${root.uuid}?><span data-jigsaw-edit-attribute="id">one</span></main>`);
+  const input = output.querySelector('input')!;
+  expect(input.value).toBe('one');
+  expect(input.getAttribute('aria-label')).toBe('Edit id');
+  expect(output.querySelector('[role="button"]')).toBeNull();
+  input.value = 'two';
+  input.dispatchEvent(new Event('input'));
+  expect(handlers.directAttribute.change).toHaveBeenCalledWith(root,
+    expect.objectContaining({ name: 'id' }), 'two',
+    expect.objectContaining({ attribute: { name: 'id', namespaceURI: null } }),
+    expect.objectContaining({ attribute: { name: 'id', namespaceURI: null } }));
+  expect(handlers.editAttribute).not.toHaveBeenCalled();
+
+  for (const display of [
+    '<span data-jigsaw-edit-attribute="id">ONE</span>',
+    '<span data-jigsaw-edit-attribute="id"><b>one</b></span>',
+    '<span data-jigsaw-edit-attribute="id">one</span><span data-jigsaw-edit-attribute="id">one</span>',
+    `<span data-jigsaw-edit-attribute="id"><?editor-id ${root.uuid}?>one</span>`,
+  ]) {
+    const unsafe = render(`<main><?editor-id ${root.uuid}?>${display}</main>`);
+    expect(unsafe.querySelector('input,select')).toBeNull();
+    expect(unsafe.querySelector('[role="button"]')).not.toBeNull();
+  }
+});
+
+it('uses a select for configured direct choices without changing an unlisted original value', () => {
+  const { handlers } = setup();
+  const model = new ComplexDocument(parseXMLDocument('<doc id="one"><p>Hello <b>world</b></p></doc>'),
+    parseXMLDocument(schema));
+  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn() };
+  const config = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'id', name: 'Identifier', values: [{ name: 'Second', value: 'two' }] },
+  ] }]);
+  const output = new DOMRenderer(model).render(parseXMLDocument(`<main><?editor-id ${model.root.uuid}?>
+    <span data-jigsaw-edit-attribute="id">one</span></main>`).documentElement, handlers, config);
+  const select = output.querySelector('select')!;
+  expect(select.value).toBe('one');
+  expect(select.selectedOptions[0].disabled).toBe(true);
+  expect(output.textContent).toContain('preserved until you choose another');
+  select.value = 'two';
+  select.dispatchEvent(new Event('change'));
+  expect(handlers.directAttribute.change).toHaveBeenCalledWith(model.root,
+    expect.objectContaining({ name: 'id' }), 'two', expect.any(Object), expect.any(Object));
+  expect(model.root.attributes[0].value).toBe('one');
 });

@@ -22,6 +22,7 @@ export class EditorControls {
   private content: HTMLElement | null = null;
   private context: ComplexNode | null = null;
   private locale: 'en' | 'nl' = 'en';
+  get language(): 'en' | 'nl' { return this.locale; }
   private theme: 'system' | 'light' | 'dark' = 'system';
   private spellcheck = true;
   private showWords = false;

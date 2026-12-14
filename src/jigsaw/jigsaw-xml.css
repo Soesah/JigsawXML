@@ -140,6 +140,8 @@ jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-presence { display: flex; a
 jigsaw-xml .jigsaw-attribute-panel form { display: grid; gap: 10px; }
 jigsaw-xml .jigsaw-attribute-panel input[type="text"], jigsaw-xml .jigsaw-attribute-panel select { width: 100%; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: inherit; }
 jigsaw-xml .jigsaw-attribute-panel [role="alert"] { color: var(--error); }
+jigsaw-xml .jigsaw-content .jigsaw-direct-attribute { font: inherit; color: inherit; background: transparent; padding: 1px 3px; border: 1px solid var(--border-subtle); border-radius: 4px; max-width: 100%; }
+jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"] { border-color: var(--error); outline-color: var(--error); }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-dialog-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; padding: 6px; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-dialog-close svg { width: 18px; height: 18px; }
 jigsaw-xml dialog {

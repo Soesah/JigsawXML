@@ -140,6 +140,94 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('edits displayed servings/time directly with draft validation, caret history and shortcut save', async ({ localPage: page }) => {
+      const schema = await page.evaluate(async () => (await (await fetch('/recipe.xsd')).text())
+        .replace(/name="(servings|preparation_time)" type="xs:string"/g, 'name="$1" type="xs:integer"'));
+      await mount(page, { xml: recipe('Fresh.'), schema });
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
+      const time = page.getByRole('textbox', { name: 'Edit Preparation time', exact: true });
+      await expect(servings).toHaveValue('2');
+      await servings.fill('24');
+      await expect(servings).toBeFocused();
+      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(2);
+      expect(await save(page)).toContain('servings="24"');
+      await servings.press('ArrowLeft');
+      await page.keyboard.type('0');
+      await expect(servings).toHaveValue('204');
+      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(2);
+      await servings.press('ControlOrMeta+z');
+      await expect(servings).toHaveValue('24');
+      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(1);
+      await servings.press('ControlOrMeta+Shift+z');
+      await expect(servings).toHaveValue('204');
+      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(2);
+      const beforeSave = await page.evaluate(() => window.harness.saves.length);
+      await servings.press('ControlOrMeta+Enter');
+      expect(await page.evaluate(() => window.harness.saves.length)).toBe(beforeSave + 1);
+      await servings.fill('-');
+      await expect(servings).toHaveAttribute('aria-invalid', 'true');
+      expect(await save(page)).toContain('servings="204"');
+      const rejectedSave = await page.evaluate(() => window.harness.saves.length);
+      await servings.press('ControlOrMeta+Enter');
+      expect(await page.evaluate(() => window.harness.saves.length)).toBe(rejectedSave);
+      await servings.press('Escape');
+      await expect(servings).toHaveValue('204');
+      await time.fill('45');
+      expect(await save(page)).toContain('preparation_time="45"');
+      await expect(page.locator('.jigsaw-attribute-panel')).toHaveCount(0);
+      await expect(time).toBeFocused();
+      await time.fill('bad');
+      await servings.focus();
+      await expect(time).toHaveValue('45');
+      const errors = await page.evaluate(() => window.harness.errors);
+      expect(errors.length).toBeGreaterThan(0);
+      expect(errors.every(error => error.phase === 'edit' && /integer|not applied/.test(error.message))).toBe(true);
+    });
+
+    test('direct attribute composition commits once and namespaced choices use labels without changing other attributes', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:direct">
+        <xs:element name="doc"><xs:complexType>
+          <xs:attribute name="value" type="xs:integer" form="qualified" use="required"/>
+          <xs:attribute name="value" type="xs:integer" use="required"/>
+        </xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+        xmlns:d="urn:direct" xmlns="http://www.w3.org/1999/xhtml">
+        <xsl:output method="xml"/>
+        <xsl:template match="d:doc"><main>
+          <span data-jigsaw-edit-attribute="value" data-jigsaw-edit-attribute-namespace="urn:direct"><xsl:value-of select="@d:value"/></span>
+          <span data-jigsaw-edit-attribute="value"><xsl:value-of select="@value"/></span>
+        </main></xsl:template></xsl:stylesheet>`;
+      await mount(page, { xml: '<d:doc xmlns:d="urn:direct" d:value="99" value="12"/>', schema, stylesheet,
+        config: [{ node: 'doc', namespaceURI: 'urn:direct', name: 'Document', attributes: [
+          { attribute: 'value', namespaceURI: 'urn:direct', name: 'Choice', values: [{ name: 'One', value: 1 }, { name: 'Two', value: 2 }] },
+          { attribute: 'value', name: 'Count' },
+        ] }] });
+      const select = page.getByRole('combobox', { name: 'Edit Choice', exact: true });
+      await expect(select).toHaveValue('99');
+      await expect(select.locator('option:checked')).toBeDisabled();
+      expect(await save(page)).toContain('d:value="99"');
+      await select.selectOption({ label: 'Two' });
+      await expect(select).toBeFocused();
+      expect(await save(page)).toContain('d:value="2"');
+      const input = page.getByRole('textbox', { name: 'Edit Count', exact: true });
+      await input.focus();
+      await input.evaluate(element => {
+        const input = element as HTMLInputElement;
+        input.select();
+        input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        input.value = '34';
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+      });
+      expect(await save(page)).toContain('value="12"');
+      await input.dispatchEvent('compositionend', { data: '34' });
+      expect(await save(page)).toContain('value="34"');
+      await input.press('ControlOrMeta+z');
+      await expect(input).toHaveValue('12');
+      await input.press('ControlOrMeta+z');
+      await expect(select).toHaveValue('99');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('preserves XML metadata, namespaces and edited CDATA through history', async ({ localPage: page }) => {
       const xml = '<?before one?><!--before--><recipe xmlns:q="urn:metadata" id="1" slug="soup" servings="2" preparation_time="3" category_id="4" xml:lang="en">' +
         '<title><![CDATA[Tomato <soup>]]></title><!--inside--><?note data?><description><paragraph>Fresh.</paragraph></description>' +

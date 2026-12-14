@@ -6,6 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added direct editing of exact mapped attribute displays, including configured selects, invalid-draft protection, composition, caret-aware undo/redo and keyboard save; transformed/ambiguous displays retain the panel fallback.
+- Preserved stylesheet-root namespace bindings used only in XPath expressions when Firefox enriches XSLT.
 - Added namespace-aware attribute panel `index` configuration with stable, display-only ordering; XML attribute order remains unchanged.
 - Added typed, namespace-aware labeled choices and optional suggestions for simple node/attribute values, schema-checked restriction enforcement, preserved unlisted values and immediate select-based editing/history.
 - Added a unified checked-artifact GitHub Actions test/release pipeline with npm trusted publishing, GitHub Packages, explicit partial-release recovery and package regressions; renamed the approved public package to `@soesah/jigsaw-xml`.

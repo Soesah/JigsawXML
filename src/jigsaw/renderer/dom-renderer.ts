@@ -3,6 +3,8 @@ import { ComplexNode } from '../document/elements/complex-node';
 import { isElement, isText } from '../document/elements/complex-node-base';
 import { AttributeField, attributeFields } from '../document/attribute-edit';
 import { SchemaType } from '../schema/definition/schema-definition';
+import { NodeConfiguration } from '../node-config/node-configuration';
+import { directAttribute, DirectAttributeHandlers } from '../ui/direct-attribute';
 
 export interface DOMRendererHandlers {
   keydown: (event: KeyboardEvent) => void;
@@ -13,16 +15,34 @@ export interface DOMRendererHandlers {
   compositionEnd: () => void;
   editAttribute: (node: ComplexNode, field: AttributeField) => void;
   attributeLabel: (node: ComplexNode, field: AttributeField) => string;
+  directAttribute?: DirectAttributeHandlers;
+  locale?: 'en' | 'nl';
 }
 
 export class DOMRenderer {
   constructor(private readonly model: ComplexDocument) {}
 
-  render(root: Element, handlers: DOMRendererHandlers): Element {
+  render(root: Element, handlers: DOMRendererHandlers, config?: NodeConfiguration): Element {
     const counts = new Map<string, number>();
+    const attributeCounts = new Map<string, number>();
+    const owner = (node: Element): ComplexNode | null => {
+      let ancestor = node.parentElement;
+      while (ancestor) {
+        const id = this.nodeId(ancestor);
+        if (id) return this.model.root.getComplexNode(id) ?? null;
+        ancestor = ancestor.parentElement;
+      }
+      return null;
+    };
+    const attributeKey = (node: Element) => JSON.stringify([owner(node)?.uuid,
+      node.getAttribute('data-jigsaw-edit-attribute'), node.getAttribute('data-jigsaw-edit-attribute-namespace') || null]);
     const count = (element: Element) => {
       const id = this.nodeId(element);
       if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+      if (element.hasAttribute('data-jigsaw-edit-attribute')) {
+        const key = attributeKey(element);
+        attributeCounts.set(key, (attributeCounts.get(key) ?? 0) + 1);
+      }
       Array.from(element.children).forEach(count);
     };
     count(root);
@@ -52,19 +72,25 @@ export class DOMRenderer {
       }
       const attributeName = node.getAttribute('data-jigsaw-edit-attribute');
       if (attributeName) {
-        let ancestor = node.parentElement;
-        let model: ComplexNode | null = null;
-        while (ancestor && !model) {
-          const ancestorId = this.nodeId(ancestor);
-          if (ancestorId) model = this.model.root.getComplexNode(ancestorId);
-          ancestor = ancestor.parentElement;
-        }
-        const field = model && attributeFields(model).find((candidate) =>
+        const model = owner(node);
+        const field = model && attributeFields(model, config).find((candidate) =>
           candidate.name === attributeName &&
           candidate.namespaceURI === (node.getAttribute('data-jigsaw-edit-attribute-namespace') || null) &&
           candidate.editable && candidate.present && !/[\r\n]/.test(candidate.value));
         if (model && field) {
           const target = model;
+          if (handlers.directAttribute && !id &&
+              attributeCounts.get(attributeKey(node)) === 1 && node.textContent === field.value &&
+              Array.from(node.childNodes).every(child =>
+                child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) &&
+              element instanceof HTMLElement && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(element.tagName)) {
+            const { control, extra } = directAttribute(target, field, handlers.attributeLabel(target, field),
+              handlers.directAttribute, handlers.locale ?? 'en');
+            element.setAttribute('contenteditable', 'false');
+            element.classList.add('jigsaw-attribute-value');
+            element.append(control, extra);
+            return element;
+          }
           const edit = () => handlers.editAttribute(target, field);
           element.setAttribute('role', 'button');
           element.setAttribute('tabindex', '0');

@@ -1,4 +1,4 @@
-import { JigsawEditor } from './jigsaw-editor';
+import { EditorSelection, JigsawEditor } from './jigsaw-editor';
 import { EditorEvent } from './core/event-emitter';
 import { DOMRenderer } from './renderer/dom-renderer';
 import { ComplexNode } from './document/elements/complex-node';
@@ -25,6 +25,8 @@ export class JigsawXML extends HTMLElement {
   private generation = 0;
   private scheduled = false;
   private selectionListener = () => {
+    const active = document.activeElement;
+    if (active instanceof Element && active.matches('[data-jigsaw-attribute-owner]') && this.content?.contains(active)) return;
     const selection = document.getSelection();
     if (selection?.anchorNode && this.content?.contains(selection.anchorNode)) {
       this.editor?.handleSelectionChange(new Event('selectionchange'));
@@ -178,9 +180,16 @@ export class JigsawXML extends HTMLElement {
         compositionStart: editor.handleCompositionStart.bind(editor),
         compositionEnd: editor.handleCompositionEnd.bind(editor),
         editAttribute: (node: ComplexNode, field: AttributeField) => controls.openAttributes(node, field),
-        attributeLabel: (node, field) => `Edit ${editor.nodeConfig.getAttributePrettyName(
+        attributeLabel: (node, field) => `${controls.language === 'nl' ? 'Bewerk' : 'Edit'} ${editor.nodeConfig.getAttributePrettyName(
           node.name, node.namespaceURI, field.name, field.namespaceURI, field.qualifiedName)}`,
-      });
+        directAttribute: {
+          change: (node, field, value, before, after) => editor.setAttributeValue(node, field, value, before, after),
+          command: command => { if (command === 'save') editor.save(); else editor[command](); },
+          focus: node => editor.emit('changedFocus', node),
+          error: message => editor.emit('editError', message),
+        },
+        locale: controls.language,
+      }, editor.nodeConfig);
       this.content.replaceChildren(element);
       this.renderAlert?.remove();
       this.renderAlert = null;
@@ -197,8 +206,20 @@ export class JigsawXML extends HTMLElement {
     }
   }
 
-  private restoreSelection(data: { id: string; offset: number; selectionEnd?: number;
+  private restoreSelection(data: EditorSelection & {
     caretBoundary?: { id: string; side: 'before' | 'after' } }): boolean {
+    if (data.attribute) {
+      const inputs = Array.from(this.content?.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-jigsaw-attribute-owner]') ?? [])
+        .filter(input => input.dataset.jigsawAttributeOwner === data.id &&
+          input.dataset.jigsawAttributeName === data.attribute!.name &&
+          (input.dataset.jigsawAttributeNamespace || null) === data.attribute!.namespaceURI);
+      if (inputs.length !== 1) return false;
+      const input = inputs[0];
+      input.focus();
+      if (input instanceof HTMLInputElement) input.setSelectionRange(
+        Math.min(data.offset, input.value.length), Math.min(data.selectionEnd ?? data.offset, input.value.length));
+      return true;
+    }
     const elements = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])
       .filter((candidate) => candidate.dataset.editorNodeId === data.id);
     if (elements.length !== 1) return false;
