@@ -7,6 +7,7 @@ Dates are commit dates, not release dates.
 ## Unreleased
 
 - Declared the editor XPath namespace explicitly in enriched stylesheets for Firefox's native XSLT compiler.
+- Accepted WebKit's trailing placeholder break after plain-text input without treating it as XML or permitting unmapped line-break edits.
 
 - Added cross-inline selections and partial-format toggling within a mapped block, plus deferred, single-history-action IME composition at formatting boundaries.
 

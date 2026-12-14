@@ -96,3 +96,23 @@ it('allows transient invalid composition text but validates the complete value b
   editor.undo();
   expect(model.getXML().documentElement.textContent).toBe('good');
 });
+
+it('accepts a browser trailing placeholder after typing but rejects unmapped line breaks', () => {
+  const model = new ComplexDocument(parseXMLDocument('<value>good</value>'), parseXMLDocument(schema));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document: model, subscribers: [] });
+  const element = document.createElement('span');
+  element.dataset.editorNodeId = model.root.uuid;
+  element.addEventListener('input', event => editor.handleInput(event));
+  element.innerHTML = 'best<br>';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'best' }));
+  expect(model.getXML().documentElement.textContent).toBe('best');
+  editor.undo();
+  element.innerHTML = 'no<br>pe';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertText' }));
+  expect(model.getXML().documentElement.textContent).toBe('good');
+  element.innerHTML = 'bad<br>';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertLineBreak' }));
+  expect(model.getXML().documentElement.textContent).toBe('good');
+  expect(editor.canUndo).toBe(false);
+});

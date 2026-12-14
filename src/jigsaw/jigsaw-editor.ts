@@ -221,10 +221,10 @@ export class JigsawEditor extends EventEmitter {
       this.compositionElement = element;
       return;
     }
-    this.commitInput(element);
+    this.commitInput(element, evt instanceof InputEvent ? evt.inputType : '');
   }
 
-  private commitInput(el: HTMLElement): void {
+  private commitInput(el: HTMLElement, inputType: string): void {
     const id = el.getAttribute('data-editor-node-id');
     if (!id) return;
     const node = this.document.getComplexNode(id);
@@ -239,7 +239,9 @@ export class JigsawEditor extends EventEmitter {
       for (const child of Array.from(dom.childNodes)) {
         if (child.nodeType === Node.TEXT_NODE) {
           text += child.textContent ?? '';
-        } else if (child instanceof Element && child.tagName === 'BR' && dom.childNodes.length === 1) {
+        } else if (child instanceof Element && child.tagName === 'BR' && !child.hasAttributes() &&
+            (dom.childNodes.length === 1 || (child === dom.lastChild &&
+              ['insertText', 'insertReplacementText', 'insertCompositionText', 'insertFromPaste'].includes(inputType)))) {
           continue;
         } else if (child instanceof Element) {
           const index = elements.findIndex((element, i) =>
@@ -384,7 +386,7 @@ export class JigsawEditor extends EventEmitter {
     this.compositionElement = null;
     this.inputTarget = null;
     if (element) {
-      this.commitInput(element);
+      this.commitInput(element, 'insertCompositionText');
       const id = element.getAttribute('data-editor-node-id');
       const node = id && this.document.root.getComplexNode(id);
       if (node) this.emit('changedFocus', node);
@@ -428,7 +430,8 @@ export class JigsawEditor extends EventEmitter {
     range.collapse(true);
     selection.removeAllRanges();
     selection.addRange(range);
-    this.handleInput({ currentTarget: element, stopPropagation() {} } as unknown as Event);
+    this.inputTarget = null;
+    this.commitInput(element, 'insertFromPaste');
   }
 
   private inlinePlan(role: InlineRole): InlinePlan | null {
