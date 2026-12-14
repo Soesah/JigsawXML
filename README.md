@@ -47,6 +47,32 @@ Include `dist/lib/jigsaw.css` as well as importing the component. The editor loa
 `xslt-polyfill` only when native XSLT is unavailable.
 Neither the component nor its build tooling requires a UI framework.
 
+### Browser tests
+
+```sh
+npm run test:e2e
+```
+
+If Playwright reports missing browsers, install its matching browser builds with
+`npx playwright install chromium firefox webkit` (Linux CI also uses `--with-deps`).
+Use `npm run test:e2e -- --project=chromium` for a smaller local run.
+The default Chromium, Firefox and WebKit matrix follows JigsawMD.
+
+Playwright builds and consumes `dist/lib`, not Vite's source modules. Its isolated
+fixture serves only local assets on **127.0.0.1:4187**, refuses an occupied port,
+never reuses an existing server, and shuts down its own server afterward.
+Tests reject external network requests and root-level enrichment stylesheet
+requests. They cover recipe edits/save/history, real DOM selection and formatting,
+keyboard focus/find/save, XML metadata/CDATA, schema-constrained text/attribute
+edits and initialization errors. Each runs
+with forced `xslt-polyfill` fallback and, where available, native XSLT; unavailable
+native processors are explicitly skipped. Cross-inline selection/replacement and
+synthetic composition at a formatting boundary are covered; synthetic events do
+not establish native OS-level IME compatibility.
+Failure screenshots and traces live in `node_modules/.cache/playwright-results`;
+open a trace with `npx playwright show-trace <path-to-trace.zip>`.
+CI runs the unit tests, typecheck, complete build and all three browser projects.
+
 ## Integrate
 
 Import the package once to register `<jigsaw-xml>`, then set its properties

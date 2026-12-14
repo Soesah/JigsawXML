@@ -21,12 +21,14 @@
     "build:lib": "vite build --config vite.lib.config.mts",
     "build:types": "tsc -p tsconfig.build.json --declaration --emitDeclarationOnly --outDir dist/types",
     "typecheck": "tsc --noEmit",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "xslt-polyfill": "1.0.39"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.0.0",
     "jest": "^30.5.2",

@@ -1,0 +1,315 @@
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import type { JigsawXML } from '../src/jigsaw/jigsaw-xml';
+
+type Harness = {
+  saves: { xml: string; bubbles: boolean; composed: boolean }[];
+  errors: { message: string; phase: string }[];
+  readyCount: number;
+  mount(overrides?: { xml?: string; schema?: string; stylesheet?: string; config?: unknown }): Promise<'ready' | 'error'>;
+};
+
+declare global {
+  interface Window {
+    harness: Harness;
+    hadNativeXslt: boolean;
+    xsltPolyfillInstalled?: boolean;
+  }
+}
+
+const test = base.extend<{ localPage: Page }>({
+  localPage: async ({ page, baseURL }, use) => {
+    const unexpected: string[] = [];
+    const errors: string[] = [];
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== baseURL || url.pathname === '/editor-xsl-transform.xsl') {
+        unexpected.push(url.href);
+        return route.abort();
+      }
+      return route.continue();
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+    await use(page);
+    expect(unexpected, 'No external services or host-provided enrichment stylesheet').toEqual([]);
+    expect(errors, 'No uncaught browser errors').toEqual([]);
+  },
+});
+
+async function mount(page: Page, overrides?: Parameters<Harness['mount']>[0]): Promise<void> {
+  const initialized = await page.evaluate(async (overrides) => ({
+    outcome: await window.harness.mount(overrides),
+    errors: window.harness.errors,
+  }), overrides);
+  expect(initialized).toEqual({ outcome: 'ready', errors: [] });
+}
+
+async function save(page: Page): Promise<string> {
+  return page.locator('jigsaw-xml').evaluate((element) => {
+    (element as JigsawXML).save();
+    return window.harness.saves.at(-1)!.xml;
+  });
+}
+
+async function selectText(locator: Locator, start: number, end: number): Promise<void> {
+  await locator.evaluate((element, offsets) => {
+    (element as HTMLElement).focus();
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walker.nextNode()) texts.push(walker.currentNode as Text);
+    const boundary = (offset: number): [Node, number] => {
+      for (const text of texts) {
+        if (offset <= text.length) return [text, offset];
+        offset -= text.length;
+      }
+      throw new Error('Selection offset exceeds rendered text');
+    };
+    const range = document.createRange();
+    range.setStart(...boundary(offsets.start));
+    range.setEnd(...boundary(offsets.end));
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  }, { start, end });
+}
+
+const recipe = (paragraph: string): string =>
+  '<recipe id="1" slug="soup" servings="2" preparation_time="3" category_id="4">' +
+  `<title>Soup</title><description><paragraph>${paragraph}</paragraph></description></recipe>`;
+
+for (const processor of ['fallback', 'native'] as const) {
+  test.describe(`${processor} XSLT`, () => {
+    test.beforeEach(async ({ localPage: page }) => {
+      await page.addInitScript((forceFallback) => {
+        window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+        if (forceFallback) {
+          Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+        }
+      }, processor === 'fallback');
+      await page.goto('/e2e/fixture.html');
+      test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+        'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    });
+
+    test('edits the recipe, saves model XML, and undoes/redoes browser input', async ({ localPage: page }) => {
+      await mount(page);
+      if (processor === 'fallback') {
+        expect(await page.evaluate(() => window.xsltPolyfillInstalled)).toBe(true);
+      } else {
+        expect(await page.evaluate(() => !!window.xsltPolyfillInstalled)).toBe(false);
+      }
+      const title = page.locator('.jigsaw-content h2');
+      await expect(title).toHaveAttribute('contenteditable', 'true');
+      await selectText(title, 0, 'Tomato soup'.length);
+      await page.keyboard.insertText('Roasted tomato soup');
+      await expect(title).toHaveText('Roasted tomato soup');
+      const edited = await save(page);
+      expect(edited).toContain('<title>Roasted tomato soup</title>');
+      expect(edited).toContain('<strong>fresh tomatoes</strong>');
+      expect(edited).toContain('xml:lang="en"');
+      expect(edited).not.toContain('node-id');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(title).toHaveText('Tomato soup');
+      expect(await save(page)).toContain('<title>Tomato soup</title>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(title).toHaveText('Roasted tomato soup');
+      expect(await save(page)).toContain('<title>Roasted tomato soup</title>');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('formats a real selection and restores keyboard focus before shortcut save/find', async ({ localPage: page }) => {
+      await mount(page);
+      const paragraph = page.locator('.description p').nth(1);
+      await selectText(paragraph, 0, 5);
+      await expect(page.getByRole('button', { name: 'Bold', exact: true })).toBeEnabled();
+      await page.getByRole('button', { name: 'Bold', exact: true }).click();
+      expect(await save(page)).toContain('<paragraph><strong>Serve</strong> with crusty bread.</paragraph>');
+      expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('Serve');
+      await page.keyboard.press('Alt+F10');
+      await expect(page.locator('summary[aria-label="Editor menu"]')).toBeFocused();
+      await page.keyboard.press('Escape');
+      expect(await paragraph.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+      expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('Serve');
+      const before = await page.evaluate(() => window.harness.saves.length);
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await expect.poll(() => page.evaluate(() => window.harness.saves.length)).toBe(before + 1);
+      expect(await page.evaluate(() => window.harness.saves.at(-1))).toMatchObject({ bubbles: true, composed: true });
+      await page.keyboard.press('ControlOrMeta+f');
+      const dialog = page.getByRole('dialog', { name: 'Find and replace', exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByLabel('Find text', { exact: true })).toBeFocused();
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('preserves XML metadata, namespaces and edited CDATA through history', async ({ localPage: page }) => {
+      const xml = '<?before one?><!--before--><recipe xmlns:q="urn:metadata" id="1" slug="soup" servings="2" preparation_time="3" category_id="4" xml:lang="en">' +
+        '<title><![CDATA[Tomato <soup>]]></title><!--inside--><?note data?><description><paragraph>Fresh.</paragraph></description>' +
+        '</recipe><!--after--><?after two?>';
+      await mount(page, { xml });
+      const original = await save(page);
+      const title = page.locator('.jigsaw-content h2');
+      await selectText(title, 0, 'Tomato <soup>'.length);
+      await page.keyboard.insertText('Fresh <soup>');
+      const changed = await save(page);
+      expect(changed).toContain('<title><![CDATA[Fresh <soup>]]></title>');
+      for (const metadata of ['<?before one?>', '<!--before-->', '<!--inside-->', '<?note data?>',
+        '<!--after-->', '<?after two?>', 'xmlns:q="urn:metadata"', 'xml:lang="en"']) {
+        expect(changed).toContain(metadata);
+      }
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(original);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe(changed);
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('formats a selection crossing ordinary text and nested inline content', async ({ localPage: page }) => {
+      const xml = recipe('Before <strong>bold <emphasis>nested</emphasis> tail</strong> after');
+      await mount(page, { xml });
+      const paragraph = page.locator('.description p');
+      await selectText(paragraph, 3, 16);
+      expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('ore bold nest');
+      await page.getByRole('button', { name: 'Underline', exact: true }).click();
+      const changed = await save(page);
+      const content = await page.evaluate((xml) => {
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        return {
+          text: doc.querySelector('paragraph')?.textContent,
+          underlined: doc.querySelector('underline')?.textContent,
+          nested: doc.querySelector('underline strong emphasis')?.textContent,
+        };
+      }, changed);
+      expect(content).toEqual({ text: 'Before bold nested tail after', underlined: 'ore bold nest', nested: 'nest' });
+      expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('ore bold nest');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(xml);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe(changed);
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('replaces a browser selection across nested inline content without losing the suffix', async ({ localPage: page }) => {
+      const xml = recipe('Before <strong>bold <emphasis>nested</emphasis> tail</strong> after');
+      await mount(page, { xml });
+      const paragraph = page.locator('.description p');
+      await selectText(paragraph, 3, 16);
+      await page.keyboard.insertText('REPLACED');
+      await expect(paragraph).toHaveText('BefREPLACEDed tail after');
+      const changed = await save(page);
+      expect(changed).toContain('<strong><emphasis>ed</emphasis> tail</strong>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(xml);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe(changed);
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('defers synthetic boundary composition until commit and records one history action', async ({ localPage: page }) => {
+      const xml = recipe('<strong>Hello</strong>');
+      await mount(page, { xml });
+      const paragraph = page.locator('.description p');
+      await selectText(paragraph, 2, 2);
+      await page.getByRole('button', { name: 'Bold', exact: true }).click();
+      const boundary = await save(page);
+      expect(boundary).toContain('<strong>He</strong><strong>llo</strong>');
+      const interim = await paragraph.evaluate((element) => {
+        const selection = document.getSelection()!;
+        const marker = selection.anchorNode!;
+        if (!(marker instanceof Text) || marker.data !== '' || marker.parentElement !== element) {
+          throw new Error('Expected the editor to restore a plain-text boundary caret');
+        }
+        element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        const snapshots: string[] = [];
+        for (const data of ['z', '字']) {
+          element.dispatchEvent(new InputEvent('beforeinput', {
+            inputType: 'insertCompositionText', data, isComposing: true, bubbles: true, cancelable: true,
+          }));
+          marker.data = data;
+          selection.collapse(marker, data.length);
+          element.dispatchEvent(new InputEvent('input', {
+            inputType: 'insertCompositionText', data, isComposing: true, bubbles: true,
+          }));
+          (document.querySelector('jigsaw-xml') as JigsawXML).save();
+          snapshots.push(window.harness.saves.at(-1)!.xml);
+          if (!element.isConnected || marker.parentElement !== element) throw new Error('Composition DOM was replaced');
+        }
+        element.dispatchEvent(new CompositionEvent('compositionend', { data: '字', bubbles: true }));
+        return snapshots;
+      });
+      expect(interim).toEqual([boundary, boundary]);
+      const changed = await save(page);
+      expect(changed).toContain('<strong>He</strong>字<strong>llo</strong>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(boundary);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(xml);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe(changed);
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('reports invalid recipe structure as an initialization error', async ({ localPage: page }) => {
+      const xml = '<recipe id="1" slug="soup" servings="2" preparation_time="3" category_id="4"><description><paragraph>Missing required title.</paragraph></description></recipe>';
+      expect(await page.evaluate((xml) => window.harness.mount({ xml }), xml)).toBe('error');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([
+        expect.objectContaining({ phase: 'initialize', message: expect.stringMatching(/title|child|structure|schema/i) }),
+      ]);
+      expect(await page.evaluate(() => window.harness.readyCount)).toBe(0);
+      await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
+    });
+
+    test('enforces simpleContent and attribute facets during edits without recording refused changes', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:simpleType name="Short"><xs:restriction base="xs:string">
+          <xs:minLength value="2"/><xs:maxLength value="4"/>
+        </xs:restriction></xs:simpleType>
+        <xs:element name="value"><xs:complexType><xs:simpleContent><xs:extension base="Short">
+          <xs:attribute name="code" use="required"><xs:simpleType><xs:restriction base="xs:string">
+            <xs:maxLength value="2"/>
+          </xs:restriction></xs:simpleType></xs:attribute>
+        </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">' +
+        '<xsl:template match="value"><span><xsl:value-of select="."/></span></xsl:template></xsl:stylesheet>';
+      const original = '<value code="ok">good</value>';
+      await mount(page, { xml: original, schema, stylesheet, config: [] });
+      const value = page.locator('.jigsaw-content span[contenteditable="true"]');
+      await selectText(value, 0, 4);
+      await page.keyboard.insertText('too long');
+      expect(await save(page)).toBe(original);
+      await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([
+        expect.objectContaining({ phase: 'edit', message: expect.stringContaining('length at most 4') }),
+      ]);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const code = panel.locator('input[type="text"]');
+      await code.fill('invalid');
+      await expect(panel.getByRole('alert')).toContainText('length at most 2');
+      expect(await save(page)).toBe(original);
+      await code.fill('B2');
+      expect(await save(page)).toBe('<value code="B2">good</value>');
+      await panel.getByRole('button', { name: 'Close', exact: true }).click();
+      await selectText(value, 0, 4);
+      await page.keyboard.insertText('best');
+      expect(await save(page)).toBe('<value code="B2">best</value>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe('<value code="B2">good</value>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(original);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe('<value code="B2">best</value>');
+    });
+
+    test('reports unsupported schema constructs instead of silently accepting them', async ({ localPage: page }) => {
+      const schema = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="recipe"><xs:simpleType>' +
+        '<xs:restriction base="xs:string"><xs:pattern value="[a-z]+"/></xs:restriction></xs:simpleType></xs:element></xs:schema>';
+      expect(await page.evaluate((schema) => window.harness.mount({ schema, xml: '<recipe>soup</recipe>' }), schema)).toBe('error');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([
+        expect.objectContaining({ phase: 'initialize', message: expect.stringMatching(/pattern|unsupported/i) }),
+      ]);
+      expect(await page.evaluate(() => window.harness.readyCount)).toBe(0);
+    });
+  });
+}

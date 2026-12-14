@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added production-library Playwright coverage and CI for Chromium, Firefox and WebKit, testing native/fallback XSLT, schema-constrained edits, XML preservation, selections, composition and shortcuts without external services.
 - Declared the editor XPath namespace explicitly in enriched stylesheets for Firefox's native XSLT compiler.
 - Accepted WebKit's trailing placeholder break after plain-text input without treating it as XML or permitting unmapped line-break edits.
 

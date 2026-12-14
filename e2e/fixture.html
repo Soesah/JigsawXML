@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Production JigsawXML browser fixture</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/dist/lib/jigsaw.css" />
+    <style>
+      body { margin: 24px; }
+      .jigsaw-content { padding: 16px; }
+    </style>
+  </head>
+  <body>
+    <main></main>
+    <script type="module">
+      import '/dist/lib/jigsaw.js';
+
+      window.harness = {
+        saves: [],
+        errors: [],
+        readyCount: 0,
+        async mount(overrides = {}) {
+          const urls = ['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl', '/config.json'];
+          const [xml, schema, stylesheet, config] = await Promise.all(urls.map(async (url) => {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`Fixture failed to load ${url}`);
+            return response.text();
+          }));
+          const editor = document.createElement('jigsaw-xml');
+          editor.addEventListener('save', (event) => {
+            this.saves.push({ ...event.detail, bubbles: event.bubbles, composed: event.composed });
+          });
+          const initialized = new Promise((resolve) => {
+            editor.addEventListener('ready', () => { this.readyCount++; resolve('ready'); }, { once: true });
+            editor.addEventListener('error', () => resolve('error'), { once: true });
+          });
+          editor.addEventListener('error', (event) => {
+            this.errors.push({ message: event.detail.message, phase: event.detail.phase });
+          });
+          document.querySelector('main').replaceChildren(editor);
+          Object.assign(editor, { xml, schema, stylesheet, config: JSON.parse(config), ...overrides });
+          return initialized;
+        },
+      };
+    </script>
+  </body>
+</html>
