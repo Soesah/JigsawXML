@@ -4,6 +4,7 @@ import { NodeConfiguration } from '../node-config/node-configuration';
 import { parseXMLDocument } from '../util/dom.util';
 import { EditorControls } from './editor-controls';
 import { EditorToolbar } from './editor-toolbar';
+import { version } from '../../../package.json';
 
 jest.mock('../assets/front-crafter.svg', () => 'logo.svg');
 
@@ -71,6 +72,37 @@ it('shows icons alongside the logo menu labels', () => {
   expect(items.every((item) => item.querySelector('svg[aria-hidden="true"]'))).toBe(true);
   controls.dispose();
 });
+
+it('matches the branded About layout and focuses the close control', () => {
+  const { controls, host } = setup();
+  host.querySelector<HTMLButtonElement>('.jigsaw-brand-menu [aria-label="About"]')!.click();
+  const dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(dialog.getAttribute('aria-label')).toBe('About JigsawXML');
+  expect(dialog.querySelector('header')).toBeNull();
+  expect(dialog.querySelectorAll('h3')).toHaveLength(1);
+  expect(dialog.querySelector('.jigsaw-about-version')?.textContent).toBe(`Version ${version}`);
+  const image = dialog.querySelector('img')!;
+  expect(image.alt).toBe('Front Crafter');
+  expect([image.width, image.height]).toEqual([56, 56]);
+  expect(dialog.textContent).toContain('Created by Front Crafter');
+  const link = dialog.querySelector<HTMLAnchorElement>('a')!;
+  expect(link.href).toBe('https://github.com/Soesah/JigsawXML');
+  expect(link.rel).toBe('noopener noreferrer');
+  expect(document.activeElement).toBe(dialog.querySelector('[aria-label="Close"]'));
+  dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+  expect(dialog.isConnected).toBe(false);
+  controls.dispose();
+});
+
+it.each([['https://example.com/project', 2], ['javascript:alert(1)', 1]])(
+  'retains the repository link and safely handles the project URL %s', (url, linkCount) => {
+    const { controls, host } = setup();
+    controls.setProjectUrl(url);
+    host.querySelector<HTMLButtonElement>('.jigsaw-brand-menu [aria-label="About"]')!.click();
+    expect(host.querySelectorAll('.jigsaw-about-content a')).toHaveLength(linkCount);
+    controls.dispose();
+  },
+);
 
 it('updates theme, spellcheck and host-provided save status', () => {
   const { controls, host, content } = setup();

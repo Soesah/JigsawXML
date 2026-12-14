@@ -8,6 +8,7 @@ import { button, node, positionMenu } from './control-dom';
 import './editor-toolbar';
 import { ToolbarAction } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
+import logo from '../assets/front-crafter.svg';
 
 export class EditorControls {
   readonly element = node('div', undefined, 'jigsaw-controls');
@@ -561,13 +562,30 @@ export class EditorControls {
 
   private openAbout(): void {
     this.rememberSelection();
-    const { dialog, body } = this.dialog(this.label('About Jigsaw', 'Over Jigsaw'));
-    body.append(node('p', `Jigsaw XML editor ${version}`), node('p', 'Created by Front Crafter · Carl Giesberts'));
-    if (/^https?:\/\//i.test(this.projectUrl)) {
-      const link = node('a', this.label('Project on GitHub', 'Project op GitHub'));
-      link.href = this.projectUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; body.append(link);
+    const title = this.label('About JigsawXML', 'Over JigsawXML');
+    const { dialog, body } = this.dialog(title);
+    const closeButton = dialog.querySelector<HTMLButtonElement>('.jigsaw-dialog-close')!;
+    body.className = 'jigsaw-about-content';
+    const brand = node('div', undefined, 'jigsaw-about-brand');
+    const image = node('img'); image.src = logo; image.alt = 'Front Crafter'; image.width = 56; image.height = 56;
+    const text = node('div', undefined, 'jigsaw-about-brand-text');
+    text.append(node('h3', title, 'jigsaw-about-name'),
+      node('p', `${this.label('Version', 'Versie')} ${version}`, 'jigsaw-about-version'));
+    brand.append(image, text);
+    body.append(closeButton, brand, node('p', this.label(
+      'Created by Front Crafter · Carl Giesberts', 'Gemaakt door Front Crafter · Carl Giesberts')));
+    const addLink = (label: string, url: string) => {
+      const link = node('a', label);
+      link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer'; body.append(link);
+    };
+    const repository = 'https://github.com/Soesah/JigsawXML';
+    addLink(this.label('JigsawXML on GitHub', 'JigsawXML op GitHub'), repository);
+    if (/^https?:\/\//i.test(this.projectUrl) && this.projectUrl !== repository) {
+      addLink(this.label('Project website', 'Projectwebsite'), this.projectUrl);
     }
+    dialog.replaceChildren(body);
     dialog.showModal();
+    closeButton.focus();
   }
 
   private openFind(): void {

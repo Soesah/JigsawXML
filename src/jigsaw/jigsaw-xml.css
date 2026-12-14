@@ -144,6 +144,19 @@ jigsaw-xml dialog header { display: flex; justify-content: space-between; align-
 jigsaw-xml dialog header h3 { margin: 0; }
 jigsaw-xml dialog .jigsaw-dialog-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; padding: 6px; }
 jigsaw-xml dialog .jigsaw-dialog-close svg { display: block; width: 18px; height: 18px; }
+jigsaw-xml .jigsaw-about-content { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+jigsaw-xml .jigsaw-about-content p { margin: 0; }
+jigsaw-xml .jigsaw-about-content .jigsaw-dialog-close { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+jigsaw-xml .jigsaw-about-brand { display: flex; align-items: center; gap: 14px; min-width: 0; padding-inline-end: 40px; }
+jigsaw-xml .jigsaw-about-brand img { flex: none; }
+jigsaw-xml .jigsaw-about-brand-text { display: grid; gap: 4px; min-width: 0; justify-items: start; }
+jigsaw-xml .jigsaw-about-name { margin: 0; font-size: 1.25em; overflow-wrap: anywhere; }
+jigsaw-xml .jigsaw-about-version {
+  padding: 1px 10px; border: 1px solid var(--border-subtle); border-radius: 999px;
+  font-size: .85em; color: var(--muted-text); overflow-wrap: anywhere;
+}
+jigsaw-xml .jigsaw-about-content a { color: var(--accent); overflow-wrap: anywhere; }
+jigsaw-xml .jigsaw-about-content a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 jigsaw-xml dialog form, jigsaw-xml dialog label { display: grid; gap: 6px; }
 jigsaw-xml dialog form { margin-top: 10px; }
 jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select, jigsaw-xml .jigsaw-toolbar select {

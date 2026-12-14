@@ -19,6 +19,7 @@ Dates are commit dates, not release dates.
 - Restored schema-aware toolbar insertion and refined header-free context menus,
   including grandparent actions for inline content and viewport-safe positioning.
 - Displayed blocked edits as severity-aware, two-second notifications inside the editor.
+- Matched the JigsawMD About dialog's branding, version badge and accessible close control.
 
 ## 2026-12-14 — Standalone editor and demo
 
