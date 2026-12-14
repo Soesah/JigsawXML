@@ -6,22 +6,12 @@ The XML model, not the transformed HTML, is the source of truth.
 
 ## Usage
 
-Install the Jigsaw plugin with a Vuex store as in `src/jigsaw/demo/main.ts`, then provide
-URLs for the XML, stylesheet, schema and node-label configuration:
-
-```vue
-<jigsaw
-  xml="/document.xml"
-  stylesheet="/document.xsl"
-  schema="/document.xsd"
-  config="/config.json"
-  @save="saveXml"
-/>
-```
-
-The `save` event carries the serialized XML string. The host is responsible
-for persistence. Loading failures and rejected edits are displayed in the
-editor. Only one editor should be mounted per Vuex store.
+Import the component and CSS, then set the `xml`, `schema`, `stylesheet` and
+optional `config` properties as described in the [main README](../../README.md).
+The first three are document contents, not URLs. The `save` event carries
+serialized XML in `event.detail.xml`; the host handles persistence. Initialization
+and edit failures are reported through the `error` event as well as displayed
+in the editor. Each element maintains its own state.
 
 ## Recipe test page
 
@@ -38,7 +28,7 @@ light/dark/system appearance, English/Dutch interface language, spellcheck and
 an optional live word count.
 Settings last for the mounted editor instance. Spellcheck uses the document's
 `xml:lang` when present. Ctrl/Cmd+Enter emits `save`. A host may pass
-`save-status="saving"`, `"saved"`, or `"error"`; this is display-only and
+`saveStatus` to `"saving"`, `"saved"`, or `"error"`; this is display-only and
 must reflect the host's actual persistence result.
 
 Find and replace operates on XML text rather than rendered HTML. Matches are
@@ -58,7 +48,7 @@ The logo menu's Editor help dialog lists configured instructions. This works
 with both the original array and the `nodes` array in the object form.
 The same menu provides document information, settings and an About dialog.
 It shows the Jigsaw package version and, when the host passes a `project-url`
-prop containing an HTTP(S) URL, a project link.
+prop containing an HTTP(S) URL, a project link using the `projectUrl` property.
 
 Node entries may also specify attribute labels:
 `{ "node": "recipe", "name": "Recipe", "attributes": [{ "attribute": "id", "name": "Recipe ID" }] }`.
@@ -66,7 +56,7 @@ Use an attribute's local name and optional `namespaceURI` to distinguish
 namespaced attributes, and optionally set the node's `namespaceURI` to target
 a namespaced element. Unconfigured attributes retain their XML names.
 
-The `config` URL can still contain the original array of node labels. To opt in
+The `config` property can contain the original array of node labels. To opt in
 to text-editor controls, use an object containing that array as `nodes` and a
 `mappings` object. Each mapping names an XSD element by **local name** and,
 optionally, its namespace URI (omit or use `null` for no namespace):
@@ -175,9 +165,9 @@ Chrome's `script-src`). The host and deployment proxy control the CSP.
 The fallback script is loaded only when needed and is approximately 1.46 MB
 (525 KB gzipped). Initialization and transform failures are displayed in the
 editor. Reload the page after correcting a failed polyfill initialization.
-The host must also serve the XML, XSD, XSL, config and
-`/editor-xsl-transform.xsl` URLs; the host must route these to the assets rather
-than returning an application shell.
+The host is responsible for loading the XML, XSD, XSL and configuration
+contents, and must serve `/editor-xsl-transform.xsl` as an asset rather than
+returning an application shell.
 
 XSD support is partial: structural checks use the parser's supported element,
 sequence, choice, occurrence and substitution-group rules; they are not full

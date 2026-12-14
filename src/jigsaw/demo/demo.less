@@ -1,0 +1,16 @@
+main {
+  max-width: 1000px; margin: 2rem auto; padding: 0 1rem;
+  color: #24292f; font: 16px/1.5 system-ui, sans-serif;
+}
+section { margin-top: 1.5rem; }
+label { display: block; font-weight: 600; margin-bottom: .5rem; }
+textarea { box-sizing: border-box; width: 100%; padding: .75rem; font: 14px/1.5 monospace; }
+.jigsaw-content {
+  @import '../../css/less/box.less';
+  @import '../../css/less/recipe.less';
+  .notes { background: #c36f4d; color: #eddad2; border-radius: 4px; padding: .2em 1.5em; }
+  @media (max-width: 768px) {
+    .recipe .summary { float: none; width: auto; margin: 1em 0; }
+    .recipe .summary-text { padding-right: 0; }
+  }
+}

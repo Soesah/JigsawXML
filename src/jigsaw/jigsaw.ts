@@ -21,6 +21,14 @@ import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { toRaw } from 'vue';
 import { AttributeValue, attributeSignature, buildAttributes } from './document/attribute-edit';
+import { parseXMLDocument } from './util/dom.util';
+
+export interface JigsawDocuments {
+  xml: string;
+  stylesheet: string;
+  schema: string;
+  config: unknown;
+}
 
 export interface EditorSelection {
   id: string;
@@ -78,14 +86,23 @@ export class JigsawEditor extends EventEmitter {
   private blockedBoundaryComposition = false;
   private textMatches = new WeakMap<TextSearchMatch, TextMatchContext>();
 
+  constructor(documents: JigsawDocuments);
+  constructor(file: string, stylesheet: string, schema: string, config: string);
   constructor(
-    file: string,
-    stylesheet: string,
-    schema: string,
-    config: string,
+    file: string | JigsawDocuments,
+    stylesheet?: string,
+    schema?: string,
+    config?: string,
   ) {
     super();
-    this.ready = this.load(file, stylesheet, schema, config);
+    if (typeof file === 'string') {
+      if (typeof stylesheet !== 'string' || typeof schema !== 'string' || typeof config !== 'string') {
+        throw new TypeError('XML, stylesheet, schema and configuration URLs are required.');
+      }
+      this.ready = this.loadURLs(file, stylesheet, schema, config);
+    } else {
+      this.ready = this.loadDocuments(file);
+    }
   }
 
   public getPath() {
@@ -984,7 +1001,7 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
-  private async load(
+  private async loadURLs(
     file: string,
     stylesheet: string,
     schema: string,
@@ -994,6 +1011,17 @@ export class JigsawEditor extends EventEmitter {
     const xsl = await this.http.getDocument(stylesheet);
     const xsd = await this.http.getDocument(schema);
     const config = await this.http.getJSON(configfile);
+    await this.initialize(xml, xsl, xsd, config);
+  }
+
+  private async loadDocuments(documents: JigsawDocuments) {
+    const xml = parseXMLDocument(documents.xml);
+    const xsl = parseXMLDocument(documents.stylesheet);
+    const xsd = parseXMLDocument(documents.schema);
+    await this.initialize(xml, xsl, xsd, documents.config);
+  }
+
+  private async initialize(xml: Document, xsl: Document, xsd: Document, config: unknown) {
     await ensureXsltProcessor();
 
     // create a complex document representation of the xml

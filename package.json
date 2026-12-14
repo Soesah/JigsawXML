@@ -2,7 +2,7 @@
   "name": "jigsaw-xml-editor",
   "version": "0.1.0",
   "private": true,
-  "description": "Browser-based, schema-aware XML editor for Vue",
+  "description": "Browser-based, schema-aware XML editor Web Component",
   "author": "Carl Giesberts <carl@front-crafter.nl>",
   "license": "MIT",
   "type": "module",

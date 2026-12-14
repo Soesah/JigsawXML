@@ -4,6 +4,11 @@ This is a summary of milestones visible in the retained Git history, not a
 complete record of the original application or a list of published releases.
 Dates are commit dates, not release dates.
 
+## Unreleased
+
+- Added the `<jigsaw-xml>` custom element with document-content properties and
+  bubbling save/error events. The demo uses the component directly.
+
 ## 2026-12-14 — Standalone editor and demo
 
 - Prepared a standalone Vue 3/Vite repository, library build and recipe demo.

@@ -13,6 +13,7 @@ import { join } from 'path';
 import { createInsertableNode } from './document/insertable-nodes';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { NodeConfiguration } from './node-config/node-configuration';
+import * as xslt from './util/xslt';
 
 const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="doc"><xs:complexType><xs:sequence>
@@ -1129,5 +1130,44 @@ describe('Jigsaw editor regressions', () => {
     const editor = new JigsawEditor('xml', 'xsl', 'xsd', 'config');
     await expect(editor.ready).rejects.toBe(failure);
     jest.restoreAllMocks();
+  });
+
+  it('initializes from supplied document content without fetching document URLs', async () => {
+    const stylesheet = '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"/>';
+    const enrichment = parseXMLDocument(stylesheet);
+    const getDocument = jest.spyOn(HTTPService.prototype, 'getDocument').mockResolvedValue(enrichment);
+    const getJSON = jest.spyOn(HTTPService.prototype, 'getJSON');
+    jest.spyOn(xslt, 'ensureXsltProcessor').mockResolvedValue();
+    jest.spyOn(xslt, 'transformDocument').mockImplementation((_style, source, operation) =>
+      operation === 'enrich the XSL stylesheet' ? source : parseXMLDocument('<html/>'));
+    try {
+      const editor = new JigsawEditor({
+        xml: '<doc><p>hello</p></doc>',
+        stylesheet,
+        schema: xsd,
+        config: [],
+      });
+      await editor.ready;
+      expect(editor.document.getXML().documentElement.textContent).toBe('hello');
+      expect(getDocument).toHaveBeenCalledTimes(1);
+      expect(getDocument).toHaveBeenCalledWith('/editor-xsl-transform.xsl');
+      expect(getJSON).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it.each(['xml', 'stylesheet', 'schema'] as const)(
+    'rejects invalid supplied %s before attempting initialization', async (invalid) => {
+    const getDocument = jest.spyOn(HTTPService.prototype, 'getDocument');
+    try {
+      const documents = { xml: '<doc/>', stylesheet: '<x/>', schema: '<x/>', config: [] };
+      documents[invalid] = '<broken>';
+      const editor = new JigsawEditor(documents);
+      await expect(editor.ready).rejects.toThrow('Invalid XML document.');
+      expect(getDocument).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 });

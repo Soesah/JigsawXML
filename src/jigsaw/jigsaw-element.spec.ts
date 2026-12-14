@@ -1,0 +1,116 @@
+import { JigsawEditor } from './jigsaw';
+import './jigsaw-element';
+
+jest.mock('./jigsaw', () => ({
+  JigsawEditor: jest.fn().mockImplementation(() => ({
+    ready: Promise.resolve(),
+    document: { root: { attributes: [] } },
+    getXHTML: () => new DOMParser().parseFromString('<html/>', 'text/xml'),
+    on: jest.fn(),
+    save: jest.fn(),
+    handleDomEvent: jest.fn(), handleInput: jest.fn(), handlePaste: jest.fn(),
+    handleBeforeInput: jest.fn(), handleCompositionStart: jest.fn(), handleCompositionEnd: jest.fn(),
+  })),
+}));
+jest.mock('./renderer/dom-renderer', () => ({
+  DOMRenderer: jest.fn().mockImplementation(() => ({
+    render: () => document.createElement('article'),
+  })),
+}));
+jest.mock('./ui/editor-controls', () => ({
+  EditorControls: jest.fn().mockImplementation(() => ({
+    element: document.createElement('nav'),
+    breadcrumbs: document.createElement('nav'),
+    dialogs: document.createElement('div'),
+    connect: jest.fn(), dispose: jest.fn(), update: jest.fn(),
+    setSaveStatus: jest.fn(), setProjectUrl: jest.fn(), setContext: jest.fn(), showError: jest.fn(),
+  })),
+}));
+
+const Editor = jest.mocked(JigsawEditor);
+
+afterEach(() => {
+  document.body.replaceChildren();
+  Editor.mockClear();
+});
+
+it('coalesces document properties and dispatches a typed save event', async () => {
+  const element = document.createElement('jigsaw-xml');
+  const ready = new Promise<void>((resolve) => element.addEventListener('ready', () => resolve(), { once: true }));
+  const saved = jest.fn();
+  document.body.addEventListener('save', saved, { once: true });
+  document.body.append(element);
+  element.xml = '<doc/>';
+  element.schema = '<schema/>';
+  element.stylesheet = '<stylesheet/>';
+  element.config = [{ node: 'doc', name: 'Document' }];
+  await ready;
+  expect(Editor).toHaveBeenCalledTimes(1);
+  expect(Editor).toHaveBeenCalledWith({
+    xml: '<doc/>', schema: '<schema/>', stylesheet: '<stylesheet/>',
+    config: [{ node: 'doc', name: 'Document' }],
+  });
+  const editor = Editor.mock.results[0].value;
+  const saveHandler = editor.on.mock.calls.find(([name]: [string]) => name === 'save')[1];
+  saveHandler({ data: '<doc/>' });
+  expect(saved).toHaveBeenCalledWith(expect.objectContaining({
+    detail: { xml: '<doc/>' }, bubbles: true, composed: true,
+  }));
+  element.save();
+  expect(editor.save).toHaveBeenCalledTimes(1);
+});
+
+it('reports initialization errors and does not signal readiness', async () => {
+  const failure = new Error('bad stylesheet');
+  Editor.mockImplementationOnce(() => ({ ready: Promise.reject(failure) }) as JigsawEditor);
+  const element = document.createElement('jigsaw-xml');
+  const ready = jest.fn();
+  const error = new Promise<CustomEvent>((resolve) => element.addEventListener('error', (event) => {
+    if (event instanceof CustomEvent) resolve(event);
+  }, { once: true }));
+  element.addEventListener('ready', ready);
+  document.body.append(element);
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  const event = await error;
+  expect(event.detail).toEqual({ message: 'bad stylesheet', error: failure, phase: 'initialize' });
+  expect(element.querySelector('[role=alert]')?.textContent).toContain('bad stylesheet');
+  expect(ready).not.toHaveBeenCalled();
+});
+
+it('ignores a stale initialization when inputs are replaced', async () => {
+  let finish!: () => void;
+  const first = new Promise<void>((resolve) => { finish = resolve; });
+  Editor.mockImplementationOnce(() => ({ ready: first }) as JigsawEditor);
+  const element = document.createElement('jigsaw-xml');
+  element.xml = '<first/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  document.body.append(element);
+  await Promise.resolve();
+  const ready = jest.fn();
+  element.addEventListener('ready', ready);
+  element.xml = '<second/>';
+  await Promise.resolve();
+  await Promise.resolve();
+  finish();
+  await Promise.resolve();
+  expect(Editor).toHaveBeenCalledTimes(2);
+  expect(ready).toHaveBeenCalledTimes(1);
+  expect(element.querySelector('article')).not.toBeNull();
+});
+
+it('does not mount an editor after the element is disconnected', async () => {
+  let finish!: () => void;
+  Editor.mockImplementationOnce(() => ({
+    ready: new Promise<void>((resolve) => { finish = resolve; }),
+  }) as JigsawEditor);
+  const element = document.createElement('jigsaw-xml');
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  const ready = jest.fn();
+  element.addEventListener('ready', ready);
+  document.body.append(element);
+  await Promise.resolve();
+  element.remove();
+  finish();
+  await Promise.resolve();
+  expect(ready).not.toHaveBeenCalled();
+  expect(element.children).toHaveLength(0);
+});
