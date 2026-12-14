@@ -25,9 +25,13 @@ jigsaw-xml .jigsaw-toolbar, jigsaw-xml .jigsaw-breadcrumbs {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px;
   background: var(--surface);
 }
-jigsaw-xml .jigsaw-toolbar { border-bottom: 1px solid var(--border-subtle); }
+jigsaw-xml .jigsaw-toolbar {
+  border-bottom: 1px solid var(--border-subtle);
+  border-start-start-radius: 7px; border-start-end-radius: 7px;
+}
 jigsaw-xml .jigsaw-breadcrumbs {
   border-top: 1px solid var(--border-subtle); color: var(--muted-text); padding: 4px 10px;
+  border-end-start-radius: 7px; border-end-end-radius: 7px;
 }
 jigsaw-xml .jigsaw-breadcrumbs :is(summary, .jigsaw-breadcrumb-label) { display: flex; align-items: center; min-height: 32px; padding: 4px 8px; }
 jigsaw-xml .jigsaw-breadcrumbs [aria-current] { color: var(--foreground); font-weight: 600; }
