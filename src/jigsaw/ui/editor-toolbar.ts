@@ -2,7 +2,7 @@ import { JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
 import { blockRoles, inlineRoles, BlockRole, InlineRole, TextEditorRole } from '../node-config/node-configuration';
 import { SchemaAttributeUse } from '../schema/definition/schema-definition';
-import { attributeFields } from '../document/attribute-edit';
+import { attributePanelTargets } from './attribute-targets';
 import { button, createIcon, node, positionMenu } from './control-dom';
 import logo from '../assets/front-crafter.svg';
 
@@ -192,8 +192,7 @@ export class EditorToolbar extends HTMLElement {
     const attributes = this.toolbar.querySelector<HTMLButtonElement>('[data-action="attributes"]');
     if (attributes) {
       attributes.disabled = attributes.getAttribute('aria-expanded') !== 'true' &&
-        !attributeFields(context).some((field) => field.editable || field.present) &&
-        !editor.nodeConfig.getNodeValues(context.name, context.namespaceURI);
+        !attributePanelTargets(editor, context).length;
     }
     const options = this.toolbar.querySelectorAll<HTMLOptionElement>('[data-block]');
     options.forEach((option) => {

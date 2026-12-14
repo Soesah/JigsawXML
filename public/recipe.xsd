@@ -72,7 +72,11 @@
     </xs:complexType>
   </xs:element>
 
-  <xs:element name="step" type="text-type"/>
+  <xs:element name="step">
+    <xs:complexType><xs:complexContent><xs:extension base="text-type">
+      <xs:attribute name="duration" type="xs:integer"/>
+    </xs:extension></xs:complexContent></xs:complexType>
+  </xs:element>
 
   <!-- notes -->
   <xs:element name="notes">

@@ -14,6 +14,7 @@ import { valueControl } from './value-control';
 import { matchingChoice } from '../node-config/node-configuration';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { parseBooleanValue } from '../schema/definition/schema-simple-type';
+import { attributePanelTargets, attributeSectionLabel } from './attribute-targets';
 
 const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
 let nextAttributeInputId = 0;
@@ -131,7 +132,15 @@ export class EditorControls {
       case 'about': this.openAbout(); break;
       case 'undo': this.runHistory('undo'); break;
       case 'redo': this.runHistory('redo'); break;
-      case 'attributes': if (this.attributePanel) this.closeAttributePanel(); else this.openAttributes(context); break;
+      case 'attributes': {
+        if (this.attributePanel) this.closeAttributePanel();
+        else {
+          const live = this.editor.document.root.getComplexNode(context.uuid);
+          if (live && attributePanelTargets(this.editor, live).length) this.openAttributes(live);
+          else this.editor.emit('editError', this.label('No attributes are available here.', 'Hier zijn geen attributen beschikbaar.'));
+        }
+        break;
+      }
       case 'find': this.openFind(); break;
       case 'save': this.editor.save(); break;
       case 'inline': this.editor.applyInline(action.role); break;
@@ -236,7 +245,9 @@ export class EditorControls {
         if (current) this.openAttributes(current);
       }
     }
-    const context = this.context ?? this.editor.document.root;
+    const rootNode = this.editor.document.root;
+    const context = this.context ? rootNode.getComplexNode(this.context.uuid) ?? rootNode : rootNode;
+    this.context = context;
     this.toolbar.update(this.editor, context);
     const root = this.breadcrumbs.getRootNode();
     const activeElement = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
@@ -294,12 +305,13 @@ export class EditorControls {
     }
   }
 
-  private contextActions(container: HTMLElement, target: ComplexNode, done: () => void, role?: string): void {
+  private contextActions(container: HTMLElement, target: ComplexNode, done: () => void, role?: string,
+    includeAttributes = true): void {
     appendContextActions(container, this.editor, target, this.locale, (action) => {
       if (role) this.restoreSelection();
       this.performContextAction(action);
       done();
-    }, role, () => this.positionPopup());
+    }, role, () => this.positionPopup(), includeAttributes);
   }
 
   private openContextMenu(event: MouseEvent): void {
@@ -325,7 +337,6 @@ export class EditorControls {
       return true;
     }
     const help = this.editor.nodeConfig.getAttributeHelp(target.name, target.namespaceURI, field.name, field.namespaceURI);
-    if (!help) return false;
     this.rememberSelection();
     const selected = this.savedSelection;
     const restore = () => {
@@ -335,14 +346,15 @@ export class EditorControls {
     const popup = node('div', undefined, 'jigsaw-context-menu');
     popup.setAttribute('role', 'menu');
     popup.setAttribute('aria-label', anchor.getAttribute('aria-label') ?? field.qualifiedName);
-    const { toggle, content } = helpToggle(this.label('Help', 'Hulp'), help, true, () => this.positionPopup());
-    const attributes = button(this.label('Open attributes panel', 'Attributenpaneel openen'), () => {
+    if (help) {
+      const { toggle, content } = helpToggle(this.label('Help', 'Hulp'), help, true, () => this.positionPopup());
+      popup.append(toggle, content);
+    }
+    this.appendAttributeAction(popup, target, () => {
       this.closePopup();
       restore();
       this.openAttributes(target, field);
     });
-    attributes.setAttribute('role', 'menuitem');
-    popup.append(toggle, content, attributes);
     this.showPopup(popup, x, y, restore);
     return true;
   }
@@ -362,8 +374,8 @@ export class EditorControls {
     for (const item of targets.filter((value): value is ComplexNode => !!value)) {
       const group = node('section', undefined, 'jigsaw-context-group');
       group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(item.name));
-      this.contextActions(group, item, () => this.closePopup(), 'menuitem');
+      group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI));
+      this.contextActions(group, item, () => this.closePopup(), 'menuitem', item === model);
       if (group.querySelector('button')) popup.append(group);
     }
     if (!popup.childElementCount) return false;
@@ -408,13 +420,11 @@ export class EditorControls {
       const { toggle, content } = helpToggle(this.label('Help', 'Hulp'), help, true, () => this.positionPopup());
       group.append(toggle, content);
     }
-    const attributes = button(this.label('Open attributes panel', 'Attributenpaneel openen'), () => {
+    this.appendAttributeAction(group, target, () => {
       this.closePopup();
       opener.focus({ preventScroll: true });
       this.openAttributes(target, field);
     });
-    attributes.setAttribute('role', 'menuitem');
-    group.append(attributes);
     popup.append(group);
     const bounds = opener.getBoundingClientRect();
     this.popupOpener = opener;
@@ -429,6 +439,14 @@ export class EditorControls {
           else this.editor[event.key.toLowerCase() === 'y' || event.shiftKey ? 'redo' : 'undo']();
         }
       });
+  }
+
+  private appendAttributeAction(container: HTMLElement, target: ComplexNode, open: () => void): void {
+    if (!attributePanelTargets(this.editor, target).length) return;
+    const control = button(this.label('Attributes', 'Attributen'), open, true, 'attributes', true);
+    control.dataset.contextAction = 'attributes';
+    control.setAttribute('role', 'menuitem');
+    container.append(control);
   }
 
   private showPopup(popup: HTMLElement, x: number, y: number, restore: () => void,
@@ -555,21 +573,17 @@ export class EditorControls {
       this.editor.emit('editError', 'This element is no longer available.');
       return;
     }
+    const targets = attributePanelTargets(this.editor, target);
+    if (!targets.length) {
+      this.editor.emit('editError', this.label('No attributes are available here.', 'Hier zijn geen attributen beschikbaar.'));
+      return;
+    }
     this.closeAttributePanel(false);
     const root = this.element.getRootNode();
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     this.attributeOpener = active instanceof HTMLElement && !this.popup?.contains(active) ? active
       : this.content?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
     this.rememberSelection();
-    let original = attributeSignature(target);
-    const fields = attributeFields(target, this.editor.nodeConfig).sort((left, right) => {
-      const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeIndex(
-        target.name, target.namespaceURI, field.name, field.namespaceURI);
-      const a = index(left);
-      const b = index(right);
-      if (a === undefined) return b === undefined ? 0 : 1;
-      return b === undefined ? -1 : a - b;
-    });
     const panel = node('aside', undefined, 'jigsaw-attribute-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', this.label('Attributes', 'Attributen'));
@@ -591,6 +605,34 @@ export class EditorControls {
     this.dialogs.append(panel);
     body.append(node('p', this.label('String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.',
       'Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
+    let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
+    for (const owner of targets) {
+      const section = node('section', undefined, 'jigsaw-attribute-section');
+      const name = attributeSectionLabel(this.editor, owner);
+      section.setAttribute('role', 'group');
+      section.setAttribute('aria-label', name);
+      section.append(node('h4', name));
+      const input = this.renderAttributeSection(section, owner, owner === target ? focus : undefined);
+      if (input) focusInput = input;
+      body.append(section);
+    }
+    const initial = (focusInput && !focusInput.disabled ? focusInput : null) ??
+      body.querySelector<HTMLInputElement | HTMLSelectElement>('input:not(:disabled), select:not(:disabled)') ?? closeButton;
+    initial.focus();
+    if (initial === focusInput && focusInput instanceof HTMLInputElement && focusInput.type === 'text') focusInput.select();
+  }
+
+  private renderAttributeSection(body: HTMLElement, target: ComplexNode,
+    focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
+    let original = attributeSignature(target);
+    const fields = attributeFields(target, this.editor.nodeConfig).sort((left, right) => {
+      const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeIndex(
+        target.name, target.namespaceURI, field.name, field.namespaceURI);
+      const a = index(left);
+      const b = index(right);
+      if (a === undefined) return b === undefined ? 0 : 1;
+      return b === undefined ? -1 : a - b;
+    });
     if (!fields.length) body.append(node('p', this.label('No attributes available.', 'Geen attributen beschikbaar.')));
     const form = node('form');
     const error = node('p');
@@ -747,10 +789,7 @@ export class EditorControls {
     form.append(error);
     form.addEventListener('submit', (event) => event.preventDefault());
     body.append(form);
-    const initial = (focusInput && !focusInput.disabled ? focusInput : null) ??
-      form.querySelector<HTMLInputElement | HTMLSelectElement>('input:not(:disabled), select:not(:disabled)') ?? closeButton;
-    initial.focus();
-    if (initial === focusInput && focusInput instanceof HTMLInputElement && focusInput.type === 'text') focusInput.select();
+    return focusInput;
   }
 
   private applyTheme(): void {

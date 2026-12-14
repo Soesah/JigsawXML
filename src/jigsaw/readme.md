@@ -216,8 +216,9 @@ selection. Delete is offered only where the schema permits it. Insertion is
 limited to unambiguously constructible children of non-mixed elements; use
 mapped formatting controls for inline text.
 
-The Attributes toolbar button edits the focused element; the same action is
-available for each ancestor in the insertion and breadcrumb menus. Declared
+The Attributes toolbar button and context menus open one panel containing
+separately labeled sections for the focused element and eligible ancestors.
+Declared
 `xs:string`, `xs:integer` and `xs:boolean` attributes can be added or edited.
 Boolean attributes use a checkbox, accept `true`, `false`, `1` and `0`, and
 retain their original spelling until changed. An optional attribute's presence

@@ -568,15 +568,15 @@ it('applies valid attributes immediately, rejects incomplete values and retains 
   controls.dispose();
 });
 
-it('hides attribute actions for elements without supported or present attributes', () => {
+it('offers ancestor attribute actions but not actions for ineligible elements', () => {
   const { controls, documentModel, paragraph, host } = setup();
   controls.setContext(documentModel.root.firstElementChild);
   const current = host.querySelector('.jigsaw-breadcrumbs [aria-current]')!;
-  expect(current.closest('details')).toBeNull();
+  expect(current.closest('details')?.textContent).toContain('Attributes');
   paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const groups = Array.from(host.querySelectorAll('[role=menu] [role=group]'));
-  expect(groups.find((group) => group.getAttribute('aria-label') === 'p')).toBeUndefined();
-  expect(groups.find((group) => group.getAttribute('aria-label') === 'Document')?.textContent).toContain('Attributes');
+  expect(groups.find((group) => group.getAttribute('aria-label') === 'p')?.textContent).toContain('Attributes');
+  expect(host.querySelectorAll('[role=menu] [data-context-action="attributes"]')).toHaveLength(1);
   controls.dispose();
 });
 
@@ -591,7 +591,10 @@ it('toggles the attribute panel and reopens it for the current context', () => {
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(host.querySelector('.jigsaw-attribute-panel')).toBeNull();
   controls.setContext(documentModel.root.firstElementChild);
-  expect(toggle.disabled).toBe(true);
+  expect(toggle.disabled).toBe(false);
+  toggle.click();
+  expect(host.querySelector('.jigsaw-attribute-panel')?.textContent).toContain('Identifier');
+  toggle.click();
   controls.setContext(documentModel.root);
   expect(toggle.disabled).toBe(false);
   toggle.click();
@@ -599,7 +602,28 @@ it('toggles the attribute panel and reopens it for the current context', () => {
   controls.setContext(documentModel.root.firstElementChild);
   expect(toggle.disabled).toBe(false);
   toggle.click();
-  expect(toggle.disabled).toBe(true);
+  expect(toggle.disabled).toBe(false);
+  controls.dispose();
+});
+
+it('disables the toolbar action when no eligible ancestor exists', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<empty/>'), parseXMLDocument(
+    '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="empty" type="xs:string"/></xs:schema>'));
+  controls.setContext(editor.document.root);
+  expect(host.querySelector<HTMLButtonElement>('[data-action="attributes"]')!.disabled).toBe(true);
+  controls.dispose();
+});
+
+it('refuses an ancestor action whose target is no longer live', () => {
+  const { editor, controls, documentModel, paragraph, host } = setup();
+  controls.setContext(documentModel.root.firstElementChild);
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const action = host.querySelector<HTMLButtonElement>('[role=menu] [data-context-action="attributes"]')!;
+  editor.document = new ComplexDocument(parseXMLDocument('<doc id="new"><p>hello</p></doc>'), parseXMLDocument(schema));
+  action.click();
+  expect(host.querySelector('.jigsaw-attribute-panel')).toBeNull();
+  expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer available'));
   controls.dispose();
 });
 
@@ -899,7 +923,7 @@ it('positions grouped context menus inside viewport edges and readjusts on resiz
   expect(menu.style.left).toBe(`${window.innerWidth - 204}px`);
   expect(menu.style.top).toBe(`${window.innerHeight - 164}px`);
   expect(menu.querySelector('strong, h2, h3, h4')).toBeNull();
-  expect(menu.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('Document');
+  expect(menu.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('p');
   bounds.mockReturnValue(new DOMRect(0, 0, 240, 180));
   window.dispatchEvent(new Event('resize'));
   expect(menu.style.left).toBe(`${window.innerWidth - 244}px`);

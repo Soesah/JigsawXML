@@ -83,7 +83,8 @@
   {
     "node": "step",
     "name": "Step",
-    "help": "Describe one preparation step."
+    "help": "Describe one preparation step.",
+    "attributes": [{ "attribute": "duration", "name": "Duration (minutes)", "help": "Enter the duration in whole minutes." }]
   },
   {
     "node": "notes",

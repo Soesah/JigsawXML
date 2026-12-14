@@ -1,14 +1,15 @@
 import { JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
-import { attributeFields } from '../document/attribute-edit';
 import { button, helpToggle, node, positionMenu } from './control-dom';
+import { attributePanelTargets } from './attribute-targets';
 
 export type ContextAction =
   | { type: 'attributes' | 'delete'; target: ComplexNode }
   | { type: 'insert'; target: ComplexNode; name: string };
 
 export function appendContextActions(container: HTMLElement, editor: JigsawEditor, target: ComplexNode,
-  locale: 'en' | 'nl', onAction: (action: ContextAction) => void, role?: string, onHelpToggle?: () => void): void {
+  locale: 'en' | 'nl', onAction: (action: ContextAction) => void, role?: string, onHelpToggle?: () => void,
+  includeAttributes = true): void {
   const label = (english: string, dutch: string) => locale === 'nl' ? dutch : english;
   const add = (text: string, action: ContextAction) => {
     const icon = action.type === 'insert' ? 'add' : action.type;
@@ -17,8 +18,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     if (role) control.setAttribute('role', role);
     container.append(control);
   };
-  if (attributeFields(target).some((field) => field.editable || field.present) ||
-      editor.nodeConfig.getNodeValues(target.name, target.namespaceURI)) {
+  if (includeAttributes && attributePanelTargets(editor, target).length) {
     add(label('Attributes', 'Attributen'), { type: 'attributes', target });
   }
   for (const name of editor.getInsertableNames(target)) {
@@ -91,7 +91,7 @@ export class EditorBreadcrumbs extends HTMLElement {
     context.getPath().forEach((item, index, path) => {
       if (index) this.path.append(node('span', ' / '));
       const details = node('details', undefined, 'jigsaw-menu');
-      const summary = node('summary', editor.nodeConfig.getNodePrettyName(item.name));
+      const summary = node('summary', editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI));
       if (index === path.length - 1) summary.setAttribute('aria-current', 'location');
       const actions = node('div', undefined, 'jigsaw-menu-actions');
       appendContextActions(actions, editor, item, locale, (detail) => {
@@ -99,7 +99,7 @@ export class EditorBreadcrumbs extends HTMLElement {
         details.open = false;
       }, undefined, () => positionMenu(details));
       if (!actions.childElementCount) {
-        const label = node('span', editor.nodeConfig.getNodePrettyName(item.name), 'jigsaw-breadcrumb-label');
+        const label = node('span', editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI), 'jigsaw-breadcrumb-label');
         if (index === path.length - 1) label.setAttribute('aria-current', 'location');
         this.path.append(label);
         return;

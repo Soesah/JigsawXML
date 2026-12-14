@@ -11,7 +11,7 @@
     <ingredient><name>Vegetable stock</name><amount>500 ml</amount></ingredient>
   </ingredients>
   <preparation>
-    <step>Chop the onion and tomatoes.</step>
+    <step duration="5">Chop the onion and tomatoes.</step>
     <step>Simmer with the stock for 20 minutes.</step>
     <step>Blend until smooth and season to taste.</step>
   </preparation>

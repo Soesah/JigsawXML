@@ -494,7 +494,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(menu).toHaveCount(0);
       await expect(category).toBeFocused();
       await category.press('ArrowDown');
-      await menu.getByRole('menuitem', { name: 'Open attributes panel' }).click();
+      await menu.getByRole('menuitem', { name: 'Attributes', exact: true }).click();
       const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
       const panelCategory = panel.getByRole('combobox', { name: 'Category', exact: true });
       await expect(panelCategory).toBeFocused();
@@ -558,7 +558,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(servings).toBeFocused();
       expect(await page.evaluate(() => document.getSelection()!.toString())).toBe('2');
       await servings.click({ button: 'right' });
-      await page.getByRole('menu', { name: 'Edit Servings' }).getByRole('menuitem', { name: 'Open attributes panel' }).click();
+      await page.getByRole('menu', { name: 'Edit Servings' }).getByRole('menuitem', { name: 'Attributes', exact: true }).click();
       const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
       const servingsToggle = panel.getByRole('button', { name: 'Help for Servings', exact: true });
       const categoryToggle = panel.getByRole('button', { name: 'Help for Category', exact: true });
@@ -1070,6 +1070,115 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       expect(await save(page)).toBe('<value code="B2">best</value>');
+    });
+
+    test('offers eligible ancestor attributes in document, breadcrumb, choice menus and toolbar', async ({ localPage: page }) => {
+      await page.setViewportSize({ width: 320, height: 600 });
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="root"><xs:complexType><xs:sequence><xs:element ref="section"/></xs:sequence>
+          <xs:attribute name="id" type="xs:string" use="required"/></xs:complexType></xs:element>
+        <xs:element name="section"><xs:complexType><xs:sequence><xs:element ref="box"/></xs:sequence>
+          <xs:attribute name="state" type="xs:string" use="required"/>
+          <xs:attribute name="id" type="xs:string" use="required"/>
+          <xs:attribute name="note" type="xs:string" use="required"/></xs:complexType></xs:element>
+        <xs:element name="box"><xs:complexType><xs:sequence><xs:element ref="leaf"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="leaf" type="xs:string"/>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+        <xsl:template match="root"><article><xsl:apply-templates/></article></xsl:template>
+        <xsl:template match="section"><section><span><xsl:value-of select="@state"/></span>
+          <em><xsl:value-of select="@note"/></em><xsl:apply-templates/></section></xsl:template>
+        <xsl:template match="box"><div><xsl:apply-templates/></div></xsl:template>
+        <xsl:template match="leaf"><p><xsl:value-of select="."/></p></xsl:template>
+      </xsl:stylesheet>`;
+      const config = [
+        { node: 'root', name: 'Document', attributes: [{ attribute: 'id', name: 'Root ID' }] },
+        { node: 'section', name: 'Section', attributes: [{ attribute: 'state', name: 'State',
+          values: [{ name: 'On', value: 'on' }, { name: 'Off', value: 'off' }] },
+          { attribute: 'id', name: 'Root ID' }, { attribute: 'note', name: 'Note' }] },
+        { node: 'box', name: 'Box' }, { node: 'leaf', name: 'Leaf' },
+      ];
+      await mount(page, { schema, stylesheet, config, xml: '<root id="r"><section state="on" id="s" note="note"><box><leaf>Text</leaf></box></section></root>' });
+      const leaf = page.locator('.jigsaw-content p[contenteditable="true"]');
+      await selectText(leaf, 0, 4);
+      const toolbar = page.getByRole('button', { name: 'Attributes', exact: true });
+      await expect(toolbar).toBeEnabled();
+      await toolbar.click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      await expect(panel.getByRole('group', { name: 'Section' }).getByRole('combobox', { name: 'State' })).toBeVisible();
+      await expect(panel.getByRole('group', { name: 'Document' }).getByLabel('Root ID')).toHaveValue('r');
+      await panel.getByRole('group', { name: 'Section' }).getByRole('combobox', { name: 'State' }).selectOption('off');
+      await panel.getByRole('group', { name: 'Section' }).getByLabel('Root ID').fill('s2');
+      await panel.getByRole('group', { name: 'Document' }).getByLabel('Root ID').fill('changed');
+      expect(await save(page)).toContain('<root id="changed"><section state="off" id="s2"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<root id="r"><section state="off" id="s2"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<root id="r"><section state="off" id="s"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<root id="r"><section state="on"');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<root id="changed"><section state="off" id="s2"');
+      await toolbar.click();
+      await selectText(leaf, 0, 4);
+      await leaf.press('Shift+F10');
+      const menu = page.getByRole('menu', { name: 'Document actions' });
+      await expect(menu.getByRole('menuitem', { name: 'Attributes', exact: true })).toHaveCount(1);
+      const menuBox = await menu.boundingBox();
+      expect(menuBox!.x).toBeGreaterThanOrEqual(4);
+      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(316);
+      await menu.getByRole('menuitem', { name: 'Attributes', exact: true }).click();
+      await expect(panel.getByRole('group', { name: 'Document' }).getByLabel('Root ID')).toHaveValue('changed');
+      await expect(panel.getByRole('group', { name: 'Section' }).getByRole('combobox', { name: 'State' })).toHaveValue('off');
+      await panel.getByRole('button', { name: 'Close', exact: true }).click();
+      await selectText(leaf, 0, 4);
+      await page.locator('jigsaw-editor-breadcrumbs summary[aria-current="location"]').click();
+      const breadcrumb = page.locator('jigsaw-editor-breadcrumbs details[open]');
+      await expect(breadcrumb.getByRole('button', { name: 'Attributes', exact: true })).toHaveCount(1);
+      await breadcrumb.getByRole('button', { name: 'Attributes', exact: true }).click();
+      await expect(panel.getByRole('group', { name: 'Document' }).getByLabel('Root ID')).toHaveValue('changed');
+      await panel.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByRole('button', { name: 'Edit State' }).click();
+      const choices = page.getByRole('menu', { name: 'Edit State' });
+      await expect(choices.getByRole('menuitem', { name: 'Attributes', exact: true })).toHaveCount(1);
+      await choices.getByRole('menuitem', { name: 'Attributes', exact: true }).click();
+      await expect(panel.getByRole('group', { name: 'Document' }).getByLabel('Root ID')).toHaveValue('changed');
+      await expect(panel.getByRole('group', { name: 'Section' })).toBeVisible();
+      await panel.getByRole('button', { name: 'Close', exact: true }).click();
+      const note = page.getByRole('textbox', { name: 'Edit Note' });
+      await note.focus();
+      await note.press('Shift+F10');
+      const attributeMenu = page.getByRole('menu', { name: 'Edit Note' });
+      await expect(attributeMenu.getByRole('menuitem', { name: 'Attributes', exact: true })).toHaveCount(1);
+      await attributeMenu.getByRole('menuitem', { name: 'Attributes', exact: true }).click();
+      await expect(panel.getByRole('group', { name: 'Document' }).getByLabel('Root ID')).toHaveValue('changed');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('edits demo step duration and recipe attributes in one panel', async ({ localPage: page }) => {
+      await mount(page);
+      const step = page.locator('.jigsaw-content li.step[contenteditable="true"]').first();
+      await selectText(step, 0, 4);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const duration = panel.getByRole('group', { name: 'Step' }).getByLabel('Duration (minutes)', { exact: true });
+      const slug = panel.getByRole('group', { name: 'Recipe' }).getByLabel('URL name', { exact: true });
+      await expect(duration).toHaveValue('5');
+      await duration.fill('8');
+      await slug.fill('updated-soup');
+      expect(await save(page)).toContain('<step duration="8">Chop the onion');
+      expect(await save(page)).toContain('slug="updated-soup"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('slug="tomato-soup"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<step duration="5">Chop the onion');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<step duration="8">Chop the onion');
+      expect(await save(page)).toContain('slug="updated-soup"');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
     test('edits boolean attributes without conflating absence and false', async ({ localPage: page }) => {
