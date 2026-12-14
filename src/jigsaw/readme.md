@@ -229,16 +229,22 @@ The editor is limited to the viewport height; long documents and the Attributes
 panel scroll independently while the toolbar and breadcrumbs remain available.
 While the panel is open, it follows document focus and retains unchanged
 ancestor fields and uncommitted drafts when navigating between elements.
-Declared
-`xs:string`, `xs:integer` and `xs:boolean` attributes can be added or edited.
+Declared `xs:string`, `xs:integer`, `xs:boolean`, `xs:decimal`, `xs:float`,
+`xs:duration`, `xs:dateTime`, `xs:time` and `xs:date` attributes can be added
+or edited. The latter six use text controls and XML Schema 1.0 lexical checks,
+preserving precision, spelling and optional timezones instead of converting
+through JavaScript numbers or dates. `xs:float` accepts its standard lexical
+forms, including `INF`, `-INF` and `NaN`; it represents an XSD 32-bit float,
+but the editor does not calculate with it. Facets and configured choices for
+these six types are explicitly unsupported, as are elements of these types.
 Boolean attributes use a checkbox, accept `true`, `false`, `1` and `0`, and
 retain their original spelling until changed. An optional attribute's presence
 is separate from its checkbox value. Configured boolean choices restrict which
 checkbox changes are available; a current value outside the choices is preserved
 until changed. Unconfigured boolean output opens the Attributes panel instead of
 allowing free-text editing. Integers must use XSD integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
-and undeclared XML metadata are read-only. Attributes with fixed/default
-values or other types are shown read-only; supported restrictions are checked
+and undeclared XML metadata are read-only. Fixed/default declarations remain
+unsupported; unsupported schema types and facets are rejected. Supported restrictions are checked
 for edited string/integer/boolean values. The editor does not validate language tags. Attribute changes are
 undoable, and opening the panel retains the document selection. Valid changes
 are applied immediately; invalid values stay in the panel until corrected.
@@ -247,7 +253,9 @@ cannot be silently changed or truncated.
 Use the check icon beside an optional attribute's label to add or remove it.
 When adding an absent attribute, the editor chooses an initial value accepted by
 its supported restrictions and configured choices when one can be determined
-(such as `0` for an unconstrained integer or `false` for a boolean). This is not
+(such as `0` for an unconstrained integer, decimal or float, `false` for a boolean,
+`P0D` for a duration, or local date and midnight for dates and dateTimes without
+a timezone). This is not
 support for XSD `default` or `fixed` declarations.
 Its tooltip states whether the attribute is set in the document; an absent
 attribute does not imply a supported schema default. Help opens below the field.

@@ -29,6 +29,16 @@ export function valueControl(options: ResolvedValues | undefined, value: string,
   } else if (control instanceof HTMLInputElement) {
     control.type = 'text';
     control.value = value.replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+    const hints: Partial<Record<SchemaType, string>> = {
+      [SchemaType.Decimal]: '12.5',
+      [SchemaType.Float]: '1.2E3',
+      [SchemaType.Duration]: 'P1DT2H',
+      [SchemaType.DateTime]: 'YYYY-MM-DDThh:mm:ss',
+      [SchemaType.Time]: 'hh:mm:ss',
+      [SchemaType.Date]: 'YYYY-MM-DD',
+    };
+    if (hints[type]) control.placeholder = hints[type]!;
+    if (type === SchemaType.Decimal) control.inputMode = 'decimal';
     if (options) {
       const list = node('datalist');
       list.id = `jigsaw-value-list-${++nextId}`;

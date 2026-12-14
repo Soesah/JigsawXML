@@ -74,6 +74,14 @@ export function initialAttributeValue(node: ComplexNode, field: AttributeField):
   if (!simpleType) return undefined;
   const candidates = [field.value, ...(field.valueOptions?.values.map((choice) => choice.value) ?? [])];
   if (field.type === SchemaType.Boolean) candidates.push('false', 'true');
+  if (field.type === SchemaType.Decimal || field.type === SchemaType.Float) candidates.push('0');
+  if (field.type === SchemaType.Duration) candidates.push('P0D');
+  if (field.type === SchemaType.Time) candidates.push('00:00:00');
+  if (field.type === SchemaType.Date || field.type === SchemaType.DateTime) {
+    const now = new Date();
+    const today = `${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    candidates.push(field.type === SchemaType.Date ? today : `${today}T00:00:00`);
+  }
   for (const facets of simpleType.restrictions) candidates.push(...(facets.enumeration ?? []));
   if (field.type === SchemaType.Number) {
     candidates.push('0');

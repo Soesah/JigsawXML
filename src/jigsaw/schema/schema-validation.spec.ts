@@ -104,6 +104,38 @@ describe('simple types', () => {
       </xs:attribute></xs:complexType></xs:element>`);
     expect(() => check(facets, '<doc flag="true"/>')).toThrow(/unsupported boolean facet/i);
   });
+
+  it.each([
+    ['decimal', ['0', '-.25', '+12345678901234567890.123456789', '1.', ' 12.50 '], ['', '.', '1e2', 'NaN']],
+    ['float', ['0', '-0', '1.2E-3', 'INF', '-INF', 'NaN', '1e9999'], ['', '+INF', 'infinity', '1e', '1,5']],
+    ['duration', ['P0D', '-P1Y13M', 'PT1.0000000001S', 'P2DT50H'], ['', 'P', 'PT', 'P1DT', 'P1.5D', 'PT.5S']],
+    ['date', ['2000-02-29', '-0001-02-29', '123456789012-12-31Z', '2024-01-01+14:00'],
+      ['', '0000-01-01', '02024-01-01', '1900-02-29', '2024-04-31', '2024-01-01+14:01']],
+    ['dateTime', ['2000-02-29T24:00:00.000-14:00', '2024-12-31T23:59:59.123456789Z'],
+      ['', '2024-02-30T00:00:00', '2024-01-01T24:00:00.1', '2024-01-01T00:00:00+15:00', '2024-01-01']],
+    ['time', ['00:00:00', '24:00:00.000Z', '23:59:59.123456789+05:30'],
+      ['', '24:00:01', '24:00:00.01', '12:60:00', '12:00:60', '12:00:00-14:01']],
+  ])('validates xs:%s attribute lexical forms without normalizing them', (type, valid, invalid) => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType>
+      <xs:attribute name="value" type="xs:${type}" use="required"/>
+    </xs:complexType></xs:element>`);
+    for (const value of valid) expect(() => check(xsd, `<doc value="${value}"/>`)).not.toThrow();
+    for (const value of invalid) expect(() => check(xsd, `<doc value="${value}"/>`)).toThrow();
+    expect(() => check(xsd, '<doc/>')).toThrow(/required/);
+  });
+
+  it('accepts named attribute aliases and explicitly rejects unsupported extended facets and element values', () => {
+    const alias = schema(`<xs:simpleType name="Money"><xs:restriction base="xs:decimal"/></xs:simpleType>
+      <xs:element name="doc"><xs:complexType><xs:attribute name="price" type="Money"/></xs:complexType></xs:element>`);
+    expect(() => check(alias, '<doc price="123.4500"/>')).not.toThrow();
+    for (const type of ['decimal', 'float', 'duration', 'dateTime', 'time', 'date']) {
+      const facets = schema(`<xs:element name="doc"><xs:complexType><xs:attribute name="value">
+        <xs:simpleType><xs:restriction base="xs:${type}"><xs:enumeration value="0"/></xs:restriction></xs:simpleType>
+      </xs:attribute></xs:complexType></xs:element>`);
+      expect(() => check(facets, '<doc/>')).toThrow(/unsupported facet/i);
+      expect(() => check(schema(`<xs:element name="doc" type="xs:${type}"/>`), '<doc/>')).toThrow(/unsupported/i);
+    }
+  });
   const facets = schema(`
     <xs:simpleType name="Word"><xs:restriction base="xs:string">
       <xs:minLength value="2"/><xs:maxLength value="3"/>

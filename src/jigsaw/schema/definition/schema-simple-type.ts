@@ -1,7 +1,8 @@
 import { SchemaType } from './schema-definition';
 
 export interface SchemaSimpleType {
-  type: SchemaType.String | SchemaType.Number | SchemaType.Boolean;
+  type: SchemaType.String | SchemaType.Number | SchemaType.Boolean | SchemaType.Decimal | SchemaType.Float |
+    SchemaType.Duration | SchemaType.DateTime | SchemaType.Time | SchemaType.Date;
   restrictions: SchemaValueFacets[];
 }
 
@@ -23,8 +24,65 @@ export function parseBooleanValue(value: string): boolean | undefined {
   return undefined;
 }
 
+function validTimezone(value: string | undefined): boolean {
+  if (!value || value === 'Z') return true;
+  const hour = Number(value.slice(1, 3));
+  const minute = Number(value.slice(4, 6));
+  return hour <= 14 && minute <= 59 && (hour !== 14 || minute === 0);
+}
+
+function validDate(yearText: string, monthText: string, dayText: string): boolean {
+  const digits = yearText.startsWith('-') ? yearText.slice(1) : yearText;
+  if ((digits.length > 4 && digits.startsWith('0')) || /^0+$/.test(digits)) return false;
+  const remainder = Number(digits.slice(-4));
+  const astronomicalYear = yearText.startsWith('-') ? 1 - remainder : remainder;
+  const leap = astronomicalYear % 4 === 0 &&
+    (astronomicalYear % 100 !== 0 || astronomicalYear % 400 === 0);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
+}
+
+function validTime(hourText: string, minuteText: string, secondText: string, fraction: string | undefined): boolean {
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  return hour <= 24 && minute <= 59 && second <= 59 &&
+    (hour !== 24 || (minute === 0 && second === 0 && (!fraction || /^0+$/.test(fraction))));
+}
+
+function validateExtendedValue(value: string, type: SchemaSimpleType['type']): string | null {
+  const text = value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+  const decimal = '[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)';
+  if (type === SchemaType.Decimal) return new RegExp(`^${decimal}$`).test(text) ? null : 'must be a decimal';
+  if (type === SchemaType.Float) {
+    return new RegExp(`^(?:${decimal}(?:[eE][+-]?[0-9]+)?|INF|-INF|NaN)$`).test(text) ? null : 'must be a float';
+  }
+  if (type === SchemaType.Duration) {
+    const match = /^-?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(text);
+    return match && match.slice(1).some(part => part !== undefined) &&
+      (!text.includes('T') || match.slice(4).some(part => part !== undefined)) ? null : 'must be a duration';
+  }
+  if (type === SchemaType.Date || type === SchemaType.DateTime) {
+    const match = /^(-?\d{4,})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?$/.exec(text);
+    const hasTime = match?.[4] !== undefined;
+    return match && hasTime === (type === SchemaType.DateTime) && validDate(match[1], match[2], match[3]) &&
+      (!hasTime || validTime(match[4], match[5], match[6], match[7])) && validTimezone(match[8])
+      ? null : type === SchemaType.Date ? 'must be a date' : 'must be a dateTime';
+  }
+  if (type === SchemaType.Time) {
+    const match = /^(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/.exec(text);
+    return match && validTime(match[1], match[2], match[3], match[4]) && validTimezone(match[5])
+      ? null : 'must be a time';
+  }
+  return null;
+}
+
 /** Returns a diagnostic, or null when the value satisfies the supported type. */
 export function validateSimpleValue(value: string, simpleType: SchemaSimpleType): string | null {
+  const extendedError = validateExtendedValue(value, simpleType.type);
+  if (extendedError) return extendedError;
   const number = simpleType.type === SchemaType.Number;
   if (simpleType.type === SchemaType.Boolean && parseBooleanValue(value) === undefined) return 'must be a boolean';
   const normalized = number ? value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : value;

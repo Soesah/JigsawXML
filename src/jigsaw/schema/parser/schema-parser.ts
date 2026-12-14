@@ -455,6 +455,14 @@ export class SchemaParser {
       if (name.name === 'string') return { type: SchemaType.String, restrictions: [] };
       if (name.name === 'integer') return { type: SchemaType.Number, restrictions: [] };
       if (allowBoolean && name.name === 'boolean') return { type: SchemaType.Boolean, restrictions: [] };
+      const attributeTypes: Record<string, SchemaType.Decimal | SchemaType.Float | SchemaType.Duration |
+        SchemaType.DateTime | SchemaType.Time | SchemaType.Date> = {
+        decimal: SchemaType.Decimal, float: SchemaType.Float, duration: SchemaType.Duration,
+        dateTime: SchemaType.DateTime, time: SchemaType.Time, date: SchemaType.Date,
+      };
+      if (allowBoolean && Object.prototype.hasOwnProperty.call(attributeTypes, name.name)) {
+        return { type: attributeTypes[name.name], restrictions: [] };
+      }
       throw new Error(`Unsupported simple type '${value}'`);
     }
     if (name.namespaceURI !== this.targetNamespace) throw new Error(`External simple type '${value}' is not supported`);
@@ -484,6 +492,9 @@ export class SchemaParser {
       const value = part.getAttribute('value');
       if (base.type === SchemaType.Boolean) {
         throw new Error(`Unsupported boolean facet '${part.nodeName}'`);
+      }
+      if (base.type !== SchemaType.String && base.type !== SchemaType.Number) {
+        throw new Error(`Unsupported facet '${part.nodeName}' for this attribute type`);
       }
       if (!['enumeration', 'length', 'minLength', 'maxLength', 'minInclusive', 'maxInclusive', 'minExclusive', 'maxExclusive'].includes(name)) {
         throw new Error(`Unsupported simple type facet '${part.nodeName}'`);
@@ -545,7 +556,8 @@ export class SchemaParser {
     }
     let simpleType: SchemaSimpleType | undefined;
     if (inline) simpleType = this.parseSimpleType(inline, [], true);
-    else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI && ['string', 'integer', 'boolean'].includes(resolvedType.name) ||
+    else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI &&
+      ['string', 'integer', 'boolean', 'decimal', 'float', 'duration', 'dateTime', 'time', 'date'].includes(resolvedType.name) ||
       resolvedType?.namespaceURI === this.targetNamespace && this.findNamedType('xs:simpleType', resolvedType.name))) {
       simpleType = this.resolveSimpleType(typeContext, type, [], true);
     } else if (!type) simpleType = { type: SchemaType.String, restrictions: [] };

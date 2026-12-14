@@ -248,10 +248,13 @@ editing operations, namespace handling, browser fallback and deployment
 requirements. In particular, Jigsaw supports only part of XSD; it does not
 implement the whole XSD standard. Initialization validates the supported subset,
 including child order/occurrences, required attributes, string/integer values and
-boolean attributes. Boolean elements remain unsupported.
+boolean, decimal, float, duration, dateTime, time and date attributes. Boolean
+and these additional typed elements remain unsupported. The additional attribute
+types are checked for XML Schema 1.0 lexical validity without converting their
+text; facets and configured choices for these types are not supported.
 Supported value facets include enumeration, string length limits and integer
 bounds; `simpleContent` extensions and limited restrictions are supported. Other
-types, pattern facets, DTDs and external schema resources are explicitly rejected. XML
+unsupported types, facets, DTDs and external schema resources are explicitly rejected. XML
 comments, processing instructions and CDATA are retained on save and in history.
 Ambiguous DOM edits or formatting that could discard these nodes are protected;
 single-section CDATA text can be edited. Document types and entity declarations

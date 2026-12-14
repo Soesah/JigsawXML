@@ -1392,6 +1392,36 @@ for (const processor of ['fallback', 'native'] as const) {
       }
     });
 
+    test('edits extended schema attribute types without losing precision or timezone', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="root"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+          <xs:attribute name="amount" type="xs:decimal"/><xs:attribute name="rate" type="xs:float"/>
+          <xs:attribute name="duration" type="xs:duration"/><xs:attribute name="date" type="xs:date"/>
+          <xs:attribute name="datetime" type="xs:dateTime"/><xs:attribute name="time" type="xs:time"/>
+        </xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+        <xsl:template match="root"><p><xsl:value-of select="."/></p></xsl:template></xsl:stylesheet>`;
+      await mount(page, { schema, stylesheet, config: [], xml: '<root amount="+12345678901234567890.0001">Text</root>' });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      for (const [name, initial] of [['rate', '0'], ['duration', 'P0D'], ['time', '00:00:00'],
+        ['date', ''], ['datetime', '']] as const) {
+        await panel.getByRole('checkbox', { name: `Presence of ${name}`, exact: true }).check();
+        const value = panel.getByRole('textbox', { name, exact: true });
+        if (initial) await expect(value).toHaveValue(initial);
+        else await expect(value).not.toHaveValue('');
+      }
+      const datetime = panel.getByRole('textbox', { name: 'datetime', exact: true });
+      await datetime.fill('2000-02-29T23:59:59.123456789+05:30');
+      expect(await save(page)).toContain('datetime="2000-02-29T23:59:59.123456789+05:30"');
+      expect(await save(page)).toContain('amount="+12345678901234567890.0001"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).not.toContain('datetime="2000-02-29T23:59:59.123456789+05:30"');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('datetime="2000-02-29T23:59:59.123456789+05:30"');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('edits boolean attributes without conflating absence and false', async ({ localPage: page }) => {
       await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="4" published="1"') });
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();

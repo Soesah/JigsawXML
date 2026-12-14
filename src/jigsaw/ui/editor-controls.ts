@@ -870,6 +870,8 @@ export class EditorControls {
     const { dialog, body } = this.dialog(this.label('Editor help', 'Bewerkingshulp'));
     body.append(node('p', this.label('String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.',
       'Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
+    body.append(node('p', this.label('Decimal, float, duration, date and time attribute formats are also checked.',
+      'Ook de notatie van decimale getallen, floats, duren, datums en tijden in attributen wordt gecontroleerd.')));
     body.append(node('h4', this.label('Keyboard shortcuts', 'Sneltoetsen')));
     const shortcuts = node('dl');
     for (const [keys, en, nl] of [

@@ -7,6 +7,12 @@ export enum SchemaType {
   Complex,
   Abstract,
   Boolean,
+  Decimal,
+  Float,
+  Duration,
+  DateTime,
+  Time,
+  Date,
 }
 
 export enum ElementType {

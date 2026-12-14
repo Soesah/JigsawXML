@@ -116,6 +116,37 @@ describe('attribute editing', () => {
     editor.redo();
     expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'optional')).toBe('false');
   });
+
+  it('initializes extended types and preserves lexical values and history when editing', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:doc"
+      attributeFormDefault="qualified"><xs:element name="doc"><xs:complexType>
+      <xs:attribute name="amount" type="xs:decimal"/><xs:attribute name="rate" type="xs:float"/>
+      <xs:attribute name="duration" type="xs:duration"/><xs:attribute name="date" type="xs:date"/>
+      <xs:attribute name="datetime" type="xs:dateTime"/><xs:attribute name="time" type="xs:time"/>
+      </xs:complexType></xs:element></xs:schema>`;
+    const original = '<d:doc xmlns:d="urn:doc" d:amount="+12345678901234567890.0001"/>';
+    const document = new ComplexDocument(parseXMLDocument(original), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document, subscribers: [] });
+    const root = document.root;
+    const fields = attributeFields(root);
+    for (const [name, expected] of [['rate', '0'], ['duration', 'P0D'], ['time', '00:00:00']]) {
+      expect(initialAttributeValue(root, fields.find(field => field.name === name)!)).toBe(expected);
+    }
+    expect(initialAttributeValue(root, fields.find(field => field.name === 'date')!)).toMatch(/^\d{4}-\d\d-\d\d$/);
+    expect(initialAttributeValue(root, fields.find(field => field.name === 'datetime')!)).toMatch(/^\d{4}-\d\d-\d\dT00:00:00$/);
+    const changes = values(editor);
+    const time = changes.find(field => field.name === 'time')!;
+    time.present = true;
+    time.value = '23:59:59.123456789+05:30';
+    expect(editor.editAttributes(root, changes, attributeSignature(root), null)).toBeNull();
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'amount')).toBe('+12345678901234567890.0001');
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'time')).toBe(time.value);
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(document.getXML())).toBe(original);
+    editor.redo();
+    expect(document.getXML().documentElement.getAttributeNS('urn:doc', 'time')).toBe(time.value);
+  });
   it('edits a direct namespaced attribute with distinct before/after caret history and live validation', () => {
     const xml = '<d:doc xmlns:d="urn:doc" d:id="123" xml:lang="en" note="unchanged"/>';
     const editor = make(xml);
@@ -184,7 +215,7 @@ describe('attribute editing', () => {
     const node = editor.document.root;
     const fields = attributeFields(node);
     expect(fields.find((field) => field.name === 'fixed')?.editable).toBe(false);
-    expect(fields.find((field) => field.name === 'other')?.editable).toBe(false);
+    expect(fields.find((field) => field.name === 'other')?.editable).toBe(true);
     expect(fields.find((field) => field.name === 'lang')?.required).toBe(true);
     expect(fields.find((field) => field.namespaceURI === 'http://www.w3.org/2000/xmlns/')?.editable).toBe(false);
     const updates = values(editor);
