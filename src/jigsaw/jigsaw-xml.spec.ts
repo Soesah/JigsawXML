@@ -207,3 +207,162 @@ it('restores a changed selection only within its own editor', async () => {
   expect(document.getSelection()?.anchorNode).toBe(second.querySelector('article')?.firstChild);
   expect(document.getSelection()?.anchorOffset).toBe(2);
 });
+
+describe('component-owned resources', () => {
+  const originalFetch = globalThis.fetch;
+  const contents: Record<string, string> = {
+    'doc.xml': '<remote/>', 'schema.xsd': '<schema/>', 'style.xsl': '<stylesheet/>',
+    'config.json': '[{"node":"doc","name":"Document"}]',
+  };
+  const response = (text: string, status = 200) =>
+    ({ ok: status >= 200 && status < 300, status, text: async () => text }) as Response;
+  const fetcher = jest.fn(async (url: RequestInfo | URL, _options?: RequestInit): Promise<Response> =>
+    response(contents[String(url).split('/').pop()!] ?? ''));
+  const elementWithURLs = () => {
+    const element = document.createElement('jigsaw-xml');
+    element.xmlUrl = './doc.xml';
+    element.schemaUrl = './schema.xsd';
+    element.stylesheetUrl = './style.xsl';
+    return element;
+  };
+  const event = (element: JigsawXML, name: 'ready' | 'error') =>
+    new Promise<CustomEvent>((resolve) => element.addEventListener(name, resolve, { once: true }));
+
+  beforeEach(() => {
+    fetcher.mockClear();
+    globalThis.fetch = fetcher;
+  });
+  afterEach(() => { globalThis.fetch = originalFetch; });
+
+  it('loads relative resources and optional editor config with a copied header snapshot', async () => {
+    const element = elementWithURLs();
+    element.configUrl = './config.json';
+    const headers = { 'X-Editor-Test': 'first' };
+    element.requestHeaders = headers;
+    headers['X-Editor-Test'] = 'mutated';
+    element.requestHeaders.set('X-Editor-Test', 'also-mutated');
+    const ready = event(element, 'ready');
+    document.body.append(element);
+    await ready;
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(
+      ['doc.xml', 'schema.xsd', 'style.xsl', 'config.json'].map(url => new URL(url, document.baseURI).href));
+    for (const [, options] of fetcher.mock.calls) {
+      expect((options!.headers as Headers).get('X-Editor-Test')).toBe('first');
+      expect(options!.signal?.aborted).toBe(false);
+      expect(options).not.toHaveProperty('credentials');
+      expect(options).not.toHaveProperty('mode');
+    }
+    expect(Editor).toHaveBeenLastCalledWith({
+      xml: '<remote/>', schema: '<schema/>', stylesheet: '<stylesheet/>', config: [{ node: 'doc', name: 'Document' }],
+    });
+    expect(element.xml).toBe('<remote/>');
+    expect(element.config).toEqual([{ node: 'doc', name: 'Document' }]);
+    expect(element.getAttribute('xml-url')).toBe('./doc.xml');
+  });
+
+  it('defaults config to an empty array and lets explicit contents override URLs until cleared', async () => {
+    const element = elementWithURLs();
+    element.xml = '<direct/>';
+    let ready = event(element, 'ready');
+    document.body.append(element);
+    await ready;
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(Editor).toHaveBeenLastCalledWith(expect.objectContaining({ xml: '<direct/>', config: [] }));
+    element.configUrl = './never.json';
+    element.config = [];
+    ready = event(element, 'ready');
+    element.xml = null;
+    await ready;
+    expect(Editor).toHaveBeenLastCalledWith(expect.objectContaining({ xml: '<remote/>', config: [] }));
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('never.json'))).toBe(false);
+    ready = event(element, 'ready');
+    element.configUrl = './config.json';
+    element.config = undefined;
+    await ready;
+    expect(element.config).toEqual([{ node: 'doc', name: 'Document' }]);
+  });
+
+  it.each(['http', 'network', 'json'] as const)('reports a resource-specific %s failure without exposing headers, URLs or response contents', async failure => {
+    const element = elementWithURLs();
+    element.configUrl = './config.json';
+    element.requestHeaders = { Authorization: 'private-test-value' };
+    if (failure === 'http') element.schemaUrl = './missing?private-test-value';
+    fetcher.mockImplementationOnce(async () => {
+      if (failure === 'network') throw new Error('private-test-value');
+      return response('<remote/>');
+    });
+    fetcher.mockImplementationOnce(async () => response('<schema/>', failure === 'http' ? 403 : 200));
+    fetcher.mockImplementationOnce(async () => response('<stylesheet/>'));
+    fetcher.mockImplementationOnce(async () => response(failure === 'json' ? '{"private-test-value":' : '[]'));
+    const failed = event(element, 'error');
+    const ready = jest.fn();
+    element.addEventListener('ready', ready);
+    document.body.append(element);
+    const detail = (await failed).detail;
+    expect(detail).toMatchObject({
+      phase: 'initialize', resource: failure === 'http' ? 'schema' : failure === 'json' ? 'config' : 'xml',
+    });
+    if (failure === 'http') expect(detail.status).toBe(403);
+    expect(detail.message).not.toContain('private-test-value');
+    expect(String(detail.error)).not.toContain('private-test-value');
+    expect(element.querySelector('[role=alert]')?.textContent).toBe(`Editor initialize failed: ${detail.message}`);
+    expect(ready).not.toHaveBeenCalled();
+    expect(Editor).not.toHaveBeenCalled();
+  });
+
+  it('aborts stale loading after header/config changes and never initializes from a late response', async () => {
+    let finish!: (value: Response) => void;
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const element = elementWithURLs();
+    element.configUrl = './config.json';
+    document.body.append(element);
+    await Promise.resolve();
+    const oldSignal = fetcher.mock.calls[0][1]!.signal!;
+    const ready = event(element, 'ready');
+    element.requestHeaders = { 'X-Editor-Test': 'new' };
+    element.config = [{ node: 'doc', name: 'New config' }];
+    expect(oldSignal.aborted).toBe(true);
+    await ready;
+    finish(response('<old/>'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(Editor).toHaveBeenCalledTimes(1);
+    expect(Editor).toHaveBeenCalledWith(expect.objectContaining({
+      xml: '<remote/>', config: [{ node: 'doc', name: 'New config' }],
+    }));
+    expect((fetcher.mock.calls.at(-1)![1]!.headers as Headers).get('X-Editor-Test')).toBe('new');
+  });
+
+  it('cancels on disconnect, suppresses stale errors and reloads on reconnect', async () => {
+    let fail!: (reason: Error) => void;
+    fetcher.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    const element = elementWithURLs();
+    const failed = jest.fn();
+    const ready = jest.fn();
+    element.addEventListener('error', failed);
+    element.addEventListener('ready', ready);
+    document.body.append(element);
+    await Promise.resolve();
+    const signal = fetcher.mock.calls[0][1]!.signal!;
+    element.remove();
+    expect(signal.aborted).toBe(true);
+    fail(new Error('late response'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(failed).not.toHaveBeenCalled();
+    expect(ready).not.toHaveBeenCalled();
+    expect(Editor).not.toHaveBeenCalled();
+    const reconnected = event(element, 'ready');
+    document.body.append(element);
+    await reconnected;
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects invalid headers before making requests without revealing their values', async () => {
+    const element = elementWithURLs();
+    element.requestHeaders = { Authorization: 'private-test-value\nbad' };
+    const failed = event(element, 'error');
+    document.body.append(element);
+    expect((await failed).detail.message).toBe('Invalid request headers.');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

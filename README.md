@@ -137,8 +137,9 @@ published; no rollback is claimed.
 
 ## Integrate
 
-Import the package once to register `<jigsaw-xml>`, then set its properties
-to document **contents**, not URLs. Fetching and persistence belong to the host:
+Import the package once to register `<jigsaw-xml>`. Supply document contents
+directly, or let the editor fetch XML, XSD, XSL and optional editor config.
+Persistence still belongs to the host:
 
 ```js
 import '@soesah/jigsaw-xml';
@@ -157,14 +158,62 @@ editor.stylesheet = xslText;
 editor.config = configObject; // optional, defaults to []
 ```
 
+For editor-owned loading, supply relative URLs as attributes:
+
+```html
+<jigsaw-xml
+  xml-url="./recipe.xml"
+  schema-url="./recipe.xsd"
+  stylesheet-url="./recipe.xsl"
+  config-url="./config.json">
+</jigsaw-xml>
+```
+
+The equivalent properties are `xmlUrl`, `schemaUrl`, `stylesheetUrl` and
+`configUrl`. The fourth, optional JSON file is **editor config**: the existing
+node labels, value choices, mappings and splitting configuration, not a new
+format or fifth resource. Omitting it uses `[]`. Relative URLs resolve against
+the element's document base URI; ordinary browser fetching is assumed to work.
+No custom CORS/credentials modes, external XSD/XSL includes/imports, or XSLT
+`document()` loading are added.
+
+Assign shared HTTP headers with the `requestHeaders` property before supplying
+URLs (or in the same JavaScript turn):
+
+```js
+editor.requestHeaders = { Authorization: `Bearer ${accessToken}` };
+editor.xmlUrl = './recipe.xml';
+editor.schemaUrl = './recipe.xsd';
+editor.stylesheetUrl = './recipe.xsl';
+editor.configUrl = './config.json';
+```
+
+`requestHeaders` accepts `HeadersInit`; assignment copies the headers, and its
+getter returns a copy. Reassign to apply changes, or assign `undefined` to clear.
+Do not put credential headers into markup, committed demo config or logs.
+Headers apply to these four fetches only, not the bundled/lazy XSLT runtime.
+
+Explicit `xml`, `schema`, `stylesheet` and `config` contents take precedence over
+their corresponding URLs, even when both are supplied. No overridden URL is
+fetched. Set a text-content property to `null` to return to its URL, and set
+`config = undefined` to return to `configUrl` or `[]`. An explicit empty string
+is still supplied content and is validated, not replaced by a URL. URL getters
+reflect the attributes; content getters expose the original supplied/loaded
+sources, not live edits. Use `save` for edited XML.
+
 `save` is a bubbling, composed `CustomEvent<{ xml: string }>`. `error` is a
 bubbling, composed `CustomEvent<{ message: string, error: unknown, phase:
-'initialize' | 'render' | 'edit' }>`. A `ready` event fires after successful
+'initialize' | 'render' | 'edit', resource?: 'xml' | 'schema' | 'stylesheet' |
+'config', status?: number }>`. Resource failures use phase `initialize`, identify
+the resource, and include HTTP status when available. They do not expose request
+headers, URL query strings or response bodies. A `ready` event fires after successful
 initialization and the first render. The `save()` method emits `save`;
 calling it before readiness throws. `saveStatus` (`'saving'`, `'saved'`,
 `'error'`, or `null`) is display-only, and `projectUrl` provides an optional
-HTTP(S) About link. Setting a document property reinitializes the editor;
-assign related properties together in the same JavaScript turn. Do not replace
+HTTP(S) About link. Changing document contents, resource URLs, editor config or
+headers reinitializes the editor, aborting pending fetches and suppressing stale
+results/errors. Disconnecting also cancels pending loading; reconnecting reloads.
+Assign related properties together in the same JavaScript turn. Do not replace
 them while there are unsaved edits unless discarding those edits is intended.
 Each element manages its own editor instance.
 

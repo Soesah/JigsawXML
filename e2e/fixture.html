@@ -26,6 +26,15 @@
             if (!response.ok) throw new Error(`Fixture failed to load ${url}`);
             return response.text();
           }));
+          return this.mountEditor({ xml, schema, stylesheet, config: JSON.parse(config), ...overrides });
+        },
+        mountURLs(overrides = {}) {
+          return this.mountEditor({
+            xmlUrl: '../jigsaw-demo-recipe.xml', schemaUrl: '../recipe.xsd',
+            stylesheetUrl: '../recipe.xsl', configUrl: '../config.json', ...overrides,
+          });
+        },
+        mountEditor(inputs) {
           const editor = document.createElement('jigsaw-xml');
           editor.addEventListener('save', (event) => {
             this.saves.push({ ...event.detail, bubbles: event.bubbles, composed: event.composed });
@@ -35,10 +44,12 @@
             editor.addEventListener('error', () => resolve('error'), { once: true });
           });
           editor.addEventListener('error', (event) => {
-            this.errors.push({ message: event.detail.message, phase: event.detail.phase });
+            this.errors.push({ message: event.detail.message, phase: event.detail.phase,
+              ...(event.detail.resource ? { resource: event.detail.resource } : {}),
+              ...(event.detail.status === undefined ? {} : { status: event.detail.status }) });
           });
           document.querySelector('main').replaceChildren(editor);
-          Object.assign(editor, { xml, schema, stylesheet, config: JSON.parse(config), ...overrides });
+          Object.assign(editor, inputs);
           return initialized;
         },
       };

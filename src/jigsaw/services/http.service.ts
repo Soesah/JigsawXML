@@ -1,16 +1,21 @@
-import ajax from './ajax';
 import { parseXMLDocument } from '../util/dom.util';
 
-export class HTTPService {
-  public async getDocument(filename: string): Promise<Document> {
-    const result = await ajax.get(filename);
+export class HTTPError extends Error {
+  constructor(readonly status: number) { super(`HTTP ${status}`); }
+}
 
-    return parseXMLDocument(result.data);
+export class HTTPService {
+  public async getText(filename: string, options: { headers?: HeadersInit; signal?: AbortSignal } = {}): Promise<string> {
+    const response = await fetch(filename, options);
+    if (!response.ok) throw new HTTPError(response.status);
+    return response.text();
   }
 
-  public async getJSON(filename: string): Promise<object> {
-    const result = await ajax.get(filename);
+  public async getDocument(filename: string): Promise<Document> {
+    return parseXMLDocument(await this.getText(filename));
+  }
 
-    return result.data;
+  public async getJSON(filename: string): Promise<unknown> {
+    return JSON.parse(await this.getText(filename));
   }
 }

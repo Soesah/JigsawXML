@@ -16,19 +16,8 @@ editor.addEventListener('error', (event) => {
   error.textContent = event.detail.message;
 });
 
-async function load(url: string): Promise<string> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Failed to load ${url}: ${response.status}`);
-  return response.text();
-}
-
-void Promise.all([
-  load('/jigsaw-demo-recipe.xml'), load('/recipe.xsd'), load('/recipe.xsl'), load('/config.json'),
-]).then(([xml, schema, stylesheet, config]) => {
-  editor.xml = xml;
-  editor.schema = schema;
-  editor.stylesheet = stylesheet;
-  editor.config = JSON.parse(config);
-}).catch((reason: unknown) => {
-  error.textContent = reason instanceof Error ? reason.message : String(reason);
-});
+editor.addEventListener('ready', () => { error.textContent = ''; });
+editor.xmlUrl = './jigsaw-demo-recipe.xml';
+editor.schemaUrl = './recipe.xsd';
+editor.stylesheetUrl = './recipe.xsl';
+editor.configUrl = './config.json';

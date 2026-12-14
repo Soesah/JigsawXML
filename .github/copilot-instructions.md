@@ -16,11 +16,20 @@ and avoid unnecessary dependencies. Use the existing npm scripts and lockfile.
   nodes. Use the active `schema/` implementation, not the experimental `schema2/`.
 - `ui/editor-controls.ts`, `ui/editor-toolbar.ts` and `ui/editor-breadcrumbs.ts`
   own editor chrome. Keep parsing and editing logic independent of UI elements.
-- Preserve `xml`, `schema`, `stylesheet` and `config` content properties, URL
-  attribute loading, `ready`, bubbling/composed `save` and `error` events, and
+- Preserve `xml`, `schema`, `stylesheet` and `config` content properties,
+  `xml-url`/`schema-url`/`stylesheet-url`/optional `config-url` attributes and
+  their camel-case properties, `ready`, bubbling/composed `save` and `error` events, and
   their documented payloads. The host owns persistence. `saveStatus` is feedback,
   not a persistence command. Report initialization/render failures through the
   existing error path; ignore stale asynchronous initialization results.
+- `services/http.service.ts` and `resource-loader.ts` load same-origin/relative
+  resources with shared `requestHeaders`. Explicit contents override URLs; null
+  text contents or undefined config clear the override. Editor config is the
+  existing fourth optional JSON input, not a separate fifth node-config file.
+  Abort pending requests when inputs change or the element disconnects. Check
+  HTTP status and JSON strictly; resource errors must not expose headers, URL
+  query strings or response contents. Do not add credentials/CORS modes or
+  external schema/XSLT resource resolution without a separate requirement.
 
 ## XML, schema and rendering invariants
 

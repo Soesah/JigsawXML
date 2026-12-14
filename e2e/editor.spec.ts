@@ -3,9 +3,11 @@ import type { JigsawXML } from '../src/jigsaw/jigsaw-xml';
 
 type Harness = {
   saves: { xml: string; bubbles: boolean; composed: boolean }[];
-  errors: { message: string; phase: string }[];
+  errors: { message: string; phase: string; resource?: string; status?: number }[];
   readyCount: number;
   mount(overrides?: { xml?: string; schema?: string; stylesheet?: string; config?: unknown }): Promise<'ready' | 'error'>;
+  mountURLs(overrides?: { xmlUrl?: string; schemaUrl?: string; stylesheetUrl?: string; configUrl?: string;
+    requestHeaders?: Record<string, string>; xml?: string; config?: unknown }): Promise<'ready' | 'error'>;
 };
 
 declare global {
@@ -113,6 +115,84 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       await expect(title).toHaveText('Roasted tomato soup');
       expect(await save(page)).toContain('<title>Roasted tomato soup</title>');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('loads relative resources with shared headers/config and retains optional config/content overrides', async ({ localPage: page }) => {
+      const requests: { file: string; header: string | undefined }[] = [];
+      page.on('request', request => {
+        const file = new URL(request.url()).pathname;
+        if (['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl', '/config.json'].includes(file)) {
+          requests.push({ file, header: request.headers()['x-editor-test'] });
+        }
+      });
+      expect(await page.evaluate(() => window.harness.mountURLs({ requestHeaders: { 'X-Editor-Test': 'local-fixture' } }))).toBe('ready');
+      expect(requests.map(request => request.file).sort()).toEqual(
+        ['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl', '/config.json'].sort());
+      expect(requests.every(request => request.header === 'local-fixture')).toBe(true);
+      await page.getByRole('textbox', { name: 'Edit Servings', exact: true }).fill('6');
+      expect(await save(page)).toContain('servings="6"');
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Attributes', exact: true }).getByRole('combobox', { name: 'Category', exact: true }))
+        .toHaveValue('1');
+      expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).xml)).toContain('<title>Tomato soup</title>');
+
+      requests.length = 0;
+      expect(await page.evaluate(() => window.harness.mountURLs({ configUrl: '' }))).toBe('ready');
+      expect(requests.map(request => request.file).sort()).toEqual(['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl'].sort());
+      expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).config)).toEqual([]);
+
+      requests.length = 0;
+      expect(await page.evaluate(xml => window.harness.mountURLs({
+        xml, xmlUrl: '../must-not-fetch.xml', config: [], configUrl: '../must-not-fetch.json',
+      }), recipe('Direct contents.'))).toBe('ready');
+      expect(requests.map(request => request.file).sort()).toEqual(['/recipe.xsd', '/recipe.xsl'].sort());
+      expect(await save(page)).toContain('<paragraph>Direct contents.</paragraph>');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('reports HTTP and malformed editor-config resource failures without leaking request data', async ({ localPage: page }) => {
+      await page.route('**/missing-schema.xsd?*', route => route.fulfill({ status: 403, body: 'private-test-value' }));
+      expect(await page.evaluate(() => window.harness.mountURLs({
+        schemaUrl: '../missing-schema.xsd?private-test-value', requestHeaders: { Authorization: 'private-test-value' },
+      }))).toBe('error');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([{
+        phase: 'initialize', resource: 'schema', status: 403, message: 'Failed to load schema resource: HTTP 403.',
+      }]);
+      await expect(page.getByRole('alert')).toContainText('schema resource: HTTP 403');
+      await page.route('**/invalid-config.json', route => route.fulfill({ contentType: 'application/json', body: '{"private-test-value":' }));
+      expect(await page.evaluate(() => window.harness.mountURLs({ configUrl: '../invalid-config.json' }))).toBe('error');
+      expect(await page.evaluate(() => window.harness.errors.at(-1))).toEqual({
+        phase: 'initialize', resource: 'config', message: 'Failed to load editor config resource: Invalid JSON.',
+      });
+      await expect(page.getByRole('alert')).not.toContainText('private-test-value');
+      expect(await page.evaluate(() => window.harness.readyCount)).toBe(0);
+    });
+
+    test('ignores a delayed resource after changing URL inputs', async ({ localPage: page }) => {
+      let release!: () => void;
+      let finish!: () => void;
+      const delayed = new Promise<void>(resolve => { release = resolve; });
+      const completed = new Promise<void>(resolve => { finish = resolve; });
+      await page.route('**/slow.xml', async route => {
+        await delayed;
+        await route.fulfill({ contentType: 'application/xml', body: recipe('Old contents.') });
+        finish();
+      });
+      await Promise.all([
+        page.waitForRequest('**/slow.xml'),
+        page.evaluate(() => { void window.harness.mountURLs({ xmlUrl: '../slow.xml' }); }),
+      ]);
+      await page.locator('jigsaw-xml').evaluate(element => {
+        (element as JigsawXML).xmlUrl = '../jigsaw-demo-recipe.xml';
+      });
+      await expect.poll(() => page.evaluate(() => window.harness.readyCount)).toBe(1);
+      expect(await save(page)).toContain('<title>Tomato soup</title>');
+      release();
+      await completed;
+      await page.unroute('**/slow.xml');
+      expect(await page.evaluate(() => window.harness.readyCount)).toBe(1);
+      expect(await save(page)).not.toContain('Old contents.');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 

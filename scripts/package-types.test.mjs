@@ -29,6 +29,17 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
         { attribute: 'id', name: 'ID', index: 0, values: [{ name: 'One', value: 1 }] }
       ] }] };
       editor.config = config;
+      editor.requestHeaders = { 'X-Editor-Test': 'typed-consumer' };
+      editor.xmlUrl = './document.xml';
+      editor.schemaUrl = './schema.xsd';
+      editor.stylesheetUrl = './style.xsl';
+      editor.configUrl = './config.json';
+      editor.xml = null;
+      const source: string = editor.xml;
+      editor.addEventListener('error', event => {
+        const resource: 'xml' | 'schema' | 'stylesheet' | 'config' | undefined = event.detail.resource;
+        const status: number | undefined = event.detail.status;
+      });
       // @ts-expect-error XML is a string, not an untyped property.
       editor.xml = 42;
     `);

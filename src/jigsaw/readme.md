@@ -8,7 +8,16 @@ The XML model, not the transformed HTML, is the source of truth.
 
 Import the component and CSS, then set the `xml`, `schema`, `stylesheet` and
 optional `config` properties as described in the [main README](../../README.md).
-The first three are document contents, not URLs. The `save` event carries
+These properties are document contents. Alternatively, set `xml-url`,
+`schema-url`, `stylesheet-url` and optional `config-url` attributes (or their
+`xmlUrl`/`schemaUrl`/`stylesheetUrl`/`configUrl` properties) for editor-owned
+relative resource loading. Editor config is the existing encompassing node,
+mapping and value configuration; no fifth file is required. Shared request
+headers can be assigned through `requestHeaders`. Explicit content overrides
+its URL; set text content to `null`, or `config` to `undefined`, to clear that
+override. Input changes/disconnection cancel pending fetches, and HTTP/JSON
+failures report the affected resource without including credential data.
+The `save` event carries
 serialized XML in `event.detail.xml`; the host handles persistence. Initialization
 and edit failures are reported through the `error` event as well as displayed
 in the editor. Each element maintains its own state.
@@ -17,8 +26,9 @@ in the editor. Each element maintains its own state.
 
 Run `npm run serve` (or `yarn serve`) and open
 <http://localhost:8484/jigsaw-demo.html>. This
-standalone page loads `public/jigsaw-demo-recipe.xml`, `recipe.xsd`, `recipe.xsl`
-and `config.json` through Vite; it does not require the Go server or login.
+standalone page gives the editor relative URLs for `public/jigsaw-demo-recipe.xml`,
+`recipe.xsd`, `recipe.xsl` and editor `config.json` through Vite; the host no
+longer fetches/parses them. It does not require the Go server or login.
 The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
@@ -275,9 +285,11 @@ Chrome's `script-src`). The host and deployment proxy control the CSP.
 The fallback script is loaded only when needed and is approximately 1.46 MB
 (525 KB gzipped). Initialization and transform failures are displayed in the
 editor. Reload the page after correcting a failed polyfill initialization.
-The host is responsible for loading the XML, XSD, XSL and configuration
-contents. The enrichment stylesheet is bundled with the component and needs
-no host-provided URL.
+The host can supply XML, XSD, XSL and editor configuration contents or their
+resource URLs. URL loading assumes the resources can be fetched normally;
+external XSD/XSL imports/includes and XSLT `document()` are not implemented.
+The enrichment stylesheet is bundled with the component and needs no
+host-provided URL.
 
 XSD support is partial. Initialization validates roots, declared attributes,
 required values, child order/occurrences and supported typed content before

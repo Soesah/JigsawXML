@@ -4,9 +4,14 @@ import { DOMRenderer } from './renderer/dom-renderer';
 import { ComplexNode } from './document/elements/complex-node';
 import { AttributeField } from './document/attribute-edit';
 import { EditorControls } from './ui/editor-controls';
+import { loadResource, parseResourceConfig, ResourceKind, ResourceLoadError } from './services/resource-loader';
 
 export interface JigsawSaveDetail { xml: string }
-export interface JigsawErrorDetail { message: string; error: unknown; phase: 'initialize' | 'render' | 'edit' }
+export interface JigsawErrorDetail {
+  message: string; error: unknown; phase: 'initialize' | 'render' | 'edit';
+  resource?: ResourceKind;
+  status?: number;
+}
 export interface JigsawXMLEventMap {
   save: CustomEvent<JigsawSaveDetail>;
   error: CustomEvent<JigsawErrorDetail>;
@@ -14,8 +19,13 @@ export interface JigsawXMLEventMap {
 }
 
 export class JigsawXML extends HTMLElement {
+  static observedAttributes = ['xml-url', 'schema-url', 'stylesheet-url', 'config-url'];
   private documents = { xml: '', schema: '', stylesheet: '', config: [] as unknown };
-  private supplied = new Set<'xml' | 'schema' | 'stylesheet'>();
+  private loaded: Partial<typeof this.documents> = {};
+  private supplied = new Set<ResourceKind>();
+  private headers = new Headers();
+  private headersError: Error | null = null;
+  private loading: AbortController | null = null;
   private editor: JigsawEditor | null = null;
   private controls: EditorControls | null = null;
   private content: HTMLElement | null = null;
@@ -46,14 +56,34 @@ export class JigsawXML extends HTMLElement {
     if (listener) super.addEventListener(type, listener, options);
   }
 
-  get xml(): string { return this.documents.xml; }
-  set xml(value: string) { this.documents.xml = value; this.supplied.add('xml'); this.schedule(); }
-  get schema(): string { return this.documents.schema; }
-  set schema(value: string) { this.documents.schema = value; this.supplied.add('schema'); this.schedule(); }
-  get stylesheet(): string { return this.documents.stylesheet; }
-  set stylesheet(value: string) { this.documents.stylesheet = value; this.supplied.add('stylesheet'); this.schedule(); }
-  get config(): unknown { return this.documents.config; }
-  set config(value: unknown) { this.documents.config = value; this.schedule(); }
+  get xml(): string { return this.supplied.has('xml') ? this.documents.xml : this.loaded.xml ?? ''; }
+  set xml(value: string | null) {
+    this.documents.xml = value === null ? '' : value; this.setSupplied('xml', value !== null);
+  }
+  get schema(): string { return this.supplied.has('schema') ? this.documents.schema : this.loaded.schema ?? ''; }
+  set schema(value: string | null) {
+    this.documents.schema = value === null ? '' : value; this.setSupplied('schema', value !== null);
+  }
+  get stylesheet(): string { return this.supplied.has('stylesheet') ? this.documents.stylesheet : this.loaded.stylesheet ?? ''; }
+  set stylesheet(value: string | null) {
+    this.documents.stylesheet = value === null ? '' : value; this.setSupplied('stylesheet', value !== null);
+  }
+  get config(): unknown { return this.supplied.has('config') ? this.documents.config : this.loaded.config ?? []; }
+  set config(value: unknown) { this.documents.config = value; this.setSupplied('config', value !== undefined); }
+  get xmlUrl(): string { return this.getAttribute('xml-url') ?? ''; }
+  set xmlUrl(value: string | null) { this.setURL('xml-url', value); }
+  get schemaUrl(): string { return this.getAttribute('schema-url') ?? ''; }
+  set schemaUrl(value: string | null) { this.setURL('schema-url', value); }
+  get stylesheetUrl(): string { return this.getAttribute('stylesheet-url') ?? ''; }
+  set stylesheetUrl(value: string | null) { this.setURL('stylesheet-url', value); }
+  get configUrl(): string { return this.getAttribute('config-url') ?? ''; }
+  set configUrl(value: string | null) { this.setURL('config-url', value); }
+  get requestHeaders(): Headers { return new Headers(this.headers); }
+  set requestHeaders(value: HeadersInit | undefined) {
+    try { this.headers = new Headers(value); this.headersError = null; }
+    catch { this.headersError = new TypeError('Invalid request headers.'); }
+    this.schedule();
+  }
   get saveStatus(): 'saving' | 'saved' | 'error' | null { return this.status; }
   set saveStatus(value: 'saving' | 'saved' | 'error' | null) {
     this.status = value;
@@ -63,7 +93,8 @@ export class JigsawXML extends HTMLElement {
   set projectUrl(value: string) { this.url = value; this.controls?.setProjectUrl(value); }
 
   connectedCallback(): void {
-    for (const property of ['xml', 'schema', 'stylesheet', 'config', 'saveStatus', 'projectUrl'] as const) {
+    for (const property of ['xml', 'schema', 'stylesheet', 'config', 'xmlUrl', 'schemaUrl',
+      'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl'] as const) {
       if (Object.prototype.hasOwnProperty.call(this, property)) {
         const value = Reflect.get(this, property);
         Reflect.deleteProperty(this, property);
@@ -75,7 +106,23 @@ export class JigsawXML extends HTMLElement {
 
   disconnectedCallback(): void {
     this.generation++;
+    this.loading?.abort();
     this.dispose();
+  }
+
+  attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    if (previous !== value) this.schedule();
+  }
+
+  private setURL(name: string, value: string | null): void {
+    if (value === null) this.removeAttribute(name);
+    else this.setAttribute(name, value);
+  }
+
+  private setSupplied(resource: ResourceKind, supplied: boolean): void {
+    if (supplied) this.supplied.add(resource);
+    else this.supplied.delete(resource);
+    this.schedule();
   }
 
   save(): void {
@@ -85,6 +132,7 @@ export class JigsawXML extends HTMLElement {
 
   private schedule(): void {
     this.generation++;
+    this.loading?.abort();
     if (!this.isConnected || this.scheduled) return;
     this.scheduled = true;
     queueMicrotask(() => {
@@ -106,15 +154,32 @@ export class JigsawXML extends HTMLElement {
   private async initialize(generation: number): Promise<void> {
     this.dispose();
     this.replaceChildren();
-    if (this.supplied.size < 3) return;
+    this.loaded = {};
+    const resources = ['xml', 'schema', 'stylesheet', 'config'] as const;
+    const urls = { xml: this.xmlUrl, schema: this.schemaUrl, stylesheet: this.stylesheetUrl, config: this.configUrl };
+    if (resources.some(resource => resource !== 'config' && !this.supplied.has(resource) && !urls[resource].trim())) return;
+    const controller = new AbortController();
+    this.loading = controller;
     try {
-      if (typeof this.documents.xml !== 'string' || typeof this.documents.schema !== 'string' ||
-          typeof this.documents.stylesheet !== 'string') {
+      if (this.headersError) throw this.headersError;
+      const documents = { ...this.documents, config: this.supplied.has('config') ? this.documents.config : [] as unknown };
+      const pending = resources.filter(resource => !this.supplied.has(resource) && urls[resource].trim());
+      if (pending.length) {
+        await Promise.all(pending.map(async resource => {
+          const text = await loadResource(resource, urls[resource], this.baseURI, this.headers, controller.signal);
+          if (resource === 'config') documents.config = parseResourceConfig(text);
+          else documents[resource] = text;
+        }));
+      }
+      if (controller.signal.aborted || !this.isConnected || generation !== this.generation) return;
+      if (typeof documents.xml !== 'string' || typeof documents.schema !== 'string' ||
+          typeof documents.stylesheet !== 'string') {
         throw new TypeError('XML, schema and stylesheet must be strings.');
       }
-      const editor = new JigsawEditor({ ...this.documents });
+      const editor = new JigsawEditor(documents);
       await editor.ready;
       if (!this.isConnected || generation !== this.generation) return;
+      this.loaded = documents;
       this.editor = editor;
       const controls = new EditorControls(editor, (selection) => this.restoreSelection(selection));
       this.controls = controls;
@@ -147,8 +212,11 @@ export class JigsawXML extends HTMLElement {
       controls.update();
       this.dispatchEvent(new CustomEvent('ready', { bubbles: true, composed: true }));
     } catch (error) {
-      if (!this.isConnected || generation !== this.generation) return;
+      if (controller.signal.aborted || !this.isConnected || generation !== this.generation) return;
+      controller.abort();
       this.reportError(error, 'initialize');
+    } finally {
+      if (this.loading === controller) this.loading = null;
     }
   }
 
@@ -162,7 +230,9 @@ export class JigsawXML extends HTMLElement {
       if (phase === 'render') this.renderAlert = alert;
     }
     this.dispatchEvent(new CustomEvent<JigsawErrorDetail>('error', {
-      detail: { message, error, phase }, bubbles: true, composed: true,
+      detail: { message, error, phase, ...(error instanceof ResourceLoadError
+        ? { resource: error.resource, ...(error.status === undefined ? {} : { status: error.status }) } : {}) },
+      bubbles: true, composed: true,
     }));
   }
 
