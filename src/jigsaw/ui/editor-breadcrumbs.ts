@@ -1,5 +1,6 @@
 import { JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
+import { attributeFields } from '../document/attribute-edit';
 import { button, node, positionMenu } from './control-dom';
 
 export type ContextAction =
@@ -15,7 +16,9 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     if (role) control.setAttribute('role', role);
     container.append(control);
   };
-  add(label('Attributes', 'Attributen'), { type: 'attributes', target });
+  if (attributeFields(target).some((field) => field.editable || field.present)) {
+    add(label('Attributes', 'Attributen'), { type: 'attributes', target });
+  }
   for (const name of editor.getInsertableNames(target)) {
     add(`${label('Add:', 'Voeg toe:')} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });
   }
@@ -40,6 +43,12 @@ export class EditorBreadcrumbs extends HTMLElement {
         this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', { detail, bubbles: true, composed: true }));
         details.open = false;
       });
+      if (!actions.childElementCount) {
+        const label = node('span', editor.nodeConfig.getNodePrettyName(item.name), 'jigsaw-breadcrumb-label');
+        if (index === path.length - 1) label.setAttribute('aria-current', 'location');
+        this.nav.append(label);
+        return;
+      }
       details.append(summary, actions);
       details.addEventListener('toggle', () => { if (details.open) positionMenu(details); });
       this.nav.append(details);

@@ -683,7 +683,7 @@ export class JigsawEditor extends EventEmitter {
   public editAttributes(node: ComplexNode, values: AttributeValue[], original: string, selection: EditorSelection | null): string | null {
     const current = this.liveNode(node);
     if (!current || attributeSignature(current) !== original) {
-      return 'This element or its attributes have changed. Reopen the dialog.';
+      return 'This element or its attributes have changed. Reopen the panel.';
     }
     node = current;
     const result = buildAttributes(node, values);

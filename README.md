@@ -10,9 +10,12 @@ only where that association and the resulting structure are safe. This is
 not a general-purpose XSD validator or arbitrary HTML editor.
 
 The interface includes schema-aware insertion and deletion, an attribute
-dialog, undo/redo, search and replace, word count, display settings and
+side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls and structured item splitting require
 explicit mappings to elements in the host schema.
+The toolbar's Attributes button toggles a panel over the right side of the
+document inside the editor. Valid edits are applied immediately; invalid values
+remain in the panel until corrected and do not change the XML.
 
 ## Run the demo
 

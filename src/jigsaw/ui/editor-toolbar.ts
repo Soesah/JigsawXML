@@ -75,13 +75,21 @@ export class EditorToolbar extends HTMLElement {
       button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.action({ type: 'find' }), false, 'search'));
     this.toolbar.append(history);
     const tools = node('div', undefined, 'jigsaw-toolbar-group');
-    tools.append(button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes'));
+    const attributes = button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes');
+    attributes.dataset.action = 'attributes';
+    attributes.setAttribute('aria-expanded', 'false');
+    tools.append(attributes);
     this.toolbar.append(tools);
     const save = button(this.label('Save', 'Opslaan'), () => this.action({ type: 'save' }));
     save.className = 'jigsaw-save';
     save.setAttribute('aria-label', this.label('Save', 'Opslaan'));
     this.toolbar.append(save);
     this.replaceChildren(this.toolbar);
+  }
+
+  setAttributesOpen(open: boolean): void {
+    this.toolbar.querySelector('[data-action="attributes"]')
+      ?.setAttribute('aria-expanded', String(open));
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {

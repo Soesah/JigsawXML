@@ -118,14 +118,15 @@ integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
 and undeclared XML metadata are read-only. Attributes with fixed/default
 values, inline restrictions or other types are shown read-only. The editor
 does not validate other XSD facets or language tags. Attribute changes are
-undoable, and opening the dialog retains the document selection.
+undoable, and opening the panel retains the document selection. Valid changes
+are applied immediately; invalid values stay in the panel until corrected.
 Values containing line breaks are read-only in the single-line input so they
 cannot be silently changed or truncated.
 Use the Present checkbox to add or remove editable optional attributes;
 required and read-only attributes cannot be removed.
 
 Stylesheets can mark a rendered value with
-`data-jigsaw-edit-attribute="local-name"` to open that attribute in the dialog.
+`data-jigsaw-edit-attribute="local-name"` to open that attribute in the panel.
 The nearest mapped ancestor must identify its owning XML element. For a
 namespaced attribute, also set `data-jigsaw-edit-attribute-namespace` to its
 namespace URI. Only present, supported attributes without line breaks become

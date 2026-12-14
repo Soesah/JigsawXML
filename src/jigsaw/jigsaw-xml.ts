@@ -114,7 +114,7 @@ export class JigsawXML extends HTMLElement {
       await editor.ready;
       if (!this.isConnected || generation !== this.generation) return;
       this.editor = editor;
-      const controls = new EditorControls(editor);
+      const controls = new EditorControls(editor, (selection) => this.restoreSelection(selection));
       this.controls = controls;
       controls.setSaveStatus(this.status);
       controls.setProjectUrl(this.url);
@@ -197,10 +197,10 @@ export class JigsawXML extends HTMLElement {
   }
 
   private restoreSelection(data: { id: string; offset: number; selectionEnd?: number;
-    caretBoundary?: { id: string; side: 'before' | 'after' } }): void {
+    caretBoundary?: { id: string; side: 'before' | 'after' } }): boolean {
     const elements = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])
       .filter((candidate) => candidate.dataset.editorNodeId === data.id);
-    if (elements.length !== 1) return;
+    if (elements.length !== 1) return false;
     const element = elements[0];
     element.focus();
     const range = document.createRange();
@@ -216,7 +216,7 @@ export class JigsawXML extends HTMLElement {
         const selection = document.getSelection();
         selection?.removeAllRanges();
         selection?.addRange(range);
-        return;
+        return true;
       }
     }
     const pointAt = (position: number, preferNext = false): [Node, number] => {
@@ -244,6 +244,7 @@ export class JigsawXML extends HTMLElement {
     const selection = document.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+    return true;
   }
 }
 

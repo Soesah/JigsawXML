@@ -15,6 +15,7 @@ Dates are commit dates, not release dates.
 - Split the toolbar and breadcrumbs into native, light-DOM control components.
 - Renamed the element class to `JigsawXML`, retaining the former class and event-map exports as deprecated aliases.
 - Matched the JigsawMD menu icons, toolbar grouping and interface font.
+- Replaced the attribute dialog with an immediate-edit right-side panel and hid unavailable attribute actions.
 
 ## 2026-12-14 — Standalone editor and demo
 

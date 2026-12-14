@@ -1,5 +1,5 @@
 import { ComplexDocument } from '../document/complex-document';
-import { JigsawEditor } from '../jigsaw-editor';
+import { EditorSelection, JigsawEditor } from '../jigsaw-editor';
 import { NodeConfiguration } from '../node-config/node-configuration';
 import { parseXMLDocument } from '../util/dom.util';
 import { EditorControls } from './editor-controls';
@@ -10,13 +10,13 @@ const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="doc"><xs:complexType><xs:sequence>
     <xs:element ref="p" minOccurs="1" maxOccurs="2"/>
   </xs:sequence><xs:attribute name="id" type="xs:string" use="required"/>
-    <xs:attribute name="note" type="xs:string"/></xs:complexType></xs:element>
+    <xs:attribute name="note" type="xs:string"/><xs:attribute name="count" type="xs:integer"/></xs:complexType></xs:element>
   <xs:element name="p" type="xs:string"/>
 </xs:schema>`;
 
-function setup() {
+function setup(restoreSelection?: (selection: EditorSelection) => boolean) {
   const documentModel = new ComplexDocument(
-    parseXMLDocument('<doc id="99999999999999999999" note="first&#10;second"><p>hello</p></doc>'),
+    parseXMLDocument('<doc id="99999999999999999999" note="first&#10;second" count="4"><p>hello</p></doc>'),
     parseXMLDocument(schema),
   );
   const editor = Object.assign(Object.create(JigsawEditor.prototype) as JigsawEditor, {
@@ -26,7 +26,7 @@ function setup() {
     save: jest.fn(), insertChild: jest.fn(() => false), emit: jest.fn(),
     getInsertableNames: jest.fn((node) => node === documentModel.root ? ['p'] : []),
   });
-  const controls = new EditorControls(editor);
+  const controls = new EditorControls(editor, restoreSelection);
   const host = document.createElement('div');
   const content = document.createElement('div');
   const paragraph = document.createElement('p');
@@ -92,7 +92,7 @@ it('updates theme, spellcheck and host-provided save status', () => {
 it('labels attributes and protects values containing line breaks', () => {
   const { controls, host, documentModel } = setup();
   controls.openAttributes(documentModel.root);
-  const labels = Array.from(host.querySelectorAll<HTMLLabelElement>('dialog label'));
+  const labels = Array.from(host.querySelectorAll<HTMLLabelElement>('.jigsaw-attribute-panel label'));
   const identifier = labels.find((label) => label.textContent?.includes('Identifier'))!;
   const note = labels.find((label) => label.textContent?.includes('note'))!;
   expect(identifier.querySelector('input')?.value).toBe('99999999999999999999');
@@ -102,7 +102,104 @@ it('labels attributes and protects values containing line breaks', () => {
   Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'a\nb' } });
   identifier.querySelector('input')!.dispatchEvent(paste);
   expect(paste.defaultPrevented).toBe(true);
-  expect(host.querySelector('dialog [role=alert]')?.textContent).toContain('line breaks');
+  expect(host.querySelector('.jigsaw-attribute-panel [role=alert]')?.textContent).toContain('line breaks');
+  controls.dispose();
+});
+
+it('applies valid attributes immediately, rejects incomplete values and retains undo', () => {
+  const { controls, editor, host, documentModel } = setup();
+  controls.openAttributes(documentModel.root);
+  const panel = host.querySelector<HTMLElement>('.jigsaw-attribute-panel')!;
+  expect(host.hasAttribute('data-attributes-open')).toBe(true);
+  expect(panel.getAttribute('role')).toBe('dialog');
+  expect(panel.querySelector('button[type=submit]')).toBeNull();
+  expect(panel.textContent).not.toContain('Cancel');
+  const count = Array.from(panel.querySelectorAll<HTMLLabelElement>('label'))
+    .find((label) => label.textContent?.includes('count'))!.querySelector<HTMLInputElement>('input[type=text]')!;
+  const current = () => editor.document.root.attributes.find((attribute) => attribute.name === 'count')?.value;
+  count.value = '5'; count.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(current()).toBe('5');
+  expect(document.activeElement).toBe(count);
+  expect(editor.emit).toHaveBeenCalledWith('changedDocument', expect.anything());
+  count.value = '-'; count.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(current()).toBe('5');
+  expect(panel.querySelector('[role=alert]')?.textContent).toContain('integer');
+  const identifier = Array.from(panel.querySelectorAll<HTMLLabelElement>('label'))
+    .find((label) => label.textContent?.includes('Identifier'))!.querySelector<HTMLInputElement>('input')!;
+  identifier.value = 'changed'; identifier.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(editor.document.root.attributes.find((attribute) => attribute.name === 'id')?.value).toBe('changed');
+  expect(panel.querySelector('[role=alert]')?.textContent).toContain('integer');
+  count.value = '6'; count.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(current()).toBe('6');
+  expect(panel.querySelector('[role=alert]')?.textContent).toBe('');
+  count.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(host.querySelector('.jigsaw-attribute-panel')).toBeNull();
+  expect(host.hasAttribute('data-attributes-open')).toBe(false);
+  expect(current()).toBe('6');
+  editor.undo();
+  expect(current()).toBe('5');
+  controls.dispose();
+});
+
+it('hides attribute actions for elements without supported or present attributes', () => {
+  const { controls, documentModel, paragraph, host } = setup();
+  controls.setContext(documentModel.root.firstElementChild);
+  const current = host.querySelector('.jigsaw-breadcrumbs [aria-current]')!;
+  expect(current.closest('details')).toBeNull();
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const groups = Array.from(host.querySelectorAll('[role=menu] [role=group]'));
+  expect(groups.find((group) => group.getAttribute('aria-label') === 'p')).toBeUndefined();
+  expect(groups.find((group) => group.getAttribute('aria-label') === 'Document')?.textContent).toContain('Attributes');
+  controls.dispose();
+});
+
+it('toggles the attribute panel and reopens it for the current context', () => {
+  const { controls, documentModel, host } = setup();
+  const toggle = host.querySelector<HTMLButtonElement>('[data-action="attributes"]')!;
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  toggle.click();
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(host.querySelector('.jigsaw-attribute-panel')?.textContent).toContain('Identifier');
+  toggle.click();
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('.jigsaw-attribute-panel')).toBeNull();
+  controls.setContext(documentModel.root.firstElementChild);
+  toggle.click();
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(host.querySelector('.jigsaw-attribute-panel')?.textContent).toContain('No attributes available');
+  controls.dispose();
+});
+
+it('restores the logical selection when a document render replaces the selected node', () => {
+  const restore = jest.fn(() => true);
+  const { controls, documentModel, paragraph, host } = setup(restore);
+  const range = document.createRange();
+  range.setStart(paragraph.firstChild!, 1);
+  range.setEnd(paragraph.firstChild!, 4);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  controls.openAttributes(documentModel.root);
+  paragraph.replaceWith(paragraph.cloneNode(true));
+  host.querySelector<HTMLElement>('.jigsaw-attribute-panel [aria-label="Close"]')!.click();
+  expect(restore).toHaveBeenCalledWith({
+    id: documentModel.root.firstElementChild.uuid, offset: 1, selectionEnd: 4,
+  });
+  controls.dispose();
+});
+
+it('refreshes an open attribute panel after undo and redo', () => {
+  const { controls, editor, documentModel, host } = setup();
+  controls.openAttributes(documentModel.root);
+  const field = () => Array.from(host.querySelectorAll<HTMLLabelElement>('.jigsaw-attribute-panel label'))
+    .find((label) => label.textContent?.includes('count'))!.querySelector<HTMLInputElement>('input[type=text]')!;
+  field().value = '8'; field().dispatchEvent(new Event('input', { bubbles: true }));
+  controls.update();
+  host.querySelector<HTMLButtonElement>('[data-action=undo]')!.click();
+  expect(field().value).toBe('4');
+  controls.update();
+  host.querySelector<HTMLButtonElement>('[data-action=redo]')!.click();
+  expect(field().value).toBe('8');
+  expect(editor.document.root.attributes.find((attribute) => attribute.name === 'count')?.value).toBe('8');
   controls.dispose();
 });
 

@@ -116,4 +116,21 @@ describe('attribute editing', () => {
     expect(result.hasAttribute('note')).toBe(false);
     expect(result.hasAttributeNS('urn:doc', 'tag')).toBe(false);
   });
+
+  it('can restore an undeclared xml:lang attribute after removing it', () => {
+    const schema = xsd.replace('<xs:attribute ref="xml:lang" use="required"/>', '');
+    const document = new ComplexDocument(
+      parseXMLDocument('<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl"/>'), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document, subscribers: [] });
+    const node = document.root;
+    const lang = values(editor).find((field) => field.name === 'lang')!;
+    lang.present = false;
+    expect(editor.editAttributes(node, values(editor).map((field) => field.name === 'lang' ? lang : field),
+      attributeSignature(node), null)).toBeNull();
+    expect(document.getXML().documentElement.hasAttributeNS(lang.namespaceURI, lang.name)).toBe(false);
+    lang.present = true;
+    expect(editor.editAttributes(node, [...values(editor), lang], attributeSignature(node), null)).toBeNull();
+    expect(document.getXML().documentElement.getAttributeNS(lang.namespaceURI, lang.name)).toBe('nl');
+  });
 });

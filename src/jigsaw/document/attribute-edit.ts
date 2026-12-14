@@ -60,6 +60,13 @@ export function attributeSignature(node: ComplexNode): string {
 export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
   { attributes: ComplexAttribute[]; changed: boolean } | { error: string } {
   const fields = attributeFields(node);
+  if (!fields.some((field) => field.namespaceURI === XML && field.name === 'lang') &&
+      values.some((value) => value.namespaceURI === XML && value.name === 'lang')) {
+    fields.push({
+      name: 'lang', namespaceURI: XML, qualifiedName: 'xml:lang', required: false,
+      editable: true, reason: null, type: SchemaType.String, present: false, value: '',
+    });
+  }
   const updates = new Map<string, AttributeValue>();
   for (const value of values) {
     if (typeof value.name !== 'string' || (value.namespaceURI !== null && typeof value.namespaceURI !== 'string') ||
@@ -72,7 +79,7 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
   }
   const editable = fields.filter((field) => field.editable);
   if (updates.size !== editable.length || editable.some((field) => !updates.has(key(field.namespaceURI, field.name)))) {
-    return { error: 'The available attributes have changed. Reopen the dialog.' };
+    return { error: 'The available attributes have changed. Reopen the panel.' };
   }
   for (const field of fields) {
     const value = updates.get(key(field.namespaceURI, field.name));
@@ -109,7 +116,9 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
     }
     if (index >= 0 && attributes[index].value === update.value) continue;
     const schema = node.schema.attributes.find((attribute) =>
-      attribute.name === field.name && attribute.namespaceURI === field.namespaceURI) ?? attributes[index]?.schema;
+      attribute.name === field.name && attribute.namespaceURI === field.namespaceURI) ?? attributes[index]?.schema ??
+      (field.namespaceURI === XML && field.name === 'lang'
+        ? new SchemaAttribute('lang', SchemaType.String, SchemaAttributeUse.Optional, XML) : undefined);
     if (!schema) return { error: `Attribute '${field.qualifiedName}' is not declared.` };
     let qualifiedName = index >= 0 ? attributes[index].name : field.name;
     if (index < 0 && field.namespaceURI) {

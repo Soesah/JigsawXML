@@ -29,6 +29,9 @@ export class EditorControls {
   private savedRange: Range | null = null;
   private savedSelection: EditorSelection | null = null;
   private popup: HTMLElement | null = null;
+  private attributePanel: HTMLElement | null = null;
+  private attributeTarget: ComplexNode | null = null;
+  private attributeOpener: HTMLElement | null = null;
   private inputHandler = () => { queueMicrotask(() => this.update()); };
   private mouseHandler = (event: MouseEvent) => {
     if (event.button === 2 && event.target instanceof Element &&
@@ -37,11 +40,12 @@ export class EditorControls {
   private contextHandler = (event: MouseEvent) => this.openContextMenu(event);
   private keyHandler = (event: KeyboardEvent) => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing && event.key === 'Enter' &&
-        !this.dialogs.querySelector('dialog[open]')) {
+        !this.dialogs.querySelector('dialog[open]') && !this.attributePanel) {
       event.preventDefault();
       event.stopPropagation();
       this.editor.save();
-    } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    } else if (!this.attributePanel?.contains(event.target as Node) &&
+        (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
       const target = document.getSelection()?.anchorNode;
       const element = target instanceof Element ? target : target?.parentElement;
       if (!element || !this.content?.contains(element)) return;
@@ -68,9 +72,9 @@ export class EditorControls {
       case 'help': this.openHelp(); break;
       case 'info': this.openInfo(); break;
       case 'about': this.openAbout(); break;
-      case 'undo': this.editor.undo(); break;
-      case 'redo': this.editor.redo(); break;
-      case 'attributes': this.openAttributes(context); break;
+      case 'undo': this.runHistory('undo'); break;
+      case 'redo': this.runHistory('redo'); break;
+      case 'attributes': if (this.attributePanel) this.closeAttributePanel(); else this.openAttributes(context); break;
       case 'find': this.openFind(); break;
       case 'save': this.editor.save(); break;
       case 'inline': this.editor.applyInline(action.role); break;
@@ -82,7 +86,8 @@ export class EditorControls {
     this.performContextAction((event as CustomEvent<ContextAction>).detail);
   };
 
-  constructor(private readonly editor: JigsawEditor) {
+  constructor(private readonly editor: JigsawEditor,
+    private readonly restoreRenderedSelection?: (selection: EditorSelection) => boolean) {
     this.error.setAttribute('role', 'alert');
     this.status.setAttribute('role', 'status');
     this.toolbar.addEventListener('jigsaw-toolbar-action', this.toolbarAction);
@@ -114,6 +119,7 @@ export class EditorControls {
     window.removeEventListener('resize', this.resizeHandler);
     this.colorPreference?.removeEventListener('change', this.colorListener);
     this.closePopup();
+    this.closeAttributePanel(false);
   }
 
   setContext(context: ComplexNode): void {
@@ -126,6 +132,13 @@ export class EditorControls {
   setProjectUrl(url: string): void { this.projectUrl = url; }
 
   update(): void {
+    if (this.attributeTarget) {
+      const current = this.editor.document.root.getComplexNode(this.attributeTarget.uuid);
+      if (current !== this.attributeTarget) {
+        this.closeAttributePanel(false);
+        if (current) this.openAttributes(current);
+      }
+    }
     const context = this.context ?? this.editor.document.root;
     this.toolbar.update(this.editor, context);
     const root = this.breadcrumbs.getRootNode();
@@ -159,6 +172,7 @@ export class EditorControls {
 
   private build(): void {
     this.toolbar.render(this.editor, this.locale);
+    this.toolbar.setAttributesOpen(!!this.attributePanel);
     this.update();
   }
 
@@ -199,8 +213,9 @@ export class EditorControls {
       group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(item.name));
       group.append(node('strong', this.editor.nodeConfig.getNodePrettyName(item.name)));
       this.contextActions(group, item, () => this.closePopup(), 'menuitem');
-      popup.append(group);
+      if (group.querySelector('button')) popup.append(group);
     }
+    if (!popup.childElementCount) return false;
     popup.style.left = `${Math.max(4, x)}px`;
     popup.style.top = `${Math.max(4, y)}px`;
     popup.addEventListener('keydown', (event) => {
@@ -231,14 +246,43 @@ export class EditorControls {
     this.savedRange = this.savedSelection && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
   }
 
-  private restoreSelection(): void {
+  private restoreSelection(): boolean {
     const range = this.savedRange;
-    if (!range?.startContainer.isConnected || !range.endContainer.isConnected) return;
+    if (!range?.startContainer.isConnected || !range.endContainer.isConnected) return false;
     const element = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
-    element?.closest<HTMLElement>('[contenteditable="true"]')?.focus({ preventScroll: true });
+    const editable = element?.closest<HTMLElement>('[contenteditable="true"][data-editor-node-id]');
+    if (!editable || editable.dataset.editorNodeId !== this.savedSelection?.id ||
+        !editable.contains(range.endContainer)) return false;
+    editable.focus({ preventScroll: true });
     const selection = document.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+    return true;
+  }
+
+  private closeAttributePanel(restore = true): void {
+    const panel = this.attributePanel;
+    if (!panel) return;
+    const root = panel.getRootNode();
+    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    panel.remove();
+    this.attributePanel = null;
+    this.attributeTarget = null;
+    this.element.parentElement?.removeAttribute('data-attributes-open');
+    this.toolbar.setAttributesOpen(false);
+    if (restore && !this.content?.contains(active) && !this.restoreSelection()) {
+      const restored = this.savedSelection && this.restoreRenderedSelection?.(this.savedSelection);
+      if (!restored && this.attributeOpener?.isConnected) this.attributeOpener.focus({ preventScroll: true });
+    }
+    this.attributeOpener = null;
+  }
+
+  private runHistory(action: 'undo' | 'redo'): void {
+    const targetId = this.attributeTarget?.uuid;
+    this.closeAttributePanel(false);
+    this.editor[action]();
+    const target = targetId && this.editor.document.root.getComplexNode(targetId);
+    if (target) this.openAttributes(target);
   }
 
   private dialog(title: string): { dialog: HTMLDialogElement; body: HTMLElement; close: () => void } {
@@ -261,27 +305,80 @@ export class EditorControls {
       this.editor.emit('editError', 'This element is no longer available.');
       return;
     }
+    this.closeAttributePanel(false);
+    const root = this.element.getRootNode();
+    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    this.attributeOpener = active instanceof HTMLElement && !this.popup?.contains(active) ? active
+      : this.content?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
     this.rememberSelection();
-    const original = attributeSignature(target);
-    const fields = attributeFields(target).map((field) =>
-      field.required && field.editable && !field.present ? { ...field, present: true } : field);
-    const { dialog, body, close } = this.dialog(this.label('Attributes', 'Attributen'));
+    let original = attributeSignature(target);
+    const fields = attributeFields(target);
+    const panel = node('aside', undefined, 'jigsaw-attribute-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', this.label('Attributes', 'Attributen'));
+    panel.tabIndex = -1;
+    this.attributePanel = panel;
+    this.attributeTarget = target;
+    this.element.parentElement?.setAttribute('data-attributes-open', '');
+    this.toolbar.setAttributesOpen(true);
+    const close = () => this.closeAttributePanel();
+    const header = node('header');
+    const closeButton = this.button(this.label('Close', 'Sluiten'), close, false, 'close');
+    closeButton.className = 'jigsaw-dialog-close';
+    header.append(node('h3', this.label('Attributes', 'Attributen')), closeButton);
+    const body = node('div');
+    panel.append(header, body);
+    panel.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+    });
+    this.dialogs.append(panel);
     body.append(node('p', 'Only string and integer values are checked; full XSD validation is not available.'));
     if (!fields.length) body.append(node('p', this.label('No attributes available.', 'Geen attributen beschikbaar.')));
     const form = node('form');
     const error = node('p');
     error.setAttribute('role', 'alert');
+    const errors = new Map<string, string>();
+    const controls = new Map<AttributeField, HTMLInputElement[]>();
+    const update = (source: HTMLInputElement, changed: AttributeField) => {
+      const start = source.type === 'text' ? source.selectionStart : null;
+      const end = source.type === 'text' ? source.selectionEnd : null;
+      const key = `${changed.namespaceURI ?? ''}\0${changed.name}`;
+      const values = attributeFields(target).filter((field) => field.editable).map((field) => {
+        const value = field.name === changed.name && field.namespaceURI === changed.namespaceURI ? changed : field;
+        return { name: value.name, namespaceURI: value.namespaceURI, present: value.present, value: value.value };
+      });
+      if (!values.some((value) => value.name === changed.name && value.namespaceURI === changed.namespaceURI)) {
+        values.push({ name: changed.name, namespaceURI: changed.namespaceURI, present: changed.present, value: changed.value });
+      }
+      const result = this.editor.editAttributes(target, values, original, this.savedSelection);
+      if (result) { errors.set(key, result); source.setAttribute('aria-invalid', 'true'); }
+      else {
+        original = attributeSignature(target);
+        errors.delete(key);
+        controls.get(changed)?.forEach((control) => control.removeAttribute('aria-invalid'));
+      }
+      error.textContent = [...errors.values()].join(' ');
+      if (source.isConnected && !source.disabled) {
+        source.focus({ preventScroll: true });
+        if (start !== null && end !== null) source.setSelectionRange(start, end);
+      }
+    };
     let focusInput: HTMLInputElement | null = null;
     for (const field of fields) {
       const label = node('label');
       label.append(node('span', this.editor.nodeConfig.getAttributePrettyName(target.name, target.namespaceURI,
         field.name, field.namespaceURI, field.qualifiedName)));
       const input = node('input');
+      controls.set(field, [input]);
       input.type = 'text';
       input.value = field.value.replace(/\r/g, '\\r').replace(/\n/g, '\\n');
-      input.disabled = !field.editable || !field.present || /[\r\n]/.test(field.value);
+      input.disabled = !field.editable || (!field.present && !field.required) || /[\r\n]/.test(field.value);
       input.required = field.required;
-      input.addEventListener('input', () => { field.value = input.value; error.textContent = ''; });
+      input.addEventListener('input', () => {
+        field.value = input.value;
+        if (field.required) field.present = true;
+        update(input, field);
+      });
       input.addEventListener('beforeinput', (event) => {
         const data = (event as InputEvent).data;
         if (data && /[\r\n]/.test(data)) {
@@ -305,32 +402,27 @@ export class EditorControls {
           'Waarden met regeleinden kunnen hier niet worden bewerkt.')));
       }
       if (!field.required && field.editable) {
-        const presence = node('label');
+        const presence = node('label', undefined, 'jigsaw-attribute-presence');
         const checkbox = node('input');
+        controls.get(field)!.push(checkbox);
         checkbox.type = 'checkbox';
         checkbox.checked = field.present;
         checkbox.addEventListener('change', () => {
           field.present = checkbox.checked;
           input.disabled = !field.present || /[\r\n]/.test(field.value);
+          update(checkbox, field);
         });
         presence.append(checkbox, document.createTextNode(this.label(' Present', ' Aanwezig')));
         form.append(presence);
       }
       if (focus?.name === field.name && focus.namespaceURI === field.namespaceURI) focusInput = input;
     }
-    const submit = node('button', this.label('Apply', 'Toepassen'));
-    submit.type = 'submit';
-    form.append(error, this.button(this.label('Cancel', 'Annuleren'), close), submit);
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const result = this.editor.editAttributes(target, fields.filter((field) => field.editable)
-        .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value })), original, this.savedSelection);
-      if (result) error.textContent = result;
-      else close();
-    });
+    form.append(error);
+    form.addEventListener('submit', (event) => event.preventDefault());
     body.append(form);
-    dialog.showModal();
-    if (focusInput) { (focusInput as HTMLInputElement).focus(); (focusInput as HTMLInputElement).select(); }
+    const initial = focusInput ?? form.querySelector<HTMLInputElement>('input:not(:disabled)') ?? closeButton;
+    initial.focus();
+    if (focusInput) (focusInput as HTMLInputElement).select();
   }
 
   private applyTheme(): void {
