@@ -32,6 +32,7 @@ jigsaw-xml .jigsaw-breadcrumbs {
 jigsaw-xml .jigsaw-breadcrumbs :is(summary, .jigsaw-breadcrumb-label) { display: flex; align-items: center; min-height: 32px; padding: 4px 8px; }
 jigsaw-xml .jigsaw-breadcrumbs [aria-current] { color: var(--foreground); font-weight: 600; }
 jigsaw-xml .jigsaw-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
+jigsaw-xml .jigsaw-toolbar :is(.jigsaw-toolbar-group, select)[hidden] { display: none; }
 jigsaw-xml .jigsaw-toolbar-group + .jigsaw-toolbar-group {
   border-inline-start: 1px solid var(--border-subtle); margin-inline-start: 4px; padding-inline-start: 6px;
 }

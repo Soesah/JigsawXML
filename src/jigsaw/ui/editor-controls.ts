@@ -270,6 +270,7 @@ export class EditorControls {
     this.attributeTarget = null;
     this.element.parentElement?.removeAttribute('data-attributes-open');
     this.toolbar.setAttributesOpen(false);
+    this.toolbar.update(this.editor, this.context ?? this.editor.document.root);
     if (restore && !this.content?.contains(active) && !this.restoreSelection()) {
       const restored = this.savedSelection && this.restoreRenderedSelection?.(this.savedSelection);
       if (!restored && this.attributeOpener?.isConnected) this.attributeOpener.focus({ preventScroll: true });

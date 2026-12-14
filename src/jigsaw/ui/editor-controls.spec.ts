@@ -3,6 +3,7 @@ import { EditorSelection, JigsawEditor } from '../jigsaw-editor';
 import { NodeConfiguration } from '../node-config/node-configuration';
 import { parseXMLDocument } from '../util/dom.util';
 import { EditorControls } from './editor-controls';
+import { EditorToolbar } from './editor-toolbar';
 
 jest.mock('../assets/front-crafter.svg', () => 'logo.svg');
 
@@ -164,9 +165,45 @@ it('toggles the attribute panel and reopens it for the current context', () => {
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(host.querySelector('.jigsaw-attribute-panel')).toBeNull();
   controls.setContext(documentModel.root.firstElementChild);
+  expect(toggle.disabled).toBe(true);
+  controls.setContext(documentModel.root);
+  expect(toggle.disabled).toBe(false);
   toggle.click();
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  expect(host.querySelector('.jigsaw-attribute-panel')?.textContent).toContain('No attributes available');
+  controls.setContext(documentModel.root.firstElementChild);
+  expect(toggle.disabled).toBe(false);
+  toggle.click();
+  expect(toggle.disabled).toBe(true);
+  controls.dispose();
+});
+
+it('hides unusable mappings and block styles until a conversion is available', () => {
+  const { editor, controls, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration({ nodes: [], mappings: {
+    bold: { name: 'p' }, italic: { name: 'missing' },
+    underline: { name: 'p', namespaceURI: 'urn:other' },
+    paragraph: { name: 'p' }, heading1: { name: 'doc' },
+    bulletList: { name: 'p' },
+  } });
+  editor.canApplyInline = jest.fn(() => false);
+  editor.isInlineActive = jest.fn(() => false);
+  editor.canConvertBlock = jest.fn((_role, context) => context === documentModel.root.firstElementChild);
+  const toolbar = document.createElement('jigsaw-editor-toolbar') as EditorToolbar;
+  toolbar.render(editor, 'en');
+  toolbar.update(editor, documentModel.root);
+  expect(toolbar.querySelector<HTMLButtonElement>('[data-inline="bold"]')?.disabled).toBe(true);
+  expect(toolbar.querySelector('[data-inline="italic"]')).toBeNull();
+  expect(toolbar.querySelector('[data-inline="underline"]')).toBeNull();
+  expect(toolbar.querySelector('[data-block="heading1"]')).toBeNull();
+  expect(toolbar.querySelector('[data-list]')).toBeNull();
+  const select = toolbar.querySelector<HTMLSelectElement>('[data-action="block-style"]')!;
+  const group = toolbar.querySelector<HTMLElement>('[data-group="blocks"]')!;
+  expect(select.hidden).toBe(true);
+  expect(group.hidden).toBe(true);
+  toolbar.update(editor, documentModel.root.firstElementChild);
+  expect(select.hidden).toBe(false);
+  expect(group.hidden).toBe(false);
+  expect(toolbar.querySelector<HTMLOptionElement>('[data-block="paragraph"]')?.disabled).toBe(false);
   controls.dispose();
 });
 

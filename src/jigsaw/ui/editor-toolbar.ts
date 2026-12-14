@@ -1,6 +1,8 @@
 import { JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
-import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../node-config/node-configuration';
+import { blockRoles, inlineRoles, BlockRole, InlineRole, TextEditorRole } from '../node-config/node-configuration';
+import { SchemaAttributeUse } from '../schema/definition/schema-definition';
+import { attributeFields } from '../document/attribute-edit';
 import { button, node, positionMenu } from './control-dom';
 import logo from '../assets/front-crafter.svg';
 
@@ -16,6 +18,15 @@ export class EditorToolbar extends HTMLElement {
 
   render(editor: JigsawEditor, locale: Locale): void {
     this.locale = locale;
+    const mappedSchema = (role: TextEditorRole) => {
+      const mapping = editor.nodeConfig.getMapping(role);
+      return mapping && editor.document.schema.elements.find((element) =>
+        element.name === mapping.name && element.namespaceURI === mapping.namespaceURI);
+    };
+    const canCreateMappedNode = (role: TextEditorRole) => {
+      const schema = mappedSchema(role);
+      return !!schema && !schema.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required);
+    };
     this.toolbar.replaceChildren();
     this.toolbar.setAttribute('aria-label', this.label('Editor tools', 'Bewerkingshulpmiddelen'));
     const menu = node('details', undefined, 'jigsaw-menu jigsaw-brand-menu');
@@ -36,16 +47,18 @@ export class EditorToolbar extends HTMLElement {
     this.toolbar.append(menu);
     const formatting = node('div', undefined, 'jigsaw-toolbar-group');
     for (const role of inlineRoles) {
-      if (!editor.nodeConfig.getMapping(role)) continue;
+      if (!mappedSchema(role)) continue;
       const control = button(this.roleLabel(role), () => this.action({ type: 'inline', role }), true, role);
       control.dataset.inline = role;
       formatting.append(control);
     }
     if (formatting.childElementCount) this.toolbar.append(formatting);
     const blocks = node('div', undefined, 'jigsaw-toolbar-group');
-    const availableBlocks = blockRoles.filter((role) => editor.nodeConfig.getMapping(role));
+    blocks.dataset.group = 'blocks';
+    const availableBlocks = blockRoles.filter(canCreateMappedNode);
     if (availableBlocks.length) {
       const select = node('select');
+      select.dataset.action = 'block-style';
       select.setAttribute('aria-label', this.label('Block style', 'Blokstijl'));
       const placeholder = node('option', this.label('Block style', 'Blokstijl'));
       placeholder.value = '';
@@ -61,7 +74,7 @@ export class EditorToolbar extends HTMLElement {
       blocks.append(select);
     }
     for (const role of ['bulletList', 'orderedList'] as const) {
-      if (!editor.nodeConfig.getMapping(role) || !editor.nodeConfig.getMapping('listItem')) continue;
+      if (!canCreateMappedNode(role) || !canCreateMappedNode('listItem')) continue;
       const control = button(this.roleLabel(role), () => this.action({ type: 'block', role }), true, role);
       control.dataset.list = role; blocks.append(control);
     }
@@ -88,8 +101,11 @@ export class EditorToolbar extends HTMLElement {
   }
 
   setAttributesOpen(open: boolean): void {
-    this.toolbar.querySelector('[data-action="attributes"]')
-      ?.setAttribute('aria-expanded', String(open));
+    const control = this.toolbar.querySelector<HTMLButtonElement>('[data-action="attributes"]');
+    if (control) {
+      control.setAttribute('aria-expanded', String(open));
+      if (open) control.disabled = false;
+    }
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {
@@ -102,12 +118,22 @@ export class EditorToolbar extends HTMLElement {
     const redo = this.toolbar.querySelector<HTMLButtonElement>('[data-action="redo"]');
     if (undo) undo.disabled = !editor.canUndo;
     if (redo) redo.disabled = !editor.canRedo;
-    this.toolbar.querySelectorAll<HTMLOptionElement>('[data-block]').forEach((option) => {
+    const attributes = this.toolbar.querySelector<HTMLButtonElement>('[data-action="attributes"]');
+    if (attributes) {
+      attributes.disabled = attributes.getAttribute('aria-expanded') !== 'true' &&
+        !attributeFields(context).some((field) => field.editable || field.present);
+    }
+    const options = this.toolbar.querySelectorAll<HTMLOptionElement>('[data-block]');
+    options.forEach((option) => {
       option.disabled = !editor.canConvertBlock(option.value as BlockRole, context);
     });
+    const select = this.toolbar.querySelector<HTMLSelectElement>('[data-action="block-style"]');
+    if (select) select.hidden = !Array.from(options).some((option) => !option.disabled);
     this.toolbar.querySelectorAll<HTMLButtonElement>('[data-list]').forEach((control) => {
       control.disabled = !editor.canConvertBlock(control.dataset.list as 'bulletList' | 'orderedList', context);
     });
+    const blocks = this.toolbar.querySelector<HTMLElement>('[data-group="blocks"]');
+    if (blocks) blocks.hidden = !Array.from(blocks.children).some((child) => child instanceof HTMLElement && !child.hidden);
   }
 
   private action(detail: ToolbarAction): void {
