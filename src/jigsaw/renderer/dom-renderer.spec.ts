@@ -113,11 +113,12 @@ it('directly edits only a unique, plain, exact attribute display', () => {
   const { root, handlers, render } = setup();
   handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn() };
   const output = render(`<main><?editor-id ${root.uuid}?><span data-jigsaw-edit-attribute="id">one</span></main>`);
-  const input = output.querySelector('input')!;
-  expect(input.value).toBe('one');
+  const input = output.querySelector<HTMLElement>('[role="textbox"]')!;
+  expect(input.textContent).toBe('one');
+  expect(input.getAttribute('contenteditable')).toBe('plaintext-only');
   expect(input.getAttribute('aria-label')).toBe('Edit id');
   expect(output.querySelector('[role="button"]')).toBeNull();
-  input.value = 'two';
+  input.textContent = 'two';
   input.dispatchEvent(new Event('input'));
   expect(handlers.directAttribute.change).toHaveBeenCalledWith(root,
     expect.objectContaining({ name: 'id' }), 'two',
@@ -132,7 +133,7 @@ it('directly edits only a unique, plain, exact attribute display', () => {
     `<span data-jigsaw-edit-attribute="id"><?editor-id ${root.uuid}?>one</span>`,
   ]) {
     const unsafe = render(`<main><?editor-id ${root.uuid}?>${display}</main>`);
-    expect(unsafe.querySelector('input,select')).toBeNull();
+    expect(unsafe.querySelector('input,select,[role="textbox"]')).toBeNull();
     expect(unsafe.querySelector('[role="button"]')).not.toBeNull();
   }
 });

@@ -64,6 +64,10 @@ and avoid unnecessary dependencies. Use the existing npm scripts and lockfile.
 - Offsets use UTF-16. Do not split surrogate pairs or discard attributed markup.
   Handle `beforeinput`, paste and composition together; avoid replacing the DOM
   during IME input or capturing browser/native form shortcuts unnecessarily.
+- Direct attribute text uses borderless `plaintext-only` contenteditable surfaces;
+  restricted choices remain selects. Keep attribute drafts outside XML until
+  validated, preserve caret/range history and isolate their shortcuts from the
+  document commands. Never paste markup or newlines into these values.
 - Unsupported or refused edits use the established edit-error notification path,
   not silent returns that look like success. Preserve public error payloads.
 - Only show commands that have implementations and applicable configured

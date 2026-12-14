@@ -1,4 +1,5 @@
 import { HTTPService } from './services/http.service';
+import { readTextSelection } from './util/text-selection';
 import { EventEmitter } from './core/event-emitter';
 import { EDITOR_NAMESPACE } from './core/info';
 import { ComplexDocument } from './document/complex-document';
@@ -978,15 +979,16 @@ export class JigsawEditor extends EventEmitter {
   public captureSelection(): EditorSelection | null {
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    if ((active instanceof HTMLInputElement || active instanceof HTMLSelectElement) &&
+    if (active instanceof HTMLElement &&
         active.dataset.jigsawAttributeOwner && active.dataset.jigsawAttributeName) {
       if (!this.document.root.getComplexNode(active.dataset.jigsawAttributeOwner)) return null;
       return {
         id: active.dataset.jigsawAttributeOwner,
         attribute: { name: active.dataset.jigsawAttributeName, namespaceURI: active.dataset.jigsawAttributeNamespace || null },
-        offset: active instanceof HTMLInputElement ? active.selectionStart ?? 0 : 0,
-        ...(active instanceof HTMLInputElement && active.selectionStart !== active.selectionEnd
-          ? { selectionEnd: active.selectionEnd ?? 0 } : {}),
+        ...(active instanceof HTMLInputElement
+          ? { offset: active.selectionStart ?? 0, ...(active.selectionStart !== active.selectionEnd
+            ? { selectionEnd: active.selectionEnd ?? 0 } : {}) }
+          : active instanceof HTMLSelectElement ? { offset: 0 } : readTextSelection(active) ?? { offset: 0 }),
       };
     }
     const selection = document.getSelection();

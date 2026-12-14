@@ -232,8 +232,11 @@ The nearest mapped ancestor must identify its owning XML element. For a
 namespaced attribute, also set `data-jigsaw-edit-attribute-namespace` to its
 namespace URI. Only present, supported attributes without line breaks become
 interactive. A unique plain-text marker whose text exactly equals the raw XML
-attribute becomes a labeled text input, or a select for restricted configured
-choices. Keep units, labels and generated text outside the marker. Duplicate,
+attribute becomes a labeled, borderless plain-text contenteditable surface, or
+a select for restricted configured choices. Its typography follows the rendered
+stylesheet; a keyboard focus ring and invalid-draft underline remain visible.
+Advisory value suggestions remain available in the attribute panel. Keep units,
+labels and generated text outside the marker. Duplicate,
 transformed or nested displays retain the attribute-panel button instead of
 guessing how to reverse the transformation. Missing/read-only attributes remain
 noninteractive; fixed/default declarations are still unsupported at load.
@@ -245,7 +248,9 @@ Escape or leaving the field discards an invalid draft. Optional empty string
 values remain present attributes; use the panel to remove them. Composition is
 deferred until it ends. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (or Ctrl/Cmd+Y) use editor
 history and restore the attribute caret; Ctrl/Cmd+Enter saves only when the
-current draft is valid. Other native input shortcuts retain browser behavior.
+current draft is valid. Paste uses plain text only; line breaks, formatting,
+cross-boundary replacements and drops are refused without changing XML.
+Empty values remain keyboard-editable when the schema allows them.
 The recipe's servings/time attributes are strings in its XSD, so time labels
 such as `30 min` remain valid; integer schemas enforce integer lexical values.
 

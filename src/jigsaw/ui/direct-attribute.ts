@@ -3,6 +3,7 @@ import { ComplexNode } from '../document/elements/complex-node';
 import { EditorSelection } from '../jigsaw-editor';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { valueControl } from './value-control';
+import { readTextSelection, restoreTextSelection } from '../util/text-selection';
 
 export interface DirectAttributeHandlers {
   change: (owner: ComplexNode, field: AttributeField, value: string,
@@ -14,51 +15,77 @@ export interface DirectAttributeHandlers {
 
 export function directAttribute(owner: ComplexNode, field: AttributeField, label: string,
   handlers: DirectAttributeHandlers, locale: 'en' | 'nl') {
-  const { control, extra, refresh } = valueControl(field.valueOptions, field.value, field.type, locale);
+  const choices = field.valueOptions?.restrictValues
+    ? valueControl(field.valueOptions, field.value, field.type, locale) : null;
+  const control = choices?.control ?? document.createElement('span');
   control.classList.add('jigsaw-direct-attribute');
   control.setAttribute('aria-label', label);
   control.dataset.jigsawAttributeOwner = owner.uuid;
   control.dataset.jigsawAttributeName = field.name;
   control.dataset.jigsawAttributeNamespace = field.namespaceURI ?? '';
-  if (control instanceof HTMLInputElement) {
-    control.size = Math.max(1, Math.min(32, field.value.length + 1));
+  if (!(control instanceof HTMLSelectElement)) {
+    control.setAttribute('contenteditable', 'plaintext-only');
+    control.setAttribute('role', 'textbox');
+    control.setAttribute('aria-multiline', 'false');
+    control.tabIndex = 0;
+    control.textContent = field.value;
     if (field.type === SchemaType.Number) control.inputMode = 'numeric';
   }
+  const value = () => control instanceof HTMLSelectElement ? control.value : control.textContent ?? '';
   const selection = (): EditorSelection => ({
     id: owner.uuid,
     attribute: { name: field.name, namespaceURI: field.namespaceURI },
-    offset: control instanceof HTMLInputElement ? control.selectionStart ?? 0 : 0,
-    ...(control instanceof HTMLInputElement && control.selectionEnd !== control.selectionStart
-      ? { selectionEnd: control.selectionEnd ?? 0 } : {}),
+    ...(control instanceof HTMLSelectElement ? { offset: 0 } : readTextSelection(control) ?? { offset: 0 }),
   });
   let composing = false;
   let before = selection();
   let accepted = field.value;
   const reset = () => {
-    control.value = field.value;
+    const selected = document.activeElement === control ? readTextSelection(control) : null;
+    if (control instanceof HTMLSelectElement) control.value = accepted;
+    else control.textContent = accepted;
+    if (selected) restoreTextSelection(control, selected.offset, selected.selectionEnd);
     control.removeAttribute('aria-invalid');
     control.removeAttribute('title');
-    refresh(field.value);
+    choices?.refresh(accepted);
   };
   const commit = (): string | null => {
     control.removeAttribute('aria-invalid');
     control.removeAttribute('title');
-    if (control.value === accepted) { refresh(accepted); return null; }
-    const error = handlers.change(owner, field, control.value, before, selection());
+    const text = value();
+    const plain = control instanceof HTMLSelectElement || Array.from(control.childNodes).every(node =>
+      node.nodeType === Node.TEXT_NODE || (node instanceof HTMLBRElement && !text));
+    const error = /[\r\n]/.test(text)
+      ? locale === 'nl' ? 'Regeleinden worden niet ondersteund.' : 'Line breaks are not supported.'
+      : !plain ? locale === 'nl' ? 'Alleen platte tekst wordt ondersteund.' : 'Only plain text is supported.'
+        : text === accepted ? null : handlers.change(owner, field, text, before, selection());
     if (error) {
       control.setAttribute('aria-invalid', 'true');
       control.title = error;
       handlers.error(error);
-    } else { accepted = control.value; refresh(accepted); }
+    } else { accepted = text; choices?.refresh(accepted); }
     return error;
   };
   control.addEventListener('focus', () => { before = selection(); handlers.focus(owner); });
   control.addEventListener('beforeinput', event => {
     event.stopPropagation();
     const input = event as InputEvent;
-    if (input.data && /[\r\n]/.test(input.data)) {
+    if (composing || input.isComposing) return;
+    if (['historyUndo', 'historyRedo'].includes(input.inputType)) {
+      event.preventDefault();
+      handlers.command(input.inputType === 'historyUndo' ? 'undo' : 'redo');
+      return;
+    }
+    if (input.data && /[\r\n]/.test(input.data) ||
+        ['insertParagraph', 'insertLineBreak'].includes(input.inputType)) {
       event.preventDefault();
       handlers.error(locale === 'nl' ? 'Regeleinden worden niet ondersteund.' : 'Line breaks are not supported.');
+      return;
+    }
+    if (input.inputType.startsWith('format') || !readTextSelection(control)) {
+      event.preventDefault();
+      handlers.error(locale === 'nl' ? 'Selecteer alleen tekst binnen dit attribuut.'
+        : 'Select only plain text within this attribute.');
       return;
     }
     if (!composing) before = selection();
@@ -67,7 +94,7 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
   control.addEventListener('compositionend', event => { event.stopPropagation(); composing = false; commit(); });
   control.addEventListener('input', event => {
     event.stopPropagation();
-    if (!composing && !(event as InputEvent).isComposing && control instanceof HTMLInputElement) commit();
+    if (!composing && !(event as InputEvent).isComposing && !(control instanceof HTMLSelectElement)) commit();
   });
   control.addEventListener('change', event => {
     event.stopPropagation();
@@ -101,15 +128,36 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
     }
   });
   control.addEventListener('paste', event => {
+    event.stopPropagation();
+    event.preventDefault();
     const clipboard = (event as ClipboardEvent).clipboardData;
-    if (!clipboard || /[\r\n]/.test(clipboard.getData('text/plain'))) {
-      event.preventDefault();
-      handlers.error(locale === 'nl' ? 'Plakken met regeleinden wordt niet ondersteund.' : 'Pasting line breaks is not supported.');
+    if (composing) {
+      handlers.error(locale === 'nl' ? 'Rond eerst de tekstinvoer af.' : 'Finish composing text before pasting.');
+      return;
     }
+    if (!clipboard || !Array.from(clipboard.types).includes('text/plain')) {
+      handlers.error(locale === 'nl' ? 'Alleen platte tekst wordt ondersteund.' : 'Only plain text is supported.');
+      return;
+    }
+    if (/[\r\n]/.test(clipboard.getData('text/plain'))) {
+      handlers.error(locale === 'nl' ? 'Plakken met regeleinden wordt niet ondersteund.' : 'Pasting line breaks is not supported.');
+      return;
+    }
+    const selected = readTextSelection(control);
+    if (!selected || control instanceof HTMLSelectElement) {
+      handlers.error(locale === 'nl' ? 'Selecteer alleen tekst binnen dit attribuut.' : 'Select only text within this attribute.');
+      return;
+    }
+    const text = clipboard.getData('text/plain');
+    before = selection();
+    control.textContent = value().slice(0, selected.offset) + text + value().slice(selected.selectionEnd ?? selected.offset);
+    restoreTextSelection(control, selected.offset + text.length);
+    commit();
   });
   control.addEventListener('drop', event => {
+    event.stopPropagation();
     event.preventDefault();
     handlers.error(locale === 'nl' ? 'Slepen naar dit veld wordt niet ondersteund.' : 'Dropping text into this field is not supported.');
   });
-  return { control, extra };
+  return { control, extra: choices?.extra };
 }

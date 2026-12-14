@@ -88,7 +88,8 @@ export class DOMRenderer {
               handlers.directAttribute, handlers.locale ?? 'en');
             element.setAttribute('contenteditable', 'false');
             element.classList.add('jigsaw-attribute-value');
-            element.append(control, extra);
+            element.append(control);
+            if (extra) element.append(extra);
             return element;
           }
           const edit = () => handlers.editAttribute(target, field);

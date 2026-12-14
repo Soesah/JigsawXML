@@ -226,21 +226,24 @@ for (const processor of ['fallback', 'native'] as const) {
       await mount(page, { xml: recipe('Fresh.'), schema });
       const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
       const time = page.getByRole('textbox', { name: 'Edit Preparation time', exact: true });
-      await expect(servings).toHaveValue('2');
+      await expect(servings).toHaveText('2');
+      await expect(servings).toHaveAttribute('contenteditable', 'plaintext-only');
+      await expect(servings).toHaveCSS('border-top-width', '0px');
+      await expect(servings).toHaveCSS('padding-left', '0px');
       await servings.fill('24');
       await expect(servings).toBeFocused();
-      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(2);
+      expect(await servings.evaluate(() => document.getSelection()!.anchorOffset)).toBe(2);
       expect(await save(page)).toContain('servings="24"');
       await servings.press('ArrowLeft');
       await page.keyboard.type('0');
-      await expect(servings).toHaveValue('204');
-      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(2);
+      await expect(servings).toHaveText('204');
+      expect(await servings.evaluate(() => document.getSelection()!.anchorOffset)).toBe(2);
       await servings.press('ControlOrMeta+z');
-      await expect(servings).toHaveValue('24');
-      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(1);
+      await expect(servings).toHaveText('24');
+      expect(await servings.evaluate(() => document.getSelection()!.anchorOffset)).toBe(1);
       await servings.press('ControlOrMeta+Shift+z');
-      await expect(servings).toHaveValue('204');
-      expect(await servings.evaluate(input => (input as HTMLInputElement).selectionStart)).toBe(2);
+      await expect(servings).toHaveText('204');
+      expect(await servings.evaluate(() => document.getSelection()!.anchorOffset)).toBe(2);
       const beforeSave = await page.evaluate(() => window.harness.saves.length);
       await servings.press('ControlOrMeta+Enter');
       expect(await page.evaluate(() => window.harness.saves.length)).toBe(beforeSave + 1);
@@ -251,17 +254,54 @@ for (const processor of ['fallback', 'native'] as const) {
       await servings.press('ControlOrMeta+Enter');
       expect(await page.evaluate(() => window.harness.saves.length)).toBe(rejectedSave);
       await servings.press('Escape');
-      await expect(servings).toHaveValue('204');
+      await expect(servings).toHaveText('204');
       await time.fill('45');
       expect(await save(page)).toContain('preparation_time="45"');
       await expect(page.locator('.jigsaw-attribute-panel')).toHaveCount(0);
       await expect(time).toBeFocused();
       await time.fill('bad');
       await servings.focus();
-      await expect(time).toHaveValue('45');
+      await expect(time).toHaveText('45');
       const errors = await page.evaluate(() => window.harness.errors);
       expect(errors.length).toBeGreaterThan(0);
       expect(errors.every(error => error.phase === 'edit' && /integer|not applied/.test(error.message))).toBe(true);
+    });
+
+    test('pastes plain attribute text without markup or line breaks and keeps empty values editable', async ({ localPage: page }) => {
+      await mount(page, { xml: recipe('Fresh.') });
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
+      await selectText(servings, 0, 1);
+      const paste = async (text: string) => servings.evaluate((element, value) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', value);
+        clipboardData.setData('text/html', `<strong>${value}</strong>`);
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+        // Firefox clears constructor-supplied data for untrusted clipboard events.
+        Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+        element.dispatchEvent(event);
+      }, text);
+      await paste('four & more');
+      await expect(servings).toHaveText('four & more');
+      expect(await servings.locator('*').count()).toBe(0);
+      expect(await save(page)).toContain('servings="four &amp; more"');
+      await servings.press('ControlOrMeta+z');
+      await expect(servings).toHaveText('2');
+      expect(await page.evaluate(() => document.getSelection()!.toString())).toBe('2');
+      await page.keyboard.type('5');
+      expect(await save(page)).toContain('servings="5"');
+      await paste('a\nb');
+      await expect(servings).toHaveText('5');
+      expect(await save(page)).toContain('servings="5"');
+      await servings.fill('');
+      expect(await save(page)).toContain('servings=""');
+      await expect(servings).toBeVisible();
+      await page.keyboard.type('6');
+      await expect(servings).toHaveText('6');
+      await servings.press('Enter');
+      await expect(servings).not.toBeFocused();
+      expect(await save(page)).toContain('servings="6"');
+      expect(await page.evaluate(() => window.harness.errors.every(error =>
+        error.phase === 'edit' && /line breaks/.test(error.message)))).toBe(true);
     });
 
     test('direct attribute composition commits once and namespaced choices use labels without changing other attributes', async ({ localPage: page }) => {
@@ -290,19 +330,19 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(select).toBeFocused();
       expect(await save(page)).toContain('d:value="2"');
       const input = page.getByRole('textbox', { name: 'Edit Count', exact: true });
-      await input.focus();
+      await selectText(input, 0, 2);
       await input.evaluate(element => {
-        const input = element as HTMLInputElement;
-        input.select();
+        const input = element as HTMLElement;
         input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
-        input.value = '34';
+        input.textContent = '34';
+        document.getSelection()!.collapse(input.firstChild!, 2);
         input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
       });
       expect(await save(page)).toContain('value="12"');
       await input.dispatchEvent('compositionend', { data: '34' });
       expect(await save(page)).toContain('value="34"');
       await input.press('ControlOrMeta+z');
-      await expect(input).toHaveValue('12');
+      await expect(input).toHaveText('12');
       await input.press('ControlOrMeta+z');
       await expect(select).toHaveValue('99');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);

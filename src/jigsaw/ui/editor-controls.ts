@@ -48,7 +48,7 @@ export class EditorControls {
   private keyHandler = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
         this.dialogs.querySelector('dialog[open]') ||
-        (event.target instanceof Element && event.target.closest('input, textarea, select'))) return;
+        (event.target instanceof Element && event.target.closest('input, textarea, select, [data-jigsaw-attribute-owner]'))) return;
     const handled = () => { event.preventDefault(); event.stopPropagation(); };
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'F10' &&
         event.target instanceof Node && this.content?.contains(event.target)) {

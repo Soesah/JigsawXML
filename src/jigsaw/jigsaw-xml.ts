@@ -5,6 +5,7 @@ import { ComplexNode } from './document/elements/complex-node';
 import { AttributeField } from './document/attribute-edit';
 import { EditorControls } from './ui/editor-controls';
 import { loadResource, parseResourceConfig, ResourceKind, ResourceLoadError } from './services/resource-loader';
+import { restoreTextSelection } from './util/text-selection';
 
 export interface JigsawSaveDetail { xml: string }
 export interface JigsawErrorDetail {
@@ -279,7 +280,7 @@ export class JigsawXML extends HTMLElement {
   private restoreSelection(data: EditorSelection & {
     caretBoundary?: { id: string; side: 'before' | 'after' } }): boolean {
     if (data.attribute) {
-      const inputs = Array.from(this.content?.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-jigsaw-attribute-owner]') ?? [])
+      const inputs = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-jigsaw-attribute-owner]') ?? [])
         .filter(input => input.dataset.jigsawAttributeOwner === data.id &&
           input.dataset.jigsawAttributeName === data.attribute!.name &&
           (input.dataset.jigsawAttributeNamespace || null) === data.attribute!.namespaceURI);
@@ -288,6 +289,7 @@ export class JigsawXML extends HTMLElement {
       input.focus();
       if (input instanceof HTMLInputElement) input.setSelectionRange(
         Math.min(data.offset, input.value.length), Math.min(data.selectionEnd ?? data.offset, input.value.length));
+      else if (!(input instanceof HTMLSelectElement)) restoreTextSelection(input, data.offset, data.selectionEnd);
       return true;
     }
     const elements = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])
