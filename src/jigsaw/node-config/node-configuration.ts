@@ -249,8 +249,9 @@ export class NodeConfiguration {
     return fallback;
   }
 
-  public getNodePrettyName(node: string): string {
-    const c = this.config.find((con) => con.node === node);
+  public getNodePrettyName(node: string, namespaceURI?: string | null): string {
+    const c = namespaceURI === undefined ? this.config.find((con) => con.node === node)
+      : this.matchingNodes(node, namespaceURI)[0];
 
     if (c) {
       return c.name;

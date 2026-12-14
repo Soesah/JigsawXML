@@ -142,6 +142,13 @@ jigsaw-xml .jigsaw-attribute-panel input[type="text"], jigsaw-xml .jigsaw-attrib
 jigsaw-xml .jigsaw-attribute-panel [role="alert"] { color: var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute { font: inherit; color: inherit; background: transparent; padding: 1px 3px; border: 1px solid var(--border-subtle); border-radius: 4px; max-width: 100%; }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"] { border-color: var(--error); outline-color: var(--error); }
+jigsaw-xml .jigsaw-node-count-table { width: 100%; border-collapse: collapse; margin-block: 12px; }
+jigsaw-xml .jigsaw-node-count-table caption { font-weight: 600; text-align: start; padding-block-end: 8px; }
+jigsaw-xml .jigsaw-node-count-table :is(th, td) { padding: 8px 10px; text-align: start; border-block-end: 1px solid var(--border-subtle); }
+jigsaw-xml .jigsaw-node-count-table :is(thead, tfoot) { background: var(--surface); }
+jigsaw-xml .jigsaw-node-count-table tbody th { font-weight: 400; }
+jigsaw-xml .jigsaw-node-count-table code { overflow-wrap: anywhere; }
+jigsaw-xml .jigsaw-node-count-table tr > :last-child:not([colspan]) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-dialog-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; padding: 6px; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-dialog-close svg { width: 18px; height: 18px; }
 jigsaw-xml dialog {

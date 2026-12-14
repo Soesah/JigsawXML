@@ -32,6 +32,8 @@ seconds; unexpected edit failures use an error notification. Public error events
 continue to be emitted.
 The optional live word count appears at the end of the breadcrumb bar; save
 status remains above the document.
+Document info includes a friendly, namespace-aware table of block-level XML
+node counts rather than a rendered heading outline; generated HTML is excluded.
 
 ## Run the demo
 

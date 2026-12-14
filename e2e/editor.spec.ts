@@ -250,6 +250,59 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('shows XML block counts by expanded name and refreshes after deletion/history', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:d="urn:blocks" targetNamespace="urn:blocks">
+        <xs:element name="doc"><xs:complexType><xs:sequence>
+          <xs:element ref="d:p" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="p" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element ref="d:em" minOccurs="0"/><xs:element name="unknown" type="xs:string" minOccurs="0"/>
+        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="p" type="xs:string"/><xs:element name="em" type="xs:string"/>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:d="urn:blocks">
+        <xsl:template match="d:doc"><article><h1>Generated heading</h1><xsl:apply-templates/></article></xsl:template>
+        <xsl:template match="d:p"><div class="qualified"><xsl:apply-templates/></div></xsl:template>
+        <xsl:template match="p"><section><xsl:apply-templates/></section></xsl:template>
+        <xsl:template match="d:em"><div><xsl:apply-templates/></div></xsl:template>
+        <xsl:template match="unknown"><span><xsl:apply-templates/></span></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { schema, stylesheet,
+        xml: '<d:doc xmlns:d="urn:blocks"><d:p>First</d:p><d:p>Second</d:p><p>Third</p><d:em>Inline</d:em><unknown>Unknown</unknown></d:doc>',
+        config: { nodes: [
+          { node: 'doc', namespaceURI: 'urn:blocks', name: 'Document' },
+          { node: 'p', namespaceURI: 'urn:blocks', name: 'Paragraph' },
+          { node: 'p', namespaceURI: null, name: 'Paragraph' },
+        ], mappings: { paragraph: { name: 'p', namespaceURI: 'urn:blocks' }, bold: { name: 'em', namespaceURI: 'urn:blocks' } } },
+      });
+      const dialog = page.getByRole('dialog', { name: 'Document info', exact: true });
+      const open = async () => {
+        await page.locator('summary[aria-label="Editor menu"]').click();
+        await page.getByRole('button', { name: 'Document info', exact: true }).click();
+        await expect(dialog.getByRole('table', { name: 'Block-level nodes' })).toBeVisible();
+      };
+      const namespaced = dialog.locator('tbody tr').filter({ has: page.getByText('{urn:blocks}p', { exact: true }) });
+      const local = dialog.locator('tbody tr').filter({ has: page.getByText('p', { exact: true }) });
+      await open();
+      await expect(namespaced.getByRole('cell').last()).toHaveText('2');
+      await expect(local.getByRole('cell').last()).toHaveText('1');
+      await expect(dialog.locator('tbody tr')).toHaveCount(3);
+      await expect(dialog.locator('tfoot')).toHaveText('Total4');
+      await expect(dialog).toContainText('Words:');
+      await expect(dialog).not.toContainText('Heading outline');
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await selectText(page.locator('.qualified').first(), 0, 0);
+      await page.locator('summary[aria-label="Delete"]').click();
+      await page.locator('.jigsaw-toolbar [data-context-action="delete"]').first().click();
+      await open();
+      await expect(namespaced.getByRole('cell').last()).toHaveText('1');
+      await expect(dialog.locator('tfoot')).toHaveText('Total3');
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await open();
+      await expect(namespaced.getByRole('cell').last()).toHaveText('2');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('formats a selection crossing ordinary text and nested inline content', async ({ localPage: page }) => {
       const xml = recipe('Before <strong>bold <emphasis>nested</emphasis> tail</strong> after');
       await mount(page, { xml });

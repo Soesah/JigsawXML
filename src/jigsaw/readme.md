@@ -23,13 +23,25 @@ The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
-replace, document word count and rendered heading outline, and settings for
+replace, document word count and block-level XML node counts, and settings for
 light/dark/system appearance, English/Dutch interface language, spellcheck and
 an optional live word count.
 Settings last for the mounted editor instance. Spellcheck uses the document's
 `xml:lang` when present. Ctrl/Cmd+Enter emits `save`. A host may pass
 `saveStatus` to `"saving"`, `"saved"`, or `"error"`; this is display-only and
 must reflect the host's actual persistence result.
+
+Document info lists block-level node types in a table with configured names,
+expanded XML names and counts, plus the total and existing word count. Counts
+come from XML elements, not generated HTML; repeated presentations count once.
+Configured paragraph/heading/blockquote/code-block/list roles establish block
+semantics, while configured inline roles are excluded. Other nodes count only
+when their mapped displays are consistently block-level (`block`, `flow-root`,
+`list-item`, `flex`, `grid` or `table`) and their XML parent is not mixed content.
+Unrendered/unclassified nodes and conflicting inline/block displays are omitted
+unless an explicit block role establishes their meaning. Namespace-colliding
+local names remain separate rows. Reopening the dialog recomputes counts from
+the current model, including edits and undo/redo.
 
 Find and replace operates on XML text rather than rendered HTML. Matches are
 literal and limited to individual mixed-content or string-typed XML text nodes;

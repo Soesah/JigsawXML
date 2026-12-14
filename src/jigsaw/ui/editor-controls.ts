@@ -2,6 +2,7 @@ import { JigsawEditor, EditorSelection } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
 import { AttributeField, attributeFields, attributeSignature } from '../document/attribute-edit';
 import { countDocumentWords } from '../util/word-count';
+import { countBlockNodes } from '../util/block-node-count';
 import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
 import { button, node, positionMenu } from './control-dom';
@@ -620,13 +621,41 @@ export class EditorControls {
     this.rememberSelection();
     const { dialog, body } = this.dialog(this.label('Document info', 'Documentinformatie'));
     const count = countDocumentWords(this.editor.document.root, this.locale);
-    body.append(node('p', `${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`),
-      node('h4', this.label('Heading outline', 'Koppenoverzicht')));
-    const headings = this.editor.xhtml.querySelectorAll('h1,h2,h3,h4,h5,h6');
-    const list = node('ol');
-    headings.forEach((heading) => list.append(node('li', `${heading.localName.toUpperCase()} ${heading.textContent?.trim() ?? ''}`)));
-    if (headings.length) body.append(list);
-    else body.append(node('p', this.label('No headings', 'Geen koppen')));
+    body.append(node('p', `${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`));
+    const entries = countBlockNodes(this.editor.document.root, this.editor.nodeConfig, this.content);
+    const table = node('table', undefined, 'jigsaw-node-count-table');
+    table.append(node('caption', this.label('Block-level nodes', 'Blokniveau-elementen')));
+    const head = node('thead');
+    const headers = node('tr');
+    for (const text of [this.label('Node', 'Element'), this.label('XML name', 'XML-naam'), this.label('Count', 'Aantal')]) {
+      const cell = node('th', text);
+      cell.scope = 'col';
+      headers.append(cell);
+    }
+    head.append(headers);
+    const rows = node('tbody');
+    for (const entry of entries) {
+      const row = node('tr');
+      const label = node('th', entry.label);
+      label.scope = 'row';
+      const name = node('td');
+      name.append(node('code', entry.namespaceURI ? `{${entry.namespaceURI}}${entry.name}` : entry.name));
+      row.append(label, name, node('td', entry.count.toLocaleString(this.locale)));
+      rows.append(row);
+    }
+    if (!entries.length) {
+      const cell = node('td', this.label('No block-level nodes identified.', 'Geen blokniveau-elementen gevonden.'));
+      cell.colSpan = 3;
+      const row = node('tr'); row.append(cell); rows.append(row);
+    }
+    const footer = node('tfoot');
+    const total = node('tr');
+    const label = node('th', this.label('Total', 'Totaal'));
+    label.scope = 'row'; label.colSpan = 2;
+    total.append(label, node('td', entries.reduce((sum, entry) => sum + entry.count, 0).toLocaleString(this.locale)));
+    footer.append(total);
+    table.append(head, rows, footer);
+    body.append(table);
     dialog.showModal();
   }
 

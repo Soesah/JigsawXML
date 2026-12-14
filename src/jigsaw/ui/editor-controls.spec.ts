@@ -309,15 +309,28 @@ it('keeps Find checkboxes and grouped actions functional', () => {
 });
 
 it('uses Document info consistently in the menu and dialog while retaining Dutch labels', () => {
-  const { controls, editor, host } = setup();
-  editor.xhtml = parseXMLDocument('<article><h2>Title</h2></article>');
+  const { controls, host } = setup();
   host.querySelector<HTMLButtonElement>('[aria-label="Document info"]')!.click();
-  expect(host.querySelector('dialog[open]')?.getAttribute('aria-label')).toBe('Document info');
+  const dialog = host.querySelector('dialog[open]')!;
+  expect(dialog.getAttribute('aria-label')).toBe('Document info');
+  expect(dialog.querySelector('table caption')?.textContent).toBe('Block-level nodes');
+  expect(Array.from(dialog.querySelectorAll('thead th')).map(cell => [cell.textContent, cell.getAttribute('scope')]))
+    .toEqual([['Node', 'col'], ['XML name', 'col'], ['Count', 'col']]);
+  expect(dialog.querySelector('tbody tr')?.textContent).toBe('pp1');
+  expect(dialog.querySelector('tfoot')?.textContent).toBe('Total1');
+  expect(dialog.textContent).toContain('Words: 1');
+  expect(dialog.textContent).not.toContain('Heading outline');
   host.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Close"]')!.click();
   host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
   const language = host.querySelectorAll<HTMLSelectElement>('dialog[open] select')[1];
   language.value = 'nl'; language.dispatchEvent(new Event('change'));
   expect(host.querySelector('[aria-label="Documentinformatie"]')).not.toBeNull();
+  host.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Close"]')!.click();
+  host.querySelector<HTMLButtonElement>('[aria-label="Documentinformatie"]')!.click();
+  expect(host.querySelector('dialog[open] caption')?.textContent).toBe('Blokniveau-elementen');
+  expect(host.querySelector('dialog[open] thead')?.textContent).toBe('ElementXML-naamAantal');
+  expect(host.querySelector('dialog[open] tfoot')?.textContent).toBe('Totaal1');
+  expect(host.querySelector('dialog[open]')?.textContent).toContain('Woorden: 1');
   controls.dispose();
 });
 
