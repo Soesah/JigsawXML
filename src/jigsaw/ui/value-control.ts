@@ -2,10 +2,12 @@ import { matchingChoice, ResolvedValues } from '../node-config/node-configuratio
 import { SchemaType } from '../schema/definition/schema-definition';
 import { parseBooleanValue } from '../schema/definition/schema-simple-type';
 import { node } from './control-dom';
+import { TranslationKey } from '../i18n';
 
 let nextId = 0;
 
-export function valueControl(options: ResolvedValues | undefined, value: string, type: SchemaType, locale: 'en' | 'nl') {
+export function valueControl(options: ResolvedValues | undefined, value: string, type: SchemaType,
+  label: (key: TranslationKey, values?: Record<string, string>) => string) {
   const control = type === SchemaType.Boolean ? node('input') : options?.restrictValues ? node('select') : node('input');
   const extra = node('span');
   if (control instanceof HTMLInputElement && type === SchemaType.Boolean) {
@@ -14,7 +16,8 @@ export function valueControl(options: ResolvedValues | undefined, value: string,
   } else if (control instanceof HTMLSelectElement && options) {
     const selected = matchingChoice(options, value, type);
     if (selected < 0) {
-      const current = node('option', locale === 'nl' ? `Huidige waarde: ${value}` : `Current value: ${value}`);
+      const current = node('option', label("currentValue", { value }));
+      current.dataset.currentValue = value;
       current.value = value;
       current.disabled = true;
       current.selected = true;
@@ -56,16 +59,25 @@ export function valueControl(options: ResolvedValues | undefined, value: string,
   notice.setAttribute('role', 'status');
   control.setAttribute('aria-describedby', notice.id);
   extra.append(notice);
+  let latestValue = value;
+  let latestPresent = true;
   const refresh = (current: string, present = true) => {
+    latestValue = current;
+    latestPresent = present;
     if (control instanceof HTMLInputElement && control.type === 'checkbox') {
       control.checked = parseBooleanValue(current) === true;
     }
     notice.textContent = present && options?.restrictValues && matchingChoice(options, current, type) < 0
-      ? locale === 'nl' ? 'Deze waarde staat niet in de keuzelijst en blijft behouden totdat u een andere kiest.'
-        : 'This value is not in the configured choices and is preserved until you choose another.'
+      ? label("unlistedValueNotice")
       : '';
     extra.hidden = !notice.textContent;
   };
   refresh(value);
-  return { control, extra, refresh };
+  const relocalize = () => {
+    const current = control.querySelector<HTMLOptionElement>('option[data-current-value]');
+    if (current) current.textContent = label("currentValue",
+      { value: current.dataset.currentValue ?? '' });
+    refresh(latestValue, latestPresent);
+  };
+  return { control, extra, refresh, relocalize };
 }

@@ -32,7 +32,7 @@ jest.mock('./ui/editor-controls', () => ({
     element: document.createElement('nav'),
     breadcrumbs: document.createElement('nav'),
     dialogs: document.createElement('div'),
-    connect: jest.fn(), dispose: jest.fn(), update: jest.fn(), dismissPopup: jest.fn(),
+    connect: jest.fn(), dispose: jest.fn(), update: jest.fn(), dismissPopup: jest.fn(), relocalize: jest.fn(),
     setSaveStatus: jest.fn(), setProjectUrl: jest.fn(), setContext: jest.fn(), showError: jest.fn(),
   })),
 }));
@@ -47,6 +47,24 @@ afterEach(() => {
 it('registers the renamed class and preserves the previous package export', () => {
   expect(customElements.get('jigsaw-xml')).toBe(JigsawXML);
   expect(JigsawElement).toBe(JigsawXML);
+});
+
+it('keeps canonical locale and copied translation catalogs isolated by instance', () => {
+  const first = document.createElement('jigsaw-xml');
+  const second = document.createElement('jigsaw-xml');
+  first.locale = 'nl-be';
+  first.translations = { nl: { messages: { save: 'Bewaar' } } };
+  expect(first.locale).toBe('nl-BE');
+  expect(first.getAttribute('locale')).toBe('nl-BE');
+  expect(second.locale).toBe('en');
+  const copy = first.translations;
+  copy.nl.messages!.save = 'Changed';
+  expect(first.translations.nl.messages!.save).toBe('Bewaar');
+  first.removeAttribute('locale');
+  expect(first.locale).toBe('en');
+  expect(first.hasAttribute('locale')).toBe(false);
+  expect(() => { first.locale = 'not a locale'; }).toThrow();
+  expect(first.locale).toBe('en');
 });
 
 it('coalesces document properties and dispatches a typed save event', async () => {

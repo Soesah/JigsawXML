@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Centralized editor translations and added per-instance locale and custom catalog APIs with live, non-destructive language switching.
 - Added lexical validation and lossless text editing for decimal, float, duration, dateTime, time and date attributes.
 - Attribute panel ordering now follows declaration order in node configuration instead of `index`.
 - Replaced the read-only attribute explanation with an accessible tooltip icon.

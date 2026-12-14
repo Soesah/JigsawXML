@@ -6,6 +6,7 @@ import { AttributeField } from './document/attribute-edit';
 import { EditorControls } from './ui/editor-controls';
 import { loadResource, parseResourceConfig, ResourceKind, ResourceLoadError } from './services/resource-loader';
 import { restoreTextSelection } from './util/text-selection';
+import { Localization, TranslationCatalog } from './i18n';
 
 export interface JigsawSaveDetail { xml: string }
 export interface JigsawErrorDetail {
@@ -20,7 +21,10 @@ export interface JigsawXMLEventMap {
 }
 
 export class JigsawXML extends HTMLElement {
-  static observedAttributes = ['xml-url', 'schema-url', 'stylesheet-url', 'config-url'];
+  static observedAttributes = ['xml-url', 'schema-url', 'stylesheet-url', 'config-url', 'locale'];
+  private readonly localization = new Localization();
+  private readonly localizedAttributes = new WeakMap<HTMLElement, () => void>();
+  private reflectingLocale = false;
   private documents = { xml: '', schema: '', stylesheet: '', config: [] as unknown };
   private loaded: Partial<typeof this.documents> = {};
   private supplied = new Set<ResourceKind>();
@@ -92,10 +96,25 @@ export class JigsawXML extends HTMLElement {
   }
   get projectUrl(): string { return this.url; }
   set projectUrl(value: string) { this.url = value; this.controls?.setProjectUrl(value); }
+  get locale(): string { return this.localization.locale; }
+  set locale(value: string) {
+    this.localization.locale = value;
+    this.reflectingLocale = true;
+    try { this.setAttribute('locale', this.localization.locale); }
+    finally { this.reflectingLocale = false; }
+    this.relocalizeAttributes();
+    this.controls?.relocalize();
+  }
+  get translations(): TranslationCatalog { return this.localization.translations; }
+  set translations(value: TranslationCatalog) {
+    this.localization.translations = value;
+    this.relocalizeAttributes();
+    this.controls?.relocalize();
+  }
 
   connectedCallback(): void {
     for (const property of ['xml', 'schema', 'stylesheet', 'config', 'xmlUrl', 'schemaUrl',
-      'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl'] as const) {
+      'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl', 'locale', 'translations'] as const) {
       if (Object.prototype.hasOwnProperty.call(this, property)) {
         const value = Reflect.get(this, property);
         Reflect.deleteProperty(this, property);
@@ -112,12 +131,31 @@ export class JigsawXML extends HTMLElement {
   }
 
   attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    if (name === 'locale') {
+      if (this.reflectingLocale || previous === value) return;
+      try { this.locale = value ?? 'en'; }
+      catch (error) {
+        this.reflectingLocale = true;
+        try { if (previous === null) this.removeAttribute(name); else this.setAttribute(name, previous); }
+        finally { this.reflectingLocale = false; }
+        throw error;
+      }
+      if (value === null) {
+        this.reflectingLocale = true;
+        try { this.removeAttribute('locale'); } finally { this.reflectingLocale = false; }
+      }
+      return;
+    }
     if (previous !== value) this.schedule();
   }
 
   private setURL(name: string, value: string | null): void {
     if (value === null) this.removeAttribute(name);
     else this.setAttribute(name, value);
+  }
+
+  private relocalizeAttributes(): void {
+    this.content?.querySelectorAll<HTMLElement>('*').forEach(element => this.localizedAttributes.get(element)?.());
   }
 
   private setSupplied(resource: ResourceKind, supplied: boolean): void {
@@ -182,7 +220,8 @@ export class JigsawXML extends HTMLElement {
       if (!this.isConnected || generation !== this.generation) return;
       this.loaded = documents;
       this.editor = editor;
-      const controls = new EditorControls(editor, (selection) => this.restoreSelection(selection));
+      const controls = new EditorControls(editor, (selection) => this.restoreSelection(selection),
+        this.localization, locale => { this.locale = locale; });
       this.controls = controls;
       controls.setSaveStatus(this.status);
       controls.setProjectUrl(this.url);
@@ -191,6 +230,7 @@ export class JigsawXML extends HTMLElement {
       this.content = content;
       this.append(controls.element, content, controls.breadcrumbs, controls.dialogs);
       controls.connect(content);
+      controls.relocalize();
       editor.on('save', (event) => {
         this.dispatchEvent(new CustomEvent<JigsawSaveDetail>('save', {
           detail: { xml: String(event.data) }, bubbles: true, composed: true,
@@ -251,16 +291,26 @@ export class JigsawXML extends HTMLElement {
         compositionStart: editor.handleCompositionStart.bind(editor),
         compositionEnd: editor.handleCompositionEnd.bind(editor),
         editAttribute: (node: ComplexNode, field: AttributeField) => controls.openAttributes(node, field),
-        attributeLabel: (node, field) => `${controls.language === 'nl' ? 'Bewerk' : 'Edit'} ${editor.nodeConfig.getAttributePrettyName(
-          node.name, node.namespaceURI, field.name, field.namespaceURI, field.qualifiedName)}`,
+        attributeLabel: (node, field) => this.localization.text("editName", {
+          name: editor.nodeConfig.getAttributePrettyName(node.name, node.namespaceURI, field.name, field.namespaceURI, field.qualifiedName),
+        }),
+        registerAttributeLocalization: (element, node, field, refresh) => {
+          this.localizedAttributes.set(element, () => {
+            element.setAttribute('aria-label', this.localization.text("editName", {
+              name: editor.nodeConfig.getAttributePrettyName(node.name, node.namespaceURI, field.name, field.namespaceURI, field.qualifiedName),
+            }));
+            refresh?.();
+          });
+        },
         directAttribute: {
           change: (node, field, value, before, after) => editor.setAttributeValue(node, field, value, before, after),
           command: command => { if (command === 'save') editor.save(); else editor[command](); },
           focus: node => editor.emit('changedFocus', node),
           error: message => editor.emit('editError', message),
           choices: (node, field, anchor, choose) => controls.openAttributeChoices(node, field, anchor, choose),
+          translate: this.localization.text.bind(this.localization),
         },
-        locale: controls.language,
+        locale: () => controls.language,
       }, editor.nodeConfig);
       controls.dismissPopup();
       this.content.replaceChildren(element);

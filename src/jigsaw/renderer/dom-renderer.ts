@@ -16,7 +16,8 @@ export interface DOMRendererHandlers {
   editAttribute: (node: ComplexNode, field: AttributeField) => void;
   attributeLabel: (node: ComplexNode, field: AttributeField) => string;
   directAttribute?: DirectAttributeHandlers;
-  locale?: 'en' | 'nl';
+  locale?: 'en' | 'nl' | (() => 'en' | 'nl');
+  registerAttributeLocalization?: (element: HTMLElement, owner: ComplexNode, field: AttributeField, refresh?: () => void) => void;
 }
 
 export class DOMRenderer {
@@ -98,8 +99,9 @@ export class DOMRenderer {
               occurrences.set(key, occurrence + 1);
               identity = { source, occurrence };
             }
-            const { control, extra } = directAttribute(target, field, handlers.attributeLabel(target, field),
+            const { control, extra, relocalize } = directAttribute(target, field, handlers.attributeLabel(target, field),
               handlers.directAttribute, handlers.locale ?? 'en', identity);
+            handlers.registerAttributeLocalization?.(control, target, field, relocalize);
             element.setAttribute('contenteditable', 'false');
             element.classList.add('jigsaw-attribute-value');
             element.append(control);
@@ -111,6 +113,7 @@ export class DOMRenderer {
           element.setAttribute('tabindex', '0');
           element.setAttribute('contenteditable', 'false');
           element.setAttribute('aria-label', handlers.attributeLabel(target, field));
+          if (element instanceof HTMLElement) handlers.registerAttributeLocalization?.(element, target, field);
           element.addEventListener('mousedown', (event) => event.preventDefault());
           element.addEventListener('click', edit);
           element.addEventListener('keydown', ((event: KeyboardEvent) => {

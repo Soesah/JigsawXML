@@ -4,6 +4,7 @@ import { EditorSelection } from '../jigsaw-editor';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { matchingChoice } from '../node-config/node-configuration';
 import { readTextSelection, restoreTextSelection } from '../util/text-selection';
+import { Localization, TranslationKey } from '../i18n';
 
 export interface DirectAttributeHandlers {
   change: (owner: ComplexNode, field: AttributeField, value: string,
@@ -13,12 +14,21 @@ export interface DirectAttributeHandlers {
   error: (message: string) => void;
   choices: (owner: ComplexNode, field: AttributeField, anchor: HTMLButtonElement,
     choose: (value: string) => void) => void;
+  translate?: (key: TranslationKey, values?: Record<string, string>) => string;
 }
 
 let nextNoticeId = 0;
 
 export function directAttribute(owner: ComplexNode, field: AttributeField, label: string,
-  handlers: DirectAttributeHandlers, locale: 'en' | 'nl', identity?: { source: string; occurrence: number }) {
+  handlers: DirectAttributeHandlers, locale: 'en' | 'nl' | (() => 'en' | 'nl'),
+  identity?: { source: string; occurrence: number }) {
+  const language = () => typeof locale === 'function' ? locale() : locale;
+  const fallback = new Localization();
+  const text = (key: TranslationKey, values: Record<string, string> = {}) => {
+    if (handlers.translate) return handlers.translate(key, values);
+    fallback.locale = language();
+    return fallback.text(key, values);
+  };
   const options = field.valueOptions?.restrictValues ? field.valueOptions : null;
   const control = options ? document.createElement('button') : document.createElement('span');
   control.classList.add('jigsaw-direct-attribute');
@@ -45,7 +55,7 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
     const displayed = document.createElement('span');
     displayed.id = `jigsaw-direct-choice-value-${++nextNoticeId}`;
     displayed.textContent = selected < 0
-      ? locale === 'nl' ? `Huidige waarde: ${field.value}` : `Current value: ${field.value}`
+      ? text("currentValue", { value: field.value })
       : options.values[selected].name;
     control.append(displayed);
     control.setAttribute('aria-describedby', displayed.id);
@@ -54,9 +64,7 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
       extra = document.createElement('small');
       extra.id = `jigsaw-direct-choice-notice-${++nextNoticeId}`;
       extra.setAttribute('role', 'status');
-      extra.textContent = locale === 'nl'
-        ? 'Deze waarde staat niet in de keuzelijst en blijft behouden totdat u een andere kiest.'
-        : 'This value is not in the configured choices and is preserved until you choose another.';
+      extra.textContent = text("unlistedValueNotice");
       control.setAttribute('aria-describedby', `${displayed.id} ${extra.id}`);
     }
     control.addEventListener('focus', () => handlers.focus(owner));
@@ -81,7 +89,11 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
         open();
       }
     });
-    return { control, extra };
+    const relocalize = () => {
+      if (selected < 0) displayed.textContent = text("currentValue", { value: field.value });
+      if (extra) extra.textContent = text("unlistedValueNotice");
+    };
+    return { control, extra, relocalize };
   }
   if (!(control instanceof HTMLButtonElement)) {
     control.setAttribute('contenteditable', 'plaintext-only');
@@ -105,18 +117,18 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
   const commit = (): string | null => {
     control.removeAttribute('aria-invalid');
     control.removeAttribute('title');
-    const text = value();
+    const currentValue = value();
     const plain = Array.from(control.childNodes).every(node =>
-      node.nodeType === Node.TEXT_NODE || (node instanceof HTMLBRElement && !text));
-    const error = /[\r\n]/.test(text)
-      ? locale === 'nl' ? 'Regeleinden worden niet ondersteund.' : 'Line breaks are not supported.'
-      : !plain ? locale === 'nl' ? 'Alleen platte tekst wordt ondersteund.' : 'Only plain text is supported.'
-        : text === accepted ? null : handlers.change(owner, field, text, before, selection());
+      node.nodeType === Node.TEXT_NODE || (node instanceof HTMLBRElement && !currentValue));
+    const error = /[\r\n]/.test(currentValue)
+      ? text("lineBreaksAreNotSupported")
+      : !plain ? text("onlyPlainTextIsSupported")
+        : currentValue === accepted ? null : handlers.change(owner, field, currentValue, before, selection());
     if (error) {
       control.setAttribute('aria-invalid', 'true');
       control.title = error;
       handlers.error(error);
-    } else { accepted = text; }
+    } else { accepted = currentValue; }
     return error;
   };
   control.addEventListener('focus', () => { before = selection(); handlers.focus(owner); });
@@ -132,13 +144,12 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
     if (input.data && /[\r\n]/.test(input.data) ||
         ['insertParagraph', 'insertLineBreak'].includes(input.inputType)) {
       event.preventDefault();
-      handlers.error(locale === 'nl' ? 'Regeleinden worden niet ondersteund.' : 'Line breaks are not supported.');
+      handlers.error(text("lineBreaksAreNotSupported"));
       return;
     }
     if (input.inputType.startsWith('format') || !readTextSelection(control)) {
       event.preventDefault();
-      handlers.error(locale === 'nl' ? 'Selecteer alleen tekst binnen dit attribuut.'
-        : 'Select only plain text within this attribute.');
+      handlers.error(text("selectOnlyPlainTextWithinThisAttribute"));
       return;
     }
     if (!composing) before = selection();
@@ -173,7 +184,7 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
   control.addEventListener('blur', () => {
     if (control.isConnected && control.getAttribute('aria-invalid') === 'true') {
       reset();
-      handlers.error(locale === 'nl' ? 'De ongeldige attribuutwaarde is niet toegepast.' : 'The invalid attribute value was not applied.');
+      handlers.error(text("theInvalidAttributeValueWasNotApplied"));
     }
   });
   control.addEventListener('paste', event => {
@@ -181,32 +192,32 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
     event.preventDefault();
     const clipboard = (event as ClipboardEvent).clipboardData;
     if (composing) {
-      handlers.error(locale === 'nl' ? 'Rond eerst de tekstinvoer af.' : 'Finish composing text before pasting.');
+      handlers.error(text("finishComposingTextBeforePasting"));
       return;
     }
     if (!clipboard || !Array.from(clipboard.types).includes('text/plain')) {
-      handlers.error(locale === 'nl' ? 'Alleen platte tekst wordt ondersteund.' : 'Only plain text is supported.');
+      handlers.error(text("onlyPlainTextIsSupported"));
       return;
     }
     if (/[\r\n]/.test(clipboard.getData('text/plain'))) {
-      handlers.error(locale === 'nl' ? 'Plakken met regeleinden wordt niet ondersteund.' : 'Pasting line breaks is not supported.');
+      handlers.error(text("pastingLineBreaksIsNotSupported"));
       return;
     }
     const selected = readTextSelection(control);
     if (!selected) {
-      handlers.error(locale === 'nl' ? 'Selecteer alleen tekst binnen dit attribuut.' : 'Select only text within this attribute.');
+      handlers.error(text("selectOnlyTextWithinThisAttribute"));
       return;
     }
-    const text = clipboard.getData('text/plain');
+    const pastedText = clipboard.getData('text/plain');
     before = selection();
-    control.textContent = value().slice(0, selected.offset) + text + value().slice(selected.selectionEnd ?? selected.offset);
-    restoreTextSelection(control, selected.offset + text.length);
+    control.textContent = value().slice(0, selected.offset) + pastedText + value().slice(selected.selectionEnd ?? selected.offset);
+    restoreTextSelection(control, selected.offset + pastedText.length);
     commit();
   });
   control.addEventListener('drop', event => {
     event.stopPropagation();
     event.preventDefault();
-    handlers.error(locale === 'nl' ? 'Slepen naar dit veld wordt niet ondersteund.' : 'Dropping text into this field is not supported.');
+    handlers.error(text("droppingTextIntoThisFieldIsNotSupported"));
   });
-  return { control };
+  return { control, relocalize: () => {} };
 }

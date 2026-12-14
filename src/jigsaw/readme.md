@@ -22,6 +22,12 @@ serialized XML in `event.detail.xml`; the host handles persistence. Initializati
 and edit failures are reported through the `error` event as well as displayed
 in the editor. Each element maintains its own state.
 
+Set `locale` or the `locale` attribute to a BCP 47 language tag to change the
+interface language; English and Dutch are bundled. The per-instance
+`translations` property accepts partial catalogs and an optional text direction.
+See [Interface language](../../README.md#interface-language) for fallback,
+typed keys and examples. Configured labels, help and XML content remain host-owned.
+
 ## Recipe test page
 
 Run `npm run serve` (or `yarn serve`) and open

@@ -14,6 +14,7 @@ import { valueControl } from './value-control';
 import { matchingChoice } from '../node-config/node-configuration';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { attributePanelTargets, attributeSectionLabel } from './attribute-targets';
+import { Localization, TranslationKey } from '../i18n';
 
 const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
 let nextAttributeInputId = 0;
@@ -28,8 +29,9 @@ export class EditorControls {
   private notificationTimer: ReturnType<typeof setTimeout> | null = null;
   private content: HTMLElement | null = null;
   private context: ComplexNode | null = null;
-  private locale: 'en' | 'nl' = 'en';
+  private get locale(): 'en' | 'nl' { return this.localization.language; }
   get language(): 'en' | 'nl' { return this.locale; }
+  private readonly localized = new WeakMap<Element, () => void>();
   private theme: 'system' | 'light' | 'dark' = 'system';
   private spellcheck = true;
   private showWords = false;
@@ -137,7 +139,7 @@ export class EditorControls {
         else {
           const live = this.editor.document.root.getComplexNode(context.uuid);
           if (live && attributePanelTargets(this.editor, live).length) this.openAttributes(live);
-          else this.editor.emit('editError', this.label('No attributes are available here.', 'Hier zijn geen attributen beschikbaar.'));
+          else this.editor.emit('editError', this.label("noAttributesHere"));
         }
         break;
       }
@@ -155,7 +157,9 @@ export class EditorControls {
   };
 
   constructor(private readonly editor: JigsawEditor,
-    private readonly restoreRenderedSelection?: (selection: EditorSelection) => boolean) {
+    private readonly restoreRenderedSelection?: (selection: EditorSelection) => boolean,
+    private readonly localization = new Localization(),
+    private readonly localeChanged?: (locale: string) => void) {
     this.error.setAttribute('role', 'status');
     this.error.setAttribute('aria-live', 'polite');
     this.error.setAttribute('aria-atomic', 'true');
@@ -227,8 +231,8 @@ export class EditorControls {
     this.error.dataset.severity = severity;
     this.error.setAttribute('role', severity === 'error' ? 'alert' : 'status');
     this.error.setAttribute('aria-live', severity === 'error' ? 'assertive' : 'polite');
-    const title = severity === 'error' ? this.label('Edit failed', 'Bewerking mislukt')
-      : this.label('Edit not allowed', 'Bewerking niet toegestaan');
+    const title = severity === 'error' ? this.label("editFailed")
+      : this.label("editNotAllowed");
     this.error.append(node('strong', `${title}: `), node('span', message));
     this.positionNotification();
     this.notificationTimer = setTimeout(() => this.clearNotification(), 2000);
@@ -246,6 +250,32 @@ export class EditorControls {
   setSaveStatus(status: 'saving' | 'saved' | 'error' | null): void { this.saveStatus = status; this.updateStatus(); }
   setProjectUrl(url: string): void { this.projectUrl = url; }
 
+  relocalize(): void {
+    const active = document.activeElement;
+    const toolbarControls = Array.from(this.toolbar.querySelectorAll<HTMLElement>('button, select, summary'));
+    const toolbarIndex = toolbarControls.indexOf(active as HTMLElement);
+    const toolbarMenus = Array.from(this.toolbar.querySelectorAll<HTMLDetailsElement>('details')).map(menu => menu.open);
+    const breadcrumbControls = Array.from(this.breadcrumbs.querySelectorAll<HTMLElement>('button, summary'));
+    const breadcrumbIndex = breadcrumbControls.indexOf(active as HTMLElement);
+    const openMenus = Array.from(this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('details')).map(menu => menu.open);
+    this.build();
+    if (toolbarIndex >= 0) {
+      this.toolbar.querySelectorAll<HTMLDetailsElement>('details').forEach((menu, index) => { menu.open = !!toolbarMenus[index]; });
+      this.toolbar.querySelectorAll<HTMLElement>('button, select, summary')[toolbarIndex]?.focus({ preventScroll: true });
+    }
+    if (breadcrumbIndex >= 0) {
+      this.breadcrumbs.render(this.editor, this.context ?? this.editor.document.root, this.locale, this.label);
+      this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('details').forEach((menu, index) => { menu.open = !!openMenus[index]; });
+      this.breadcrumbs.querySelectorAll<HTMLElement>('button, summary')[breadcrumbIndex]?.focus({ preventScroll: true });
+    }
+    for (const chrome of [this.element, this.breadcrumbs, this.dialogs]) {
+      chrome.lang = this.localization.locale;
+      chrome.dir = this.localization.direction;
+    }
+    this.dialogs.querySelectorAll('*').forEach(element => this.localized.get(element)?.());
+    if (this.popup) this.positionPopup();
+  }
+
   update(): void {
     if (this.attributeTarget) {
       const current = this.editor.document.root.getComplexNode(this.attributeTarget.uuid);
@@ -260,7 +290,7 @@ export class EditorControls {
     this.toolbar.update(this.editor, context);
     const root = this.breadcrumbs.getRootNode();
     const activeElement = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
-    if (!this.breadcrumbs.contains(activeElement)) this.breadcrumbs.render(this.editor, context, this.locale);
+    if (!this.breadcrumbs.contains(activeElement)) this.breadcrumbs.render(this.editor, context, this.locale, this.label);
     this.updateStatus();
   }
 
@@ -268,15 +298,15 @@ export class EditorControls {
     let words = '';
     if (this.showWords) {
       const count = countDocumentWords(this.editor.document.root, this.locale);
-      words = `${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`;
+      words = `${this.label("words")}: ${count.words.toLocaleString(this.localization.locale)}${count.approximate ? ' ≈' : ''}`;
     }
     this.breadcrumbs.setWordCount(words);
     let status = '';
     if (this.saveStatus) {
       const labels = {
-        saving: this.label('Saving', 'Bezig met opslaan'),
-        saved: this.label('Saved', 'Opgeslagen'),
-        error: this.label('Save failed', 'Opslaan mislukt'),
+        saving: this.label("saving"),
+        saved: this.label("saved"),
+        error: this.label("saveFailed"),
       };
       status = labels[this.saveStatus];
     }
@@ -284,14 +314,21 @@ export class EditorControls {
     this.positionNotification();
   }
 
-  private label(english: string, dutch: string): string { return this.locale === 'nl' ? dutch : english; }
+  private label = (key: TranslationKey): string => this.localization.text(key);
+
+  private translatedNode<K extends keyof HTMLElementTagNameMap>(tag: K, key: TranslationKey,
+    className?: string): HTMLElementTagNameMap[K] {
+    const element = node(tag, this.label(key), className);
+    this.localized.set(element, () => { element.textContent = this.label(key); });
+    return element;
+  }
 
   private button(label: string, action: () => void, preserveSelection = false, icon?: string): HTMLButtonElement {
     return button(label, action, preserveSelection, icon);
   }
 
   private build(): void {
-    this.toolbar.render(this.editor, this.locale);
+    this.toolbar.render(this.editor, this.locale, this.label);
     this.toolbar.setAttributesOpen(!!this.attributePanel);
     this.update();
   }
@@ -307,7 +344,7 @@ export class EditorControls {
     } else if (!this.editor.removeNode(target)) {
       this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
     }
-    this.breadcrumbs.render(this.editor, this.context ?? this.editor.document.root, this.locale);
+    this.breadcrumbs.render(this.editor, this.context ?? this.editor.document.root, this.locale, this.label);
     if (restoreFocus) {
       const current = this.breadcrumbs.querySelector<HTMLElement>('[aria-current]');
       if (current) { current.tabIndex = -1; current.focus(); }
@@ -320,7 +357,8 @@ export class EditorControls {
       if (role) this.restoreSelection();
       this.performContextAction(action);
       done();
-    }, role, () => this.positionPopup(), includeAttributes);
+    }, role, () => this.positionPopup(), includeAttributes, this.label,
+    (element, refresh) => this.localized.set(element, refresh));
   }
 
   private openContextMenu(event: MouseEvent): void {
@@ -355,8 +393,10 @@ export class EditorControls {
     const popup = node('div', undefined, 'jigsaw-context-menu');
     popup.setAttribute('role', 'menu');
     popup.setAttribute('aria-label', anchor.getAttribute('aria-label') ?? field.qualifiedName);
+    this.localized.set(popup, () => popup.setAttribute('aria-label', anchor.getAttribute('aria-label') ?? field.qualifiedName));
     if (help) {
-      const { toggle, content } = helpToggle(this.label('Help', 'Hulp'), help, true, () => this.positionPopup());
+      const { toggle, content } = helpToggle(this.label("help"), help, true, () => this.positionPopup());
+      this.bindHelpToggle(toggle);
       popup.append(toggle, content);
     }
     this.appendAttributeAction(popup, target, () => {
@@ -377,7 +417,8 @@ export class EditorControls {
     this.closePopup();
     const popup = node('div', undefined, 'jigsaw-context-menu');
     popup.setAttribute('role', 'menu');
-    popup.setAttribute('aria-label', this.label('Document actions', 'Documentacties'));
+    popup.setAttribute('aria-label', this.label("documentActions"));
+    this.localized.set(popup, () => popup.setAttribute('aria-label', this.label("documentActions")));
     const inline = getComputedStyle(mapped).display.startsWith('inline') || model.parentNode?.mixed;
     const targets = [model, model.parentNode, ...(inline ? [model.parentNode?.parentNode] : [])];
     for (const item of targets.filter((value): value is ComplexNode => !!value)) {
@@ -396,7 +437,7 @@ export class EditorControls {
     choose: (value: string) => void): void {
     if (this.popup && this.popupOpener === opener) { this.closePopup(); opener.focus(); return; }
     if (this.editor.document.root.getComplexNode(target.uuid) !== target || !field.valueOptions?.restrictValues) {
-      this.editor.emit('editError', this.label('This attribute is no longer available.', 'Dit attribuut is niet meer beschikbaar.'));
+      this.editor.emit('editError', this.label("thisAttributeIsNoLongerAvailable"));
       return;
     }
     this.closePopup();
@@ -405,9 +446,12 @@ export class EditorControls {
     const popup = node('div', undefined, 'jigsaw-context-menu');
     popup.setAttribute('role', 'menu');
     popup.setAttribute('aria-label', opener.getAttribute('aria-label') ?? field.qualifiedName);
+    this.localized.set(popup, () => popup.setAttribute('aria-label', opener.getAttribute('aria-label') ?? field.qualifiedName));
     const selected = matchingChoice(field.valueOptions, field.value, field.type);
     if (selected < 0) {
-      const current = node('button', this.label(`Current value: ${field.value}`, `Huidige waarde: ${field.value}`));
+      const current = node('button');
+      const refresh = () => { current.textContent = this.localization.text("currentValue", { value: field.value }); };
+      this.localized.set(current, refresh); refresh();
       current.type = 'button'; current.disabled = true;
       current.setAttribute('role', 'menuitemradio');
       current.setAttribute('aria-checked', 'true');
@@ -426,7 +470,8 @@ export class EditorControls {
     const group = node('div', undefined, 'jigsaw-context-group');
     const help = this.editor.nodeConfig.getAttributeHelp(target.name, target.namespaceURI, field.name, field.namespaceURI);
     if (help) {
-      const { toggle, content } = helpToggle(this.label('Help', 'Hulp'), help, true, () => this.positionPopup());
+      const { toggle, content } = helpToggle(this.label("help"), help, true, () => this.positionPopup());
+      this.bindHelpToggle(toggle);
       group.append(toggle, content);
     }
     this.appendAttributeAction(group, target, () => {
@@ -452,10 +497,24 @@ export class EditorControls {
 
   private appendAttributeAction(container: HTMLElement, target: ComplexNode, open: () => void): void {
     if (!attributePanelTargets(this.editor, target).length) return;
-    const control = button(this.label('Attributes', 'Attributen'), open, true, 'attributes', true);
+    const control = button(this.label("attributes"), open, true, 'attributes', true);
+    this.localized.set(control, () => {
+      control.title = this.label("attributes");
+      control.setAttribute('aria-label', control.title);
+      control.querySelector('span')!.textContent = control.title;
+    });
     control.dataset.contextAction = 'attributes';
     control.setAttribute('role', 'menuitem');
     container.append(control);
+  }
+
+  private bindHelpToggle(toggle: HTMLButtonElement): void {
+    this.localized.set(toggle, () => {
+      toggle.title = this.label("help");
+      toggle.setAttribute('aria-label', toggle.title);
+      const text = toggle.querySelector('span');
+      if (text) text.textContent = toggle.title;
+    });
   }
 
   private showPopup(popup: HTMLElement, x: number, y: number, restore: () => void,
@@ -563,16 +622,25 @@ export class EditorControls {
     if (target) this.openAttributes(target);
   }
 
-  private dialog(title: string): { dialog: HTMLDialogElement; body: HTMLElement; close: () => void } {
+  private dialog(key: TranslationKey): { dialog: HTMLDialogElement; body: HTMLElement; close: () => void } {
+    const title = this.label(key);
     const dialog = node('dialog');
     dialog.setAttribute('aria-label', title);
     const header = node('header');
     const close = () => { dialog.close(); dialog.remove(); this.restoreSelection(); };
-    const closeButton = this.button(this.label('Close', 'Sluiten'), close, false, 'close');
+    const closeButton = this.button(this.label("close"), close, false, 'close');
     closeButton.className = 'jigsaw-dialog-close';
-    header.append(node('h3', title), closeButton);
+    const heading = node('h3', title);
+    header.append(heading, closeButton);
     const body = node('div');
     dialog.append(header, body);
+    this.localized.set(dialog, () => {
+      const current = this.label(key);
+      dialog.setAttribute('aria-label', current);
+      heading.textContent = current;
+      closeButton.title = this.label("close");
+      closeButton.setAttribute('aria-label', closeButton.title);
+    });
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
     this.dialogs.append(dialog);
     return { dialog, body, close };
@@ -585,7 +653,7 @@ export class EditorControls {
     }
     const targets = attributePanelTargets(this.editor, target);
     if (!targets.length) {
-      this.editor.emit('editError', this.label('No attributes are available here.', 'Hier zijn geen attributen beschikbaar.'));
+      this.editor.emit('editError', this.label("noAttributesHere"));
       return;
     }
     this.closeAttributePanel(false);
@@ -596,7 +664,7 @@ export class EditorControls {
     this.rememberSelection();
     const panel = node('aside', undefined, 'jigsaw-attribute-panel');
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', this.label('Attributes', 'Attributen'));
+    panel.setAttribute('aria-label', this.label("attributes"));
     panel.tabIndex = -1;
     this.attributePanel = panel;
     this.attributeTarget = target;
@@ -604,9 +672,16 @@ export class EditorControls {
     this.toolbar.setAttributesOpen(true);
     const close = () => this.closeAttributePanel();
     const header = node('header');
-    const closeButton = this.button(this.label('Close', 'Sluiten'), close, false, 'close');
+    const closeButton = this.button(this.label("close"), close, false, 'close');
     closeButton.className = 'jigsaw-dialog-close';
-    header.append(node('h3', this.label('Attributes', 'Attributen')), closeButton);
+    header.append(node('h3', this.label("attributes")), closeButton);
+    this.localized.set(panel, () => {
+      const title = this.label("attributes");
+      panel.setAttribute('aria-label', title);
+      header.querySelector('h3')!.textContent = title;
+      closeButton.title = this.label("close");
+      closeButton.setAttribute('aria-label', closeButton.title);
+    });
     const body = node('div');
     panel.append(header, body);
     panel.addEventListener('keydown', (event) => {
@@ -646,7 +721,7 @@ export class EditorControls {
       }
       sections.push(state.section);
     }
-    if (!sections.length) sections.push(node('p', this.label('No attributes available.', 'Geen attributen beschikbaar.')));
+    if (!sections.length) sections.push(node('p', this.label("noAttributesAvailable")));
     body.replaceChildren(...sections);
     return focusInput;
   }
@@ -661,7 +736,7 @@ export class EditorControls {
       if (a === undefined) return b === undefined ? 0 : 1;
       return b === undefined ? -1 : a - b;
     });
-    if (!fields.length) body.append(node('p', this.label('No attributes available.', 'Geen attributen beschikbaar.')));
+    if (!fields.length) body.append(node('p', this.label("noAttributesAvailable")));
     const form = node('form');
     const error = node('p');
     error.setAttribute('role', 'alert');
@@ -696,8 +771,10 @@ export class EditorControls {
     const nodeOptions = this.editor.nodeConfig.getNodeValues(target.name, target.namespaceURI);
     if (nodeOptions) {
       const label = node('label');
-      label.append(node('span', this.label('Value', 'Waarde')));
-      const { control, extra, refresh } = valueControl(nodeOptions, this.editor.textValue(target), target.schema.valueType, this.locale);
+      label.append(node('span', this.label("value")));
+      const { control, extra, refresh, relocalize } = valueControl(nodeOptions, this.editor.textValue(target),
+        target.schema.valueType, this.localization.text.bind(this.localization));
+      this.localized.set(extra, relocalize);
       control.disabled = target.childNodes.length > 1 || target.childNodes.some(child => !isText(child));
       control.addEventListener(control instanceof HTMLSelectElement ? 'change' : 'input', () => {
         const result = this.editor.setNodeValue(target, control.value, this.savedSelection);
@@ -714,7 +791,9 @@ export class EditorControls {
       const prettyName = this.editor.nodeConfig.getAttributePrettyName(target.name, target.namespaceURI,
         field.name, field.namespaceURI, field.qualifiedName);
       label.append(node('span', prettyName));
-      const { control: input, extra, refresh } = valueControl(field.valueOptions, field.value, field.type, this.locale);
+      const { control: input, extra, refresh, relocalize } = valueControl(field.valueOptions, field.value, field.type,
+        this.localization.text.bind(this.localization));
+      this.localized.set(extra, relocalize);
       const booleanInput = input instanceof HTMLInputElement && input.type === 'checkbox' ? input : null;
       const allowedBoolean = (value: string) => !field.valueOptions?.restrictValues ||
         matchingChoice(field.valueOptions, value, SchemaType.Boolean) >= 0;
@@ -756,17 +835,17 @@ export class EditorControls {
       input.addEventListener('beforeinput', (event) => {
         const data = (event as InputEvent).data;
         if (data && /[\r\n]/.test(data)) {
-          event.preventDefault(); error.textContent = this.label('Line breaks are not supported.', 'Regeleinden worden niet ondersteund.');
+          event.preventDefault(); error.textContent = this.label("lineBreaksAreNotSupported");
         }
       });
       input.addEventListener('paste', (event) => {
         const clipboard = (event as ClipboardEvent).clipboardData;
         if (!clipboard || /[\r\n]/.test(clipboard.getData('text/plain'))) {
-          event.preventDefault(); error.textContent = this.label('Pasting line breaks is not supported.', 'Plakken met regeleinden wordt niet ondersteund.');
+          event.preventDefault(); error.textContent = this.label("pastingLineBreaksIsNotSupported");
         }
       });
       input.addEventListener('drop', (event) => {
-        event.preventDefault(); error.textContent = this.label('Dropping text into this field is not supported.', 'Slepen naar dit veld wordt niet ondersteund.');
+        event.preventDefault(); error.textContent = this.label("droppingTextIntoThisFieldIsNotSupported");
       });
       const help = this.editor.nodeConfig.getAttributeHelp(target.name, target.namespaceURI, field.name, field.namespaceURI);
       const wrapper = node('div', undefined, 'jigsaw-attribute-field');
@@ -778,13 +857,16 @@ export class EditorControls {
       heading.append(label);
       const configurationReadOnly = field.reason === 'This attribute is read-only in the editor configuration.';
       if (configurationReadOnly) {
-        const description = this.label('This attribute is read-only in the editor configuration.',
-          'Dit attribuut is alleen-lezen in de editorconfiguratie.');
         const indicator = node('span', undefined, 'jigsaw-attribute-readonly');
         indicator.tabIndex = 0;
-        indicator.title = description;
         indicator.setAttribute('role', 'img');
-        indicator.setAttribute('aria-label', description);
+        const describe = () => {
+          const description = this.label("attributeReadOnlyNotice");
+          indicator.title = description;
+          indicator.setAttribute('aria-label', description);
+        };
+        this.localized.set(indicator, describe);
+        describe();
         indicator.append(createIcon('lock'));
         actions.append(indicator);
       }
@@ -794,13 +876,14 @@ export class EditorControls {
         controls.get(field)!.push(checkbox);
         checkbox.type = 'checkbox';
         checkbox.checked = field.present;
-        checkbox.setAttribute('aria-label', this.label(`Presence of ${prettyName}`, `Aanwezigheid van ${prettyName}`));
         const describePresence = () => {
-          const description = field.present ? this.label('Set in the document', 'Ingesteld in het document') :
-            this.label('Not set in the document', 'Niet ingesteld in het document');
+          checkbox.setAttribute('aria-label', this.localization.text("presenceOfName", { name: prettyName }));
+          const description = field.present ? this.label("setInTheDocument") :
+            this.label("notSetInTheDocument");
           checkbox.title = description;
           checkbox.setAttribute('aria-description', description);
         };
+        this.localized.set(checkbox, describePresence);
         describePresence();
         checkbox.addEventListener('change', () => {
           const previousPresent = field.present;
@@ -821,7 +904,12 @@ export class EditorControls {
       }
       let helpContent: HTMLElement | undefined;
       if (help) {
-        const { toggle, content } = helpToggle(this.label(`Help for ${prettyName}`, `Hulp voor ${prettyName}`), help);
+        const helpLabel = () => this.localization.text("helpForName", { name: prettyName });
+        const { toggle, content } = helpToggle(helpLabel(), help);
+        this.localized.set(toggle, () => {
+          toggle.title = helpLabel();
+          toggle.setAttribute('aria-label', toggle.title);
+        });
         actions.append(toggle);
         helpContent = content;
       }
@@ -836,8 +924,7 @@ export class EditorControls {
       if (field.namespaceURI) form.append(node('small', field.namespaceURI));
       if (field.reason && !configurationReadOnly) form.append(node('small', field.reason));
       if (field.editable && input instanceof HTMLInputElement && input.type === 'text' && /[\r\n]/.test(field.value)) {
-        form.append(node('small', this.label('Values containing line breaks cannot be edited here.',
-          'Waarden met regeleinden kunnen hier niet worden bewerkt.')));
+        form.append(node('small', this.label("attributeLineBreakNotice")));
       }
       if (focus?.name === field.name && focus.namespaceURI === field.namespaceURI) focusInput = input;
     }
@@ -855,29 +942,30 @@ export class EditorControls {
 
   private openSettings(): void {
     this.rememberSelection();
-    const { dialog, body } = this.dialog(this.label('Settings', 'Instellingen'));
+    const { dialog, body } = this.dialog("settings");
     const form = node('form', undefined, 'jigsaw-dialog-form');
     form.addEventListener('submit', (event) => event.preventDefault());
     const themeLabel = node('label');
-    const themeText = node('span', this.label('Appearance', 'Weergave'));
+    const themeText = node('span', this.label("appearance"));
     themeLabel.append(themeText);
     const theme = node('select');
-    for (const [value, en, nl] of [
-      ['system', 'System', 'Systeem'], ['light', 'Light', 'Licht'], ['dark', 'Dark', 'Donker'],
+    for (const value of [
+      'system', 'light', 'dark',
     ] as const) {
-      const option = node('option', this.label(en, nl)); option.value = value; theme.append(option);
+      const option = node('option', this.label(value)); option.value = value; theme.append(option);
     }
     theme.value = this.theme;
     theme.addEventListener('change', () => { this.theme = theme.value as typeof this.theme; this.applyTheme(); });
     themeLabel.append(theme);
     const languageLabel = node('label');
-    const languageText = node('span', this.label('Language', 'Taal'));
+    const languageText = node('span', this.label("language"));
     languageLabel.append(languageText);
     const language = node('select');
-    for (const [value, name] of [['en', 'English'], ['nl', 'Nederlands']]) {
+    for (const value of this.localization.availableLocales) {
+      const name = value === 'en' ? 'English' : value === 'nl' ? 'Nederlands' : value;
       const option = node('option', name); option.value = value; language.append(option);
     }
-    language.value = this.locale;
+    language.value = this.localization.locale;
     languageLabel.append(language);
     const checkbox = (text: string, checked: boolean, update: (value: boolean) => void) => {
       const label = node('label', undefined, 'jigsaw-checkbox-label'); const input = node('input');
@@ -885,27 +973,42 @@ export class EditorControls {
       input.addEventListener('change', () => update(input.checked));
       label.append(input, node('span', text)); return label;
     };
-    const spellcheck = checkbox(this.label('Enable spellcheck', 'Spellingcontrole inschakelen'), this.spellcheck, (value) => {
+    const spellcheck = checkbox(this.label("enableSpellcheck"), this.spellcheck, (value) => {
         this.spellcheck = value; if (this.content) this.content.spellcheck = value;
       });
-    const wordCount = checkbox(this.label('Show word count', 'Aantal woorden tonen'), this.showWords, (value) => {
+    const wordCount = checkbox(this.label("showWordCount"), this.showWords, (value) => {
         this.showWords = value; this.update();
       });
-    language.addEventListener('change', () => {
-      this.locale = language.value as 'en' | 'nl';
-      this.build();
-      const title = this.label('Settings', 'Instellingen');
+    const refresh = () => {
+      const availableLocales = this.localization.availableLocales;
+      for (const option of Array.from(language.options)) {
+        if (!availableLocales.includes(option.value)) option.remove();
+      }
+      for (const locale of availableLocales) {
+        if (!Array.from(language.options).some(option => option.value === locale)) {
+          const option = node('option', locale);
+          option.value = locale;
+          language.append(option);
+        }
+      }
+      language.value = this.localization.locale;
+      const title = this.label("settings");
       dialog.setAttribute('aria-label', title);
       dialog.querySelector('header h3')!.textContent = title;
       const close = dialog.querySelector<HTMLButtonElement>('.jigsaw-dialog-close')!;
-      close.title = this.label('Close', 'Sluiten');
+      close.title = this.label("close");
       close.setAttribute('aria-label', close.title);
-      themeText.textContent = this.label('Appearance', 'Weergave');
-      languageText.textContent = this.label('Language', 'Taal');
-      const options = [['System', 'Systeem'], ['Light', 'Licht'], ['Dark', 'Donker']] as const;
-      options.forEach(([en, nl], index) => { theme.options[index].textContent = this.label(en, nl); });
-      spellcheck.querySelector('span')!.textContent = this.label('Enable spellcheck', 'Spellingcontrole inschakelen');
-      wordCount.querySelector('span')!.textContent = this.label('Show word count', 'Aantal woorden tonen');
+      themeText.textContent = this.label("appearance");
+      languageText.textContent = this.label("language");
+      const options = ['system', 'light', 'dark'] as const;
+      options.forEach((key, index) => { theme.options[index].textContent = this.label(key); });
+      spellcheck.querySelector('span')!.textContent = this.label("enableSpellcheck");
+      wordCount.querySelector('span')!.textContent = this.label("showWordCount");
+    };
+    this.localized.set(dialog, refresh);
+    language.addEventListener('change', () => {
+      if (this.localeChanged) this.localeChanged(language.value);
+      else { this.localization.locale = language.value; this.relocalize(); }
     });
     form.append(themeLabel, languageLabel, spellcheck, wordCount);
     body.append(form);
@@ -915,50 +1018,48 @@ export class EditorControls {
 
   private openHelp(): void {
     this.rememberSelection();
-    const { dialog, body } = this.dialog(this.label('Editor help', 'Bewerkingshulp'));
-    body.append(node('p', this.label('String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.',
-      'Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
-    body.append(node('p', this.label('Decimal, float, duration, date and time attribute formats are also checked.',
-      'Ook de notatie van decimale getallen, floats, duren, datums en tijden in attributen wordt gecontroleerd.')));
-    body.append(node('h4', this.label('Keyboard shortcuts', 'Sneltoetsen')));
+    const { dialog, body } = this.dialog("editorHelp");
+    body.append(this.translatedNode('p', "schemaLimitation"));
+    body.append(this.translatedNode('p', "extendedAttributeFormats"));
+    body.append(this.translatedNode('h4', "keyboardShortcuts"));
     const shortcuts = node('dl');
-    for (const [keys, en, nl] of [
-      ['Ctrl/Cmd+Enter', 'Save', 'Opslaan'],
-      ['Ctrl/Cmd+F', 'Find and replace', 'Zoeken en vervangen'],
-      ['Alt+F10 / Escape', 'Focus toolbar / return to document', 'Werkbalk activeren / terug naar document'],
-      ['Ctrl/Cmd+Z / Shift+Z', 'Undo / redo', 'Ongedaan maken / opnieuw'],
-      ['Ctrl/Cmd+B / I / U', 'Bold / italic / underline (when configured)', 'Vet / cursief / onderstrepen (indien ingesteld)'],
-      ['Ctrl/Cmd+Shift+X', 'Strikethrough (when configured)', 'Doorhalen (indien ingesteld)'],
-      ['Ctrl/Cmd+Shift+7 / 8', 'Numbered / bulleted list (when configured)', 'Genummerde lijst / opsomming (indien ingesteld)'],
-      ['Shift+F10', 'Document context menu', 'Documentcontextmenu'],
-    ]) {
+    for (const [keys, key] of [
+      ['Ctrl/Cmd+Enter', 'save'], ['Ctrl/Cmd+F', 'findAndReplace'],
+      ['Alt+F10 / Escape', 'focusToolbarReturnToDocument'], ['Ctrl/Cmd+Z / Shift+Z', 'undoRedo'],
+      ['Ctrl/Cmd+B / I / U', 'helpBoldItalicUnderline'], ['Ctrl/Cmd+Shift+X', 'helpStrikethrough'],
+      ['Ctrl/Cmd+Shift+7 / 8', 'helpLists'], ['Shift+F10', 'documentContextMenu'],
+    ] as const) {
       const term = node('dt');
       term.append(node('code', keys));
-      shortcuts.append(term, node('dd', this.label(en, nl)));
+      shortcuts.append(term, this.translatedNode('dd', key));
     }
     body.append(shortcuts); dialog.showModal();
   }
 
   private openInfo(): void {
     this.rememberSelection();
-    const { dialog, body } = this.dialog(this.label('Document info', 'Documentinformatie'));
+    const { dialog, body } = this.dialog("documentInfo");
     const instructions = this.editor.nodeConfig.getNodeHelp();
-    body.append(node('h4', this.label('Node instructions', 'Elementinstructies')));
-    if (!instructions.length) body.append(node('p', this.label('No node instructions configured.', 'Geen instructies voor elementen ingesteld.')));
+    body.append(this.translatedNode('h4', "nodeInstructions"));
+    if (!instructions.length) body.append(this.translatedNode('p', "noNodeInstructionsConfigured"));
     else {
       const list = node('dl');
       for (const entry of instructions) list.append(node('dt', entry.name), node('dd', entry.help));
       body.append(list);
     }
     const count = countDocumentWords(this.editor.document.root, this.locale);
-    body.append(node('p', `${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`));
+    const words = node('p');
+    const refreshWords = () => {
+      words.textContent = `${this.label("words")}: ${count.words.toLocaleString(this.localization.locale)}${count.approximate ? ' ≈' : ''}`;
+    };
+    this.localized.set(words, refreshWords); refreshWords(); body.append(words);
     const entries = countBlockNodes(this.editor.document.root, this.editor.nodeConfig, this.content);
     const table = node('table', undefined, 'jigsaw-node-count-table');
-    table.append(node('caption', this.label('Block-level nodes', 'Blokniveau-elementen')));
+    table.append(this.translatedNode('caption', "blockLevelNodes"));
     const head = node('thead');
     const headers = node('tr');
-    for (const text of [this.label('Node', 'Element'), this.label('XML name', 'XML-naam'), this.label('Count', 'Aantal')]) {
-      const cell = node('th', text);
+    for (const key of ['node', 'xmlName', 'count'] as const) {
+      const cell = this.translatedNode('th', key);
       cell.scope = 'col';
       headers.append(cell);
     }
@@ -970,19 +1071,25 @@ export class EditorControls {
       label.scope = 'row';
       const name = node('td');
       name.append(node('code', entry.namespaceURI ? `{${entry.namespaceURI}}${entry.name}` : entry.name));
-      row.append(label, name, node('td', entry.count.toLocaleString(this.locale)));
+      const count = node('td');
+      const refreshCount = () => { count.textContent = entry.count.toLocaleString(this.localization.locale); };
+      this.localized.set(count, refreshCount); refreshCount();
+      row.append(label, name, count);
       rows.append(row);
     }
     if (!entries.length) {
-      const cell = node('td', this.label('No block-level nodes identified.', 'Geen blokniveau-elementen gevonden.'));
+      const cell = this.translatedNode('td', "noBlockLevelNodesIdentified");
       cell.colSpan = 3;
       const row = node('tr'); row.append(cell); rows.append(row);
     }
     const footer = node('tfoot');
     const total = node('tr');
-    const label = node('th', this.label('Total', 'Totaal'));
+    const label = this.translatedNode('th', "total");
     label.scope = 'row'; label.colSpan = 2;
-    total.append(label, node('td', entries.reduce((sum, entry) => sum + entry.count, 0).toLocaleString(this.locale)));
+    const totalCount = node('td');
+    const refreshTotal = () => { totalCount.textContent = entries.reduce((sum, entry) => sum + entry.count, 0).toLocaleString(this.localization.locale); };
+    this.localized.set(totalCount, refreshTotal); refreshTotal();
+    total.append(label, totalCount);
     footer.append(total);
     table.append(head, rows, footer);
     body.append(table);
@@ -991,26 +1098,27 @@ export class EditorControls {
 
   private openAbout(): void {
     this.rememberSelection();
-    const title = this.label('About JigsawXML', 'Over JigsawXML');
-    const { dialog, body } = this.dialog(title);
+    const { dialog, body } = this.dialog("aboutJigsawXML");
     const closeButton = dialog.querySelector<HTMLButtonElement>('.jigsaw-dialog-close')!;
     body.className = 'jigsaw-about-content';
     const brand = node('div', undefined, 'jigsaw-about-brand');
     const image = node('img'); image.src = logo; image.alt = 'Front Crafter'; image.width = 56; image.height = 56;
     const text = node('div', undefined, 'jigsaw-about-brand-text');
-    text.append(node('h3', title, 'jigsaw-about-name'),
-      node('p', `${this.label('Version', 'Versie')} ${version}`, 'jigsaw-about-version'));
+    const versionLabel = node('p', undefined, 'jigsaw-about-version');
+    const refreshVersion = () => { versionLabel.textContent = `${this.label("version")} ${version}`; };
+    this.localized.set(versionLabel, refreshVersion); refreshVersion();
+    text.append(this.translatedNode('h3', "aboutJigsawXML", 'jigsaw-about-name'), versionLabel);
     brand.append(image, text);
-    body.append(closeButton, brand, node('p', this.label(
-      'Created by Front Crafter · Carl Giesberts', 'Gemaakt door Front Crafter · Carl Giesberts')));
-    const addLink = (label: string, url: string) => {
-      const link = node('a', label);
+    body.append(closeButton, brand, this.translatedNode('p',
+      "createdByFrontCrafterCarlGiesberts"));
+    const addLink = (key: TranslationKey, url: string) => {
+      const link = this.translatedNode('a', key);
       link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer'; body.append(link);
     };
     const repository = 'https://github.com/Soesah/JigsawXML';
-    addLink(this.label('JigsawXML on GitHub', 'JigsawXML op GitHub'), repository);
+    addLink("jigsawXMLOnGitHub", repository);
     if (/^https?:\/\//i.test(this.projectUrl) && this.projectUrl !== repository) {
-      addLink(this.label('Project website', 'Projectwebsite'), this.projectUrl);
+      addLink("projectWebsite", this.projectUrl);
     }
     dialog.replaceChildren(body);
     dialog.showModal();
@@ -1019,22 +1127,24 @@ export class EditorControls {
 
   private openFind(): void {
     this.rememberSelection();
-    const { dialog, body } = this.dialog(this.label('Find and replace', 'Zoeken en vervangen'));
+    const { dialog, body } = this.dialog("findAndReplace");
     const form = node('form', undefined, 'jigsaw-dialog-form');
-    const findLabel = node('label', this.label('Find text', 'Zoek tekst'));
+    const findLabel = node('label', this.label("findText"));
+    this.localized.set(findLabel, () => { findLabel.firstChild!.textContent = this.label("findText"); });
     const find = node('input'); find.type = 'text'; findLabel.append(find);
-    const replaceLabel = node('label', this.label('Replace with', 'Vervang door'));
+    const replaceLabel = node('label', this.label("replaceWith"));
+    this.localized.set(replaceLabel, () => { replaceLabel.firstChild!.textContent = this.label("replaceWith"); });
     const replacement = node('input'); replacement.type = 'text'; replaceLabel.append(replacement);
     const caseLabel = node('label', undefined, 'jigsaw-checkbox-label');
     const caseSensitive = node('input'); caseSensitive.type = 'checkbox';
-    caseLabel.append(caseSensitive, node('span', this.label('Match case', 'Hoofdlettergevoelig')));
+    caseLabel.append(caseSensitive, this.translatedNode('span', "matchCase"));
     const status = node('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     const preview = node('div', undefined, 'jigsaw-match-preview');
     let index = 0;
     const matches = () => this.editor.findText(find.value, { caseSensitive: caseSensitive.checked });
     const refresh = () => {
       const found = matches(); if (index >= found.length) index = 0;
-      status.textContent = `${found.length} ${this.label('matches', 'resultaten')}${found.length ? ` (${index + 1} / ${found.length})` : ''}`;
+      status.textContent = `${found.length} ${this.label("matches")}${found.length ? ` (${index + 1} / ${found.length})` : ''}`;
       preview.replaceChildren();
       const match = found[index];
       if (!match) return;
@@ -1048,19 +1158,22 @@ export class EditorControls {
     };
     find.addEventListener('input', () => { index = 0; refresh(); });
     caseSensitive.addEventListener('change', () => { index = 0; refresh(); });
-    const next = this.button(this.label('Find next', 'Volgende zoeken'), () => { const found = matches(); if (found.length) index = (index + 1) % found.length; refresh(); });
+    const next = this.button(this.label("findNext"), () => { const found = matches(); if (found.length) index = (index + 1) % found.length; refresh(); });
+    this.localized.set(next, () => { next.textContent = this.label("findNext"); });
     next.className = 'jigsaw-primary';
-    const replace = this.button(this.label('Replace', 'Vervangen'), () => {
+    const replace = this.button(this.label("replace"), () => {
       const match = matches()[index]; if (match) this.editor.replaceText(match, replacement.value); index = 0; refresh();
     });
-    const all = this.button(this.label('Replace all', 'Alles vervangen'), () => {
+    this.localized.set(replace, () => { replace.textContent = this.label("replace"); });
+    const all = this.button(this.label("replaceAll"), () => {
       this.editor.replaceAllText(find.value, replacement.value, { caseSensitive: caseSensitive.checked }); index = 0; refresh();
     });
+    this.localized.set(all, () => { all.textContent = this.label("replaceAll"); });
+    this.localized.set(status, refresh);
     form.addEventListener('submit', (event) => { event.preventDefault(); next.click(); });
     const buttons = node('div', undefined, 'jigsaw-dialog-buttons');
     buttons.append(next, replace, all);
-    form.append(findLabel, replaceLabel, caseLabel, node('p', this.label('Search is limited to individual XML text nodes.',
-      'Zoeken is beperkt tot afzonderlijke XML-tekstknooppunten.')), status, preview, buttons);
+    form.append(findLabel, replaceLabel, caseLabel, this.translatedNode('p', "searchIsLimitedToIndividualXMLTextNodes"), status, preview, buttons);
     body.append(form); refresh(); dialog.showModal(); find.focus();
   }
 }

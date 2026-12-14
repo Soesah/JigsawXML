@@ -1330,11 +1330,59 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('relocalizes live controls without losing drafts, focus, history, or instance isolation', async ({ localPage: page }) => {
+      await mount(page);
+      const step = page.locator('.jigsaw-content li.step[contenteditable="true"]').first();
+      await selectText(step, 0, 4);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.locator('.jigsaw-attribute-panel');
+      const duration = panel.getByRole('group', { name: 'Step' }).getByLabel('Duration (minutes)', { exact: true });
+      await duration.fill('invalid');
+      await duration.evaluate((element: HTMLInputElement) => element.setSelectionRange(2, 4));
+      await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).locale = 'nl-BE'; });
+      await expect(duration).toBeFocused();
+      await expect(duration).toHaveValue('invalid');
+      await expect(duration).toHaveAttribute('aria-invalid', 'true');
+      expect(await duration.evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd])).toEqual([2, 4]);
+      await expect(page.getByRole('dialog', { name: 'Attributen', exact: true })).toBeVisible();
+      await expect(page.getByRole('checkbox', { name: 'Aanwezigheid van Duration (minutes)' })).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Bewerk Servings' }).first()).toBeVisible();
+      await duration.fill('7');
+      expect(await save(page)).toContain('<step duration="7">Chop the onion');
+      await page.getByRole('button', { name: 'Ongedaan maken', exact: true }).click();
+      expect(await save(page)).toContain('<step duration="5">Chop the onion');
+
+      await page.locator('jigsaw-xml').evaluate(async element => {
+        const editor = element as JigsawXML;
+        const other = document.createElement('jigsaw-xml') as JigsawXML;
+        const ready = new Promise<void>(resolve => other.addEventListener('ready', () => resolve(), { once: true }));
+        Object.assign(other, { xml: editor.xml, schema: editor.schema, stylesheet: editor.stylesheet, config: editor.config });
+        document.querySelector('main')!.append(other);
+        await ready;
+        editor.translations = { fr: { direction: 'rtl', messages: {
+          attributes: 'Attributs', editName: 'Modifier {name}', presenceOfName: 'Présence de {name}',
+        } } };
+        editor.locale = 'fr-CA';
+      });
+      const editors = page.locator('jigsaw-xml');
+      await expect(editors.nth(0).getByRole('dialog', { name: 'Attributs', exact: true })).toBeVisible();
+      await expect(editors.nth(0).locator('.jigsaw-controls')).toHaveAttribute('dir', 'rtl');
+      await expect(editors.nth(0).getByRole('textbox', { name: 'Modifier Servings' }).first()).toBeVisible();
+      await expect(editors.nth(1).getByRole('button', { name: 'Attributes', exact: true })).toBeVisible();
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('updates the open Settings dialog when switching language', async ({ localPage: page }) => {
       await mount(page);
       await page.locator('summary[aria-label="Editor menu"]').click();
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'Settings' });
+      await page.locator('jigsaw-xml').evaluate(element => {
+        (element as JigsawXML).translations = { fr: { messages: { settings: 'Réglages' } } };
+      });
+      await expect(settings.getByRole('combobox', { name: 'Language' }).locator('option[value="fr"]')).toHaveCount(1);
+      await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).translations = {}; });
+      await expect(settings.getByRole('combobox', { name: 'Language' }).locator('option[value="fr"]')).toHaveCount(0);
       await settings.getByRole('combobox', { name: 'Language', exact: true }).selectOption('nl');
       const dutch = page.getByRole('dialog', { name: 'Instellingen' });
       await expect(dutch.getByRole('combobox', { name: 'Taal', exact: true })).toHaveValue('nl');

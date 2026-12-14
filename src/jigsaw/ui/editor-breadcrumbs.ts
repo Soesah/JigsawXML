@@ -2,6 +2,7 @@ import { JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
 import { button, helpToggle, node, positionMenu } from './control-dom';
 import { attributePanelTargets } from './attribute-targets';
+import { Localization, TranslationKey } from '../i18n';
 
 export type ContextAction =
   | { type: 'attributes' | 'delete'; target: ComplexNode }
@@ -9,27 +10,39 @@ export type ContextAction =
 
 export function appendContextActions(container: HTMLElement, editor: JigsawEditor, target: ComplexNode,
   locale: 'en' | 'nl', onAction: (action: ContextAction) => void, role?: string, onHelpToggle?: () => void,
-  includeAttributes = true): void {
-  const label = (english: string, dutch: string) => locale === 'nl' ? dutch : english;
-  const add = (text: string, action: ContextAction) => {
+  includeAttributes = true, translate?: (key: TranslationKey) => string,
+  bind?: (element: HTMLElement, refresh: () => void) => void): void {
+  const localization = new Localization(); localization.locale = locale;
+  const label = translate ?? ((key: TranslationKey) => localization.text(key));
+  const add = (text: () => string, action: ContextAction) => {
     const icon = action.type === 'insert' ? 'add' : action.type;
-    const control = button(text, () => onAction(action), true, icon, true);
+    const control = button(text(), () => onAction(action), true, icon, true);
+    bind?.(control, () => {
+      control.title = text();
+      control.setAttribute('aria-label', control.title);
+      control.querySelector('span')!.textContent = control.title;
+    });
     control.dataset.contextAction = action.type;
     if (role) control.setAttribute('role', role);
     container.append(control);
   };
   if (includeAttributes && attributePanelTargets(editor, target).length) {
-    add(label('Attributes', 'Attributen'), { type: 'attributes', target });
+    add(() => label("attributes"), { type: 'attributes', target });
   }
   for (const name of editor.getInsertableNames(target)) {
-    add(`${label('Add:', 'Voeg toe:')} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });
+    add(() => `${label("add")} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });
   }
   if (editor.canRemoveNode(target)) {
-    add(`${label('Delete', 'Verwijder')} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target });
+    add(() => `${label("delete")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target });
   }
   const help = editor.nodeConfig.getContextNodeHelp(target.name, target.namespaceURI);
   if (help) {
-    const { toggle, content } = helpToggle(label('Help', 'Hulp'), help, true, onHelpToggle);
+    const { toggle, content } = helpToggle(label("help"), help, true, onHelpToggle);
+    bind?.(toggle, () => {
+      toggle.title = label("help");
+      toggle.setAttribute('aria-label', toggle.title);
+      toggle.querySelector('span')!.textContent = toggle.title;
+    });
     if (!role) toggle.removeAttribute('role');
     container.append(toggle, content);
   }
@@ -85,8 +98,11 @@ export class EditorBreadcrumbs extends HTMLElement {
     this.wordCount.hidden = !text;
   }
 
-  render(editor: JigsawEditor, context: ComplexNode, locale: 'en' | 'nl'): void {
-    this.nav.setAttribute('aria-label', 'Document context');
+  render(editor: JigsawEditor, context: ComplexNode, locale: 'en' | 'nl',
+    translate?: (key: TranslationKey) => string): void {
+    const localization = new Localization(); localization.locale = locale;
+    const label = translate ?? ((key: TranslationKey) => localization.text(key));
+    this.nav.setAttribute('aria-label', label("documentContext"));
     this.path.replaceChildren();
     context.getPath().forEach((item, index, path) => {
       if (index) this.path.append(node('span', ' / '));
@@ -97,7 +113,7 @@ export class EditorBreadcrumbs extends HTMLElement {
       appendContextActions(actions, editor, item, locale, (detail) => {
         this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', { detail, bubbles: true, composed: true }));
         details.open = false;
-      }, undefined, () => positionMenu(details));
+      }, undefined, () => positionMenu(details), true, translate);
       if (!actions.childElementCount) {
         const label = node('span', editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI), 'jigsaw-breadcrumb-label');
         if (index === path.length - 1) label.setAttribute('aria-current', 'location');
@@ -119,8 +135,7 @@ export class EditorBreadcrumbs extends HTMLElement {
     if (context.schema.isComplexType && !context.mixed && !context.elementChildNodes.length &&
         !context.acceptsChildren(context.childNodes)) {
       for (const name of editor.getInsertableNames(context)) {
-        const label = locale === 'nl' ? 'Voeg toe:' : 'Add:';
-        const add = button(`${label} ${editor.nodeConfig.getNodePrettyName(name)}`, () => {
+        const add = button(`${label("add")} ${editor.nodeConfig.getNodePrettyName(name)}`, () => {
           this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', {
             detail: { type: 'insert', target: context, name }, bubbles: true, composed: true,
           }));

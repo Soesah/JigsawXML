@@ -230,6 +230,36 @@ For TypeScript consumers, the element class and event map are exported as
 `JigsawXML` and `JigsawXMLEventMap`. The former `JigsawElement` and
 `JigsawElementEventMap` exports remain as deprecated aliases.
 
+### Interface language
+
+The editor defaults to English and includes Dutch. Set the per-instance
+`locale` attribute or property to a BCP 47 language tag; the Settings dialog
+can also change it. Changes update open controls without reloading the document
+or discarding drafts and history. Removing the attribute restores English.
+`lang` and text direction are applied to editor chrome, not the document.
+
+```js
+editor.locale = 'nl-BE';
+editor.translations = {
+  'nl-BE': { messages: { save: 'Bewaren' } },
+  ar: { direction: 'rtl', messages: { save: 'Save' } },
+};
+```
+
+`translations` is a per-instance catalog of partial message overrides; reassign
+it to update the UI, or assign `{}` to clear it. Translation lookup
+tries the exact custom locale, its custom base language, bundled Dutch when
+applicable, and finally custom or bundled English. Other messages use English
+until supplied. Locale tags are canonicalized; invalid tags, unknown keys and
+missing or extra interpolation placeholders are rejected. Exported
+`TranslationCatalog` and `TranslationKey` types describe the catalog; the
+[message dictionaries](src/jigsaw/i18n.ts) list keys and placeholders.
+Direction is inferred from common RTL scripts, which a custom catalog
+may override with `direction: 'ltr'` or `'rtl'`.
+
+XML text and host-configured names, choices and help are not translated.
+Underlying model diagnostics and public error payloads remain unchanged.
+
 The component renders into its light DOM, rather than a shadow root, so
 document selection and ordinary host stylesheets also apply to XSL output.
 Editor chrome styles are scoped to `jigsaw-xml`; hosts should scope their

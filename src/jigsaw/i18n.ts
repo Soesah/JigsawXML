@@ -1,0 +1,267 @@
+const english = Object.freeze({
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+  bold: "Bold",
+  italic: "Italic",
+  underline: "Underline",
+  strikethrough: "Strikethrough",
+  inlineCode: "Inline code",
+  superscript: "Superscript",
+  subscript: "Subscript",
+  paragraph: "Paragraph",
+  blockQuote: "Block quote",
+  codeBlock: "Code block",
+  bulletedList: "Bulleted list",
+  numberedList: "Numbered list",
+  focusToolbarReturnToDocument: "Focus toolbar / return to document",
+  undoRedo: "Undo / redo",
+  helpBoldItalicUnderline: "Bold / italic / underline (when configured)",
+  helpStrikethrough: "Strikethrough (when configured)",
+  helpLists: "Numbered / bulleted list (when configured)",
+  documentContextMenu: "Document context menu",
+  node: "Node",
+  xmlName: "XML name",
+  count: "Count",
+  noAttributesHere: "No attributes are available here.",
+  editFailed: "Edit failed",
+  editNotAllowed: "Edit not allowed",
+  words: "Words",
+  saving: "Saving",
+  saved: "Saved",
+  saveFailed: "Save failed",
+  help: "Help",
+  documentActions: "Document actions",
+  thisAttributeIsNoLongerAvailable: "This attribute is no longer available.",
+  currentValue: "Current value: {value}",
+  attributes: "Attributes",
+  close: "Close",
+  noAttributesAvailable: "No attributes available.",
+  value: "Value",
+  lineBreaksAreNotSupported: "Line breaks are not supported.",
+  pastingLineBreaksIsNotSupported: "Pasting line breaks is not supported.",
+  droppingTextIntoThisFieldIsNotSupported: "Dropping text into this field is not supported.",
+  attributeReadOnlyNotice: "This attribute is read-only in the editor configuration.",
+  presenceOfName: "Presence of {name}",
+  setInTheDocument: "Set in the document",
+  notSetInTheDocument: "Not set in the document",
+  helpForName: "Help for {name}",
+  attributeLineBreakNotice: "Values containing line breaks cannot be edited here.",
+  settings: "Settings",
+  about: "About",
+  appearance: "Appearance",
+  language: "Language",
+  enableSpellcheck: "Enable spellcheck",
+  showWordCount: "Show word count",
+  editorHelp: "Editor help",
+  schemaLimitation: "String, integer and boolean values and supported restrictions are checked; full XSD validation is not available.",
+  extendedAttributeFormats: "Decimal, float, duration, date and time attribute formats are also checked.",
+  keyboardShortcuts: "Keyboard shortcuts",
+  documentInfo: "Document info",
+  nodeInstructions: "Node instructions",
+  noNodeInstructionsConfigured: "No node instructions configured.",
+  blockLevelNodes: "Block-level nodes",
+  noBlockLevelNodesIdentified: "No block-level nodes identified.",
+  total: "Total",
+  aboutJigsawXML: "About JigsawXML",
+  version: "Version",
+  createdByFrontCrafterCarlGiesberts: "Created by Front Crafter · Carl Giesberts",
+  jigsawXMLOnGitHub: "JigsawXML on GitHub",
+  projectWebsite: "Project website",
+  findAndReplace: "Find and replace",
+  findText: "Find text",
+  replaceWith: "Replace with",
+  matchCase: "Match case",
+  matches: "matches",
+  findNext: "Find next",
+  replace: "Replace",
+  replaceAll: "Replace all",
+  searchIsLimitedToIndividualXMLTextNodes: "Search is limited to individual XML text nodes.",
+  editorTools: "Editor tools",
+  editorMenu: "Editor menu",
+  blockStyle: "Block style",
+  undo: "Undo",
+  redo: "Redo",
+  insert: "Insert",
+  delete: "Delete",
+  save: "Save",
+  heading: "Heading",
+  add: "Add:",
+  documentContext: "Document context",
+  unlistedValueNotice: "This value is not in the configured choices and is preserved until you choose another.",
+  onlyPlainTextIsSupported: "Only plain text is supported.",
+  selectOnlyPlainTextWithinThisAttribute: "Select only plain text within this attribute.",
+  theInvalidAttributeValueWasNotApplied: "The invalid attribute value was not applied.",
+  finishComposingTextBeforePasting: "Finish composing text before pasting.",
+  selectOnlyTextWithinThisAttribute: "Select only text within this attribute.",
+  editName: "Edit {name}",
+} as const);
+
+export type TranslationKey = keyof typeof english;
+
+const dutch: Readonly<Record<TranslationKey, string>> = Object.freeze({
+  system: "Systeem",
+  light: "Licht",
+  dark: "Donker",
+  bold: "Vet",
+  italic: "Cursief",
+  underline: "Onderstrepen",
+  strikethrough: "Doorhalen",
+  inlineCode: "Inline code",
+  superscript: "Superscript",
+  subscript: "Subscript",
+  paragraph: "Alinea",
+  blockQuote: "Citaat",
+  codeBlock: "Codeblok",
+  bulletedList: "Opsomming",
+  numberedList: "Genummerde lijst",
+  focusToolbarReturnToDocument: "Werkbalk activeren / terug naar document",
+  undoRedo: "Ongedaan maken / opnieuw",
+  helpBoldItalicUnderline: "Vet / cursief / onderstrepen (indien ingesteld)",
+  helpStrikethrough: "Doorhalen (indien ingesteld)",
+  helpLists: "Genummerde lijst / opsomming (indien ingesteld)",
+  documentContextMenu: "Documentcontextmenu",
+  node: "Element",
+  xmlName: "XML-naam",
+  count: "Aantal",
+  noAttributesHere: "Hier zijn geen attributen beschikbaar.",
+  editFailed: "Bewerking mislukt",
+  editNotAllowed: "Bewerking niet toegestaan",
+  words: "Woorden",
+  saving: "Bezig met opslaan",
+  saved: "Opgeslagen",
+  saveFailed: "Opslaan mislukt",
+  help: "Hulp",
+  documentActions: "Documentacties",
+  thisAttributeIsNoLongerAvailable: "Dit attribuut is niet meer beschikbaar.",
+  currentValue: "Huidige waarde: {value}",
+  attributes: "Attributen",
+  close: "Sluiten",
+  noAttributesAvailable: "Geen attributen beschikbaar.",
+  value: "Waarde",
+  lineBreaksAreNotSupported: "Regeleinden worden niet ondersteund.",
+  pastingLineBreaksIsNotSupported: "Plakken met regeleinden wordt niet ondersteund.",
+  droppingTextIntoThisFieldIsNotSupported: "Slepen naar dit veld wordt niet ondersteund.",
+  attributeReadOnlyNotice: "Dit attribuut is alleen-lezen in de editorconfiguratie.",
+  presenceOfName: "Aanwezigheid van {name}",
+  setInTheDocument: "Ingesteld in het document",
+  notSetInTheDocument: "Niet ingesteld in het document",
+  helpForName: "Hulp voor {name}",
+  attributeLineBreakNotice: "Waarden met regeleinden kunnen hier niet worden bewerkt.",
+  settings: "Instellingen",
+  about: "Over",
+  appearance: "Weergave",
+  language: "Taal",
+  enableSpellcheck: "Spellingcontrole inschakelen",
+  showWordCount: "Aantal woorden tonen",
+  editorHelp: "Bewerkingshulp",
+  schemaLimitation: "Tekst, gehele getallen, booleaanse waarden en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.",
+  extendedAttributeFormats: "Ook de notatie van decimale getallen, floats, duren, datums en tijden in attributen wordt gecontroleerd.",
+  keyboardShortcuts: "Sneltoetsen",
+  documentInfo: "Documentinformatie",
+  nodeInstructions: "Elementinstructies",
+  noNodeInstructionsConfigured: "Geen instructies voor elementen ingesteld.",
+  blockLevelNodes: "Blokniveau-elementen",
+  noBlockLevelNodesIdentified: "Geen blokniveau-elementen gevonden.",
+  total: "Totaal",
+  aboutJigsawXML: "Over JigsawXML",
+  version: "Versie",
+  createdByFrontCrafterCarlGiesberts: "Gemaakt door Front Crafter · Carl Giesberts",
+  jigsawXMLOnGitHub: "JigsawXML op GitHub",
+  projectWebsite: "Projectwebsite",
+  findAndReplace: "Zoeken en vervangen",
+  findText: "Zoek tekst",
+  replaceWith: "Vervang door",
+  matchCase: "Hoofdlettergevoelig",
+  matches: "resultaten",
+  findNext: "Volgende zoeken",
+  replace: "Vervangen",
+  replaceAll: "Alles vervangen",
+  searchIsLimitedToIndividualXMLTextNodes: "Zoeken is beperkt tot afzonderlijke XML-tekstknooppunten.",
+  editorTools: "Bewerkingshulpmiddelen",
+  editorMenu: "Bewerkingsmenu",
+  blockStyle: "Blokstijl",
+  undo: "Ongedaan maken",
+  redo: "Opnieuw",
+  insert: "Invoegen",
+  delete: "Verwijder",
+  save: "Opslaan",
+  heading: "Kop",
+  add: "Voeg toe:",
+  documentContext: "Documentcontext",
+  unlistedValueNotice: "Deze waarde staat niet in de keuzelijst en blijft behouden totdat u een andere kiest.",
+  onlyPlainTextIsSupported: "Alleen platte tekst wordt ondersteund.",
+  selectOnlyPlainTextWithinThisAttribute: "Selecteer alleen tekst binnen dit attribuut.",
+  theInvalidAttributeValueWasNotApplied: "De ongeldige attribuutwaarde is niet toegepast.",
+  finishComposingTextBeforePasting: "Rond eerst de tekstinvoer af.",
+  selectOnlyTextWithinThisAttribute: "Selecteer alleen tekst binnen dit attribuut.",
+  editName: "Bewerk {name}",
+});
+
+export interface TranslationDictionary {
+  direction?: 'ltr' | 'rtl';
+  messages?: Partial<Record<TranslationKey, string>>;
+}
+
+export type TranslationCatalog = Record<string, TranslationDictionary>;
+
+function placeholders(text: string): string {
+  return [...new Set(Array.from(text.matchAll(/\{([a-zA-Z0-9_]+)\}/g), match => match[1]))].sort().join('\0');
+}
+
+export class Localization {
+  private current = 'en';
+  private catalog: TranslationCatalog = {};
+
+  get locale(): string { return this.current; }
+  set locale(value: string) {
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError('Locale must be a nonempty language tag.');
+    try { this.current = Intl.getCanonicalLocales(value)[0]; }
+    catch { throw new RangeError('Locale must be a valid language tag.'); }
+  }
+
+  get language(): 'en' | 'nl' { return new Intl.Locale(this.current).language === 'nl' ? 'nl' : 'en'; }
+
+  get translations(): TranslationCatalog {
+    return Object.fromEntries(Object.entries(this.catalog).map(([locale, dictionary]) =>
+      [locale, { ...dictionary, messages: { ...dictionary.messages } }]));
+  }
+  set translations(value: TranslationCatalog) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Translations must be an object.');
+    const catalog: TranslationCatalog = {};
+    for (const [tag, dictionary] of Object.entries(value)) {
+      let locale: string;
+      try { locale = Intl.getCanonicalLocales(tag)[0]; }
+      catch { throw new TypeError('Translation locale must be a valid language tag.'); }
+      if (!locale || Object.hasOwn(catalog, locale) || !dictionary || typeof dictionary !== 'object' ||
+          Array.isArray(dictionary) || Object.keys(dictionary).some(key => key !== 'direction' && key !== 'messages') ||
+          (dictionary.direction !== undefined && dictionary.direction !== 'ltr' && dictionary.direction !== 'rtl') ||
+          (dictionary.messages !== undefined && (!dictionary.messages || typeof dictionary.messages !== 'object' ||
+            Array.isArray(dictionary.messages) ||
+            Object.entries(dictionary.messages).some(([key, text]) => !Object.hasOwn(english, key) ||
+              typeof text !== 'string' || !text.trim() ||
+              placeholders(text) !== placeholders(english[key as TranslationKey]))))) {
+        throw new TypeError(`Invalid translation dictionary for '${tag}'.`);
+      }
+      catalog[locale] = { direction: dictionary.direction, messages: { ...dictionary.messages } };
+    }
+    this.catalog = catalog;
+  }
+
+  get availableLocales(): string[] { return [...new Set(['en', 'nl', ...Object.keys(this.catalog), this.current])]; }
+
+  get direction(): 'ltr' | 'rtl' {
+    const locale = new Intl.Locale(this.current);
+    const explicit = this.catalog[this.current]?.direction ?? this.catalog[locale.language]?.direction;
+    if (explicit) return explicit;
+    return ['Arab', 'Hebr', 'Thaa', 'Nkoo', 'Adlm', 'Syrc'].includes(locale.maximize().script ?? '') ? 'rtl' : 'ltr';
+  }
+
+  text(key: TranslationKey, values: Record<string, string> = {}): string {
+    const language = new Intl.Locale(this.current).language;
+    const text = this.catalog[this.current]?.messages?.[key] ?? this.catalog[language]?.messages?.[key] ??
+      (language === 'nl' ? dutch[key] : this.catalog.en?.messages?.[key] ?? english[key]);
+    return text.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key: string) =>
+      Object.hasOwn(values, key) ? values[key] : match);
+  }
+}

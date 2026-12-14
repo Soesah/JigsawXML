@@ -5,6 +5,7 @@ import { SchemaAttributeUse } from '../schema/definition/schema-definition';
 import { attributePanelTargets } from './attribute-targets';
 import { button, createIcon, node, positionMenu } from './control-dom';
 import logo from '../assets/front-crafter.svg';
+import { Localization, TranslationKey } from '../i18n';
 
 type Locale = 'en' | 'nl';
 export type ToolbarAction =
@@ -17,9 +18,13 @@ export type ToolbarAction =
 export class EditorToolbar extends HTMLElement {
   private readonly toolbar = node('nav', undefined, 'jigsaw-toolbar');
   private locale: Locale = 'en';
+  private translator?: (key: TranslationKey) => string;
+  private readonly localization = new Localization();
 
-  render(editor: JigsawEditor, locale: Locale): void {
+  render(editor: JigsawEditor, locale: Locale, translate?: (key: TranslationKey) => string): void {
     this.locale = locale;
+    this.localization.locale = locale;
+    this.translator = translate;
     const mappedSchema = (role: TextEditorRole) => {
       const mapping = editor.nodeConfig.getMapping(role);
       return mapping && editor.document.schema.elements.find((element) =>
@@ -30,20 +35,20 @@ export class EditorToolbar extends HTMLElement {
       return !!schema && !schema.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required);
     };
     this.toolbar.replaceChildren();
-    this.toolbar.setAttribute('aria-label', this.label('Editor tools', 'Bewerkingshulpmiddelen'));
+    this.toolbar.setAttribute('aria-label', this.label("editorTools"));
     this.toolbar.setAttribute('aria-keyshortcuts', 'Alt+F10');
     const menu = node('details', undefined, 'jigsaw-menu jigsaw-brand-menu');
     const summary = node('summary');
-    summary.setAttribute('aria-label', this.label('Editor menu', 'Bewerkingsmenu'));
-    summary.title = this.label('Editor menu', 'Bewerkingsmenu');
+    summary.setAttribute('aria-label', this.label("editorMenu"));
+    summary.title = this.label("editorMenu");
     const brand = node('img'); brand.src = logo; brand.alt = ''; brand.width = 28; brand.height = 28;
     summary.append(brand); menu.append(summary);
     const menuActions = node('div', undefined, 'jigsaw-menu-actions');
-    for (const [en, nl, type] of [
-      ['Settings', 'Instellingen', 'settings'], ['Editor help', 'Bewerkingshulp', 'help'],
-      ['Document info', 'Documentinformatie', 'info'], ['About', 'Over', 'about'],
+    for (const [key, type] of [
+      ['settings', 'settings'], ['editorHelp', 'help'],
+      ['documentInfo', 'info'], ['about', 'about'],
     ] as const) {
-      menuActions.append(button(this.label(en, nl), () => { menu.open = false; this.action({ type }); }, false, type, true));
+      menuActions.append(button(this.label(key), () => { menu.open = false; this.action({ type }); }, false, type, true));
     }
     menu.append(menuActions);
     menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
@@ -62,8 +67,8 @@ export class EditorToolbar extends HTMLElement {
     if (availableBlocks.length) {
       const select = node('select');
       select.dataset.action = 'block-style';
-      select.setAttribute('aria-label', this.label('Block style', 'Blokstijl'));
-      const placeholder = node('option', this.label('Block style', 'Blokstijl'));
+      select.setAttribute('aria-label', this.label("blockStyle"));
+      const placeholder = node('option', this.label("blockStyle"));
       placeholder.value = '';
       select.append(placeholder);
       for (const role of availableBlocks) {
@@ -83,24 +88,24 @@ export class EditorToolbar extends HTMLElement {
     }
     if (blocks.childElementCount) this.toolbar.append(blocks);
     const history = node('div', undefined, 'jigsaw-toolbar-group');
-    const undo = button(this.label('Undo', 'Ongedaan maken'), () => this.action({ type: 'undo' }), false, 'undo');
+    const undo = button(this.label("undo"), () => this.action({ type: 'undo' }), false, 'undo');
     undo.dataset.action = 'undo';
-    const redo = button(this.label('Redo', 'Opnieuw'), () => this.action({ type: 'redo' }), false, 'redo');
+    const redo = button(this.label("redo"), () => this.action({ type: 'redo' }), false, 'redo');
     redo.dataset.action = 'redo';
     history.append(undo, redo,
-      button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.action({ type: 'find' }), false, 'search'));
+      button(this.label("findAndReplace"), () => this.action({ type: 'find' }), false, 'search'));
     this.toolbar.append(history);
     const tools = node('div', undefined, 'jigsaw-toolbar-group');
-    tools.append(this.contextMenu('insert', this.label('Insert', 'Invoegen')),
-      this.contextMenu('delete', this.label('Delete', 'Verwijder')));
-    const attributes = button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes');
+    tools.append(this.contextMenu('insert', this.label("insert")),
+      this.contextMenu('delete', this.label("delete")));
+    const attributes = button(this.label("attributes"), () => this.action({ type: 'attributes' }), true, 'attributes');
     attributes.dataset.action = 'attributes';
     attributes.setAttribute('aria-expanded', 'false');
     tools.append(attributes);
     this.toolbar.append(tools);
-    const save = button(this.label('Save', 'Opslaan'), () => this.action({ type: 'save' }));
+    const save = button(this.label("save"), () => this.action({ type: 'save' }));
     save.className = 'jigsaw-save';
-    save.setAttribute('aria-label', this.label('Save', 'Opslaan'));
+    save.setAttribute('aria-label', this.label("save"));
     save.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
     this.toolbar.append(save);
     this.toolbar.querySelectorAll<HTMLDetailsElement>('details').forEach((current) => {
@@ -211,20 +216,19 @@ export class EditorToolbar extends HTMLElement {
     this.dispatchEvent(new CustomEvent<ToolbarAction>('jigsaw-toolbar-action', { detail, bubbles: true, composed: true }));
   }
 
-  private label(english: string, dutch: string): string { return this.locale === 'nl' ? dutch : english; }
+  private label(key: TranslationKey): string {
+    return this.translator?.(key) ?? this.localization.text(key);
+  }
   private roleLabel(role: string): string {
-    const labels: Record<string, [string, string]> = {
-      bold: ['Bold', 'Vet'], italic: ['Italic', 'Cursief'], underline: ['Underline', 'Onderstrepen'],
-      strikethrough: ['Strikethrough', 'Doorhalen'], code: ['Inline code', 'Inline code'],
-      superscript: ['Superscript', 'Superscript'], subscript: ['Subscript', 'Subscript'],
-      paragraph: ['Paragraph', 'Alinea'], blockquote: ['Block quote', 'Citaat'],
-      codeBlock: ['Code block', 'Codeblok'], bulletList: ['Bulleted list', 'Opsomming'],
-      orderedList: ['Numbered list', 'Genummerde lijst'],
+    const labels: Record<string, TranslationKey> = {
+      bold: 'bold', italic: 'italic', underline: 'underline', strikethrough: 'strikethrough', code: 'inlineCode',
+      superscript: 'superscript', subscript: 'subscript', paragraph: 'paragraph', blockquote: 'blockQuote',
+      codeBlock: 'codeBlock', bulletList: 'bulletedList', orderedList: 'numberedList',
     };
     const heading = /^heading([1-6])$/.exec(role);
-    if (heading) return `${this.label('Heading', 'Kop')} ${heading[1]}`;
-    const pair = labels[role];
-    return pair ? this.label(pair[0], pair[1]) : role;
+    if (heading) return `${this.label("heading")} ${heading[1]}`;
+    const key = labels[role];
+    return key ? this.label(key) : role;
   }
 }
 
