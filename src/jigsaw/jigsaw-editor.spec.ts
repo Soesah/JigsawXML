@@ -29,6 +29,29 @@ const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 const model = (xml: string) => new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd));
 
 describe('Jigsaw editor regressions', () => {
+  it('leaves composition keys and shifted browser formatting shortcuts untouched', () => {
+    const doc = model('<doc><p>hello</p></doc>');
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, {
+      document: doc, subscribers: [],
+      nodeConfig: new NodeConfiguration({ nodes: [], mappings: { bold: { name: 'b' } } }),
+    });
+    const inline = jest.spyOn(editor, 'applyInline').mockReturnValue(true);
+    const element = document.createElement('p');
+    element.dataset.editorNodeId = doc.root.firstElementChild.uuid;
+    element.addEventListener('keydown', (event) => editor.handleDomEvent(event));
+    for (const init of [
+      { key: 'Enter', isComposing: true }, { key: 'Enter', keyCode: 229 },
+      { key: 'B', ctrlKey: true, shiftKey: true },
+    ]) {
+      const event = new KeyboardEvent('keydown', { ...init, cancelable: true });
+      element.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(inline).not.toHaveBeenCalled();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe('<doc><p>hello</p></doc>');
+  });
+
   it('initializes recipe notes with author ids and inherited inline content', () => {
     const schema = readFileSync(join(process.cwd(), 'public/recipe.xsd'), 'utf8');
     const xml = '<recipe id="21" slug="brownies" servings="4" preparation_time="40" category_id="9"><title>Brownies</title><notes><note><paragraph>Note</paragraph><author id="1">Carl <strong>Jr.</strong></author></note></notes></recipe>';

@@ -43,8 +43,30 @@ export class EditorControls {
   };
   private contextHandler = (event: MouseEvent) => this.openContextMenu(event);
   private keyHandler = (event: KeyboardEvent) => {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing && event.key === 'Enter' &&
-        !this.dialogs.querySelector('dialog[open]') && !this.attributePanel) {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        this.dialogs.querySelector('dialog[open]') ||
+        (event.target instanceof Element && event.target.closest('input, textarea, select'))) return;
+    const handled = () => { event.preventDefault(); event.stopPropagation(); };
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'F10' &&
+        event.target instanceof Node && this.content?.contains(event.target)) {
+      handled();
+      this.rememberSelection();
+      this.toolbar.querySelector<HTMLElement>('summary, button:not(:disabled)')?.focus();
+    } else if (event.key === 'Escape' && event.target instanceof Node && this.toolbar.contains(event.target) &&
+        !this.toolbar.querySelector('details[open]')) {
+      handled();
+      this.restoreSelection();
+    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f' && !event.shiftKey) {
+      handled();
+      this.openFind();
+    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.shiftKey &&
+        ['Digit7', 'Digit8', 'KeyX'].includes(event.code)) {
+      const role = event.code === 'Digit7' ? 'orderedList' : event.code === 'Digit8' ? 'bulletList' : 'strikethrough';
+      if (!this.editor.nodeConfig.getMapping(role)) return;
+      handled();
+      if (role === 'strikethrough') this.editor.applyInline(role);
+      else this.editor.convertBlock(role, this.context ?? this.editor.document.root);
+    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key === 'Enter' && !this.attributePanel) {
       event.preventDefault();
       event.stopPropagation();
       this.editor.save();
@@ -550,7 +572,19 @@ export class EditorControls {
     if (!entries.length) body.append(node('p', this.label('No node instructions configured.', 'Geen instructies voor elementen ingesteld.')));
     const list = node('dl');
     for (const entry of entries) list.append(node('dt', entry.name), node('dd', entry.help));
-    body.append(list); dialog.showModal();
+    body.append(list, node('h4', this.label('Keyboard shortcuts', 'Sneltoetsen')));
+    const shortcuts = node('dl');
+    for (const [keys, en, nl] of [
+      ['Ctrl/Cmd+Enter', 'Save', 'Opslaan'],
+      ['Ctrl/Cmd+F', 'Find and replace', 'Zoeken en vervangen'],
+      ['Alt+F10 / Escape', 'Focus toolbar / return to document', 'Werkbalk activeren / terug naar document'],
+      ['Ctrl/Cmd+Z / Shift+Z', 'Undo / redo', 'Ongedaan maken / opnieuw'],
+      ['Ctrl/Cmd+B / I / U', 'Bold / italic / underline (when configured)', 'Vet / cursief / onderstrepen (indien ingesteld)'],
+      ['Ctrl/Cmd+Shift+X', 'Strikethrough (when configured)', 'Doorhalen (indien ingesteld)'],
+      ['Ctrl/Cmd+Shift+7 / 8', 'Numbered / bulleted list (when configured)', 'Genummerde lijst / opsomming (indien ingesteld)'],
+      ['Shift+F10', 'Document context menu', 'Documentcontextmenu'],
+    ]) shortcuts.append(node('dt', keys), node('dd', this.label(en, nl)));
+    body.append(shortcuts); dialog.showModal();
   }
 
   private openInfo(): void {

@@ -47,6 +47,57 @@ beforeAll(() => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 
+it('opens find with editor shortcuts, leaves IME and dialog fields alone, and restores toolbar focus', () => {
+  const { controls, host, paragraph } = setup();
+  const press = (target: HTMLElement, key: string, extra: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  paragraph.focus();
+  const range = document.createRange();
+  range.setStart(paragraph.firstChild!, 2); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  expect(press(paragraph, 'f', { ctrlKey: true, isComposing: true })).toBe(false);
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(press(paragraph, 'F10', { altKey: true })).toBe(true);
+  const toolbarMenu = host.querySelector<HTMLElement>('.jigsaw-brand-menu summary')!;
+  expect(document.activeElement).toBe(toolbarMenu);
+  expect(press(toolbarMenu, 'Escape')).toBe(true);
+  expect(document.activeElement).toBe(paragraph);
+  expect(document.getSelection()!.anchorOffset).toBe(2);
+  expect(press(paragraph, 'f', { metaKey: true })).toBe(true);
+  const find = host.querySelector<HTMLInputElement>('dialog[open] input')!;
+  expect(document.activeElement).toBe(find);
+  expect(press(find, 'Enter', { ctrlKey: true })).toBe(false);
+  expect(press(find, 'f', { ctrlKey: true })).toBe(false);
+  controls.dispose();
+});
+
+it('dispatches only configured list and strikethrough shortcuts without Alt/browser combinations', () => {
+  const { controls, editor, paragraph } = setup();
+  const block = jest.spyOn(editor, 'convertBlock').mockReturnValue(true);
+  const inline = jest.spyOn(editor, 'applyInline').mockReturnValue(true);
+  const press = (code: string, extra: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key: 'x', code, ctrlKey: true, shiftKey: true,
+      bubbles: true, cancelable: true, ...extra });
+    paragraph.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(press('KeyX')).toBe(false);
+  editor.nodeConfig = new NodeConfiguration({ nodes: [], mappings: {
+    strikethrough: { name: 'p' }, bulletList: { name: 'doc' }, orderedList: { name: 'doc' },
+  } });
+  expect(press('KeyX', { altKey: true })).toBe(false);
+  expect(press('KeyX')).toBe(true);
+  expect(inline).toHaveBeenCalledWith('strikethrough');
+  expect(press('Digit8')).toBe(true);
+  expect(block).toHaveBeenCalledWith('bulletList', editor.document.root);
+  expect(press('Digit7', { ctrlKey: false, metaKey: true })).toBe(true);
+  expect(block).toHaveBeenCalledWith('orderedList', editor.document.root);
+  controls.dispose();
+});
+
 afterEach(() => {
   document.getSelection()?.removeAllRanges();
   document.body.replaceChildren();

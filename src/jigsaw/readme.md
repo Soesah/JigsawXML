@@ -105,6 +105,14 @@ a mapped list item can split into two items if both halves satisfy the schema.
 Splitting attributed elements or incompatible required structures is rejected.
 Undo and redo cover accepted text and structural edits, including keyboard
 shortcuts.
+Within the editor, Ctrl/Cmd+F opens Find and replace, Alt+F10 focuses the
+toolbar and Escape returns to the saved document selection when its menus are
+closed. Ctrl/Cmd+Shift+X toggles mapped strikethrough; Ctrl/Cmd+Shift+7 or 8
+applies a mapped numbered or bulleted list when allowed by the schema.
+Ctrl/Cmd+B, I and U toggle their configured inline formats; Ctrl/Cmd+Z,
+Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y provide history navigation. Ctrl/Cmd+Enter
+emits save. Shortcuts do not intercept IME composition or dialog/form fields;
+unconfigured commands and browser combinations with Alt remain untouched.
 The toolbar's insertion menu lists actions for the focused node and its
 ancestors. Each breadcrumb opens the same actions without changing the current
 selection. Delete is offered only where the schema permits it. Insertion is
@@ -187,8 +195,10 @@ attributes such as `xml:lang` are preserved, as are namespace declarations and
 Imports and scoped declarations with conflicting names are not generally
 supported; ambiguous insertion choices are disabled.
 Insertion is unavailable when required content or attributes cannot be
-constructed unambiguously. XML document types, comments and processing
-instructions are rejected rather than silently discarded. CDATA is serialized
-as text. The editor reserves the `editor` prefix in XSL stylesheets and the
+constructed unambiguously. XML comments, processing instructions and CDATA are
+preserved through save and history. Single-section CDATA text is editable;
+ambiguous text/metadata boundaries remain read-only, and formatting/splitting
+that would discard metadata is refused. Document types and entity declarations
+are rejected before parsing rather than resolved. The editor reserves the `editor` prefix in XSL stylesheets and the
 `node-id` attribute in `https://www.front-crafter.nl/jigsaw` in XML.
 Use trusted XML and stylesheets.

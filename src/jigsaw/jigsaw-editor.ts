@@ -137,6 +137,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public handleDomEvent(evt: KeyboardEvent) {
+    if (evt.defaultPrevented || evt.isComposing || evt.keyCode === 229 || this.composing) return;
     const el = evt.currentTarget as HTMLElement;
     if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.isComposing) {
       const key = evt.key.toLowerCase();
@@ -149,7 +150,7 @@ export class JigsawEditor extends EventEmitter {
       }
       const inlineRole: Partial<Record<string, InlineRole>> = { b: 'bold', i: 'italic', u: 'underline' };
       const role = inlineRole[key];
-      if (role && this.nodeConfig.getMapping(role)) {
+      if (role && !evt.shiftKey && this.nodeConfig.getMapping(role)) {
         evt.preventDefault();
         evt.stopPropagation();
         this.applyInline(role);

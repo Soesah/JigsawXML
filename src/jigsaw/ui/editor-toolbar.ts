@@ -31,6 +31,7 @@ export class EditorToolbar extends HTMLElement {
     };
     this.toolbar.replaceChildren();
     this.toolbar.setAttribute('aria-label', this.label('Editor tools', 'Bewerkingshulpmiddelen'));
+    this.toolbar.setAttribute('aria-keyshortcuts', 'Alt+F10');
     const menu = node('details', undefined, 'jigsaw-menu jigsaw-brand-menu');
     const summary = node('summary');
     summary.setAttribute('aria-label', this.label('Editor menu', 'Bewerkingsmenu'));
@@ -100,6 +101,7 @@ export class EditorToolbar extends HTMLElement {
     const save = button(this.label('Save', 'Opslaan'), () => this.action({ type: 'save' }));
     save.className = 'jigsaw-save';
     save.setAttribute('aria-label', this.label('Save', 'Opslaan'));
+    save.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
     this.toolbar.append(save);
     this.toolbar.querySelectorAll<HTMLDetailsElement>('details').forEach((current) => {
       current.querySelector('summary')?.addEventListener('click', () => {
