@@ -228,15 +228,24 @@ inside attribute templates, conditional output and modes. The editor adds an
 inline `span` around each recognized value in the rendered output; account for
 that span in host CSS selectors. The model owner and expanded attribute name are
 derived from the actual source attribute, not guessed from its displayed text.
+An attribute template with an exact `@name` or `@prefix:name` match may also
+use `<xsl:apply-templates select="."/>` to reach the default-mode built-in
+attribute template, provided no default-mode rule could match that attribute.
+The current node's expanded name is checked again at runtime. Restrictive
+configured values then display their labels as a directly editable select.
 Repeated automatic outputs are synchronized on each edit and support caret-aware
 undo/redo. Only present, editable attributes without line breaks are interactive.
 
-Automatic mapping is deliberately limited to direct `@name`/`@prefix:name` and
-attribute-context `.` in supported text-bearing literal HTML. It does not infer
-arbitrary XPath, transformed output, built-in or custom `xsl:apply-templates`
-results, output in `xsl:attribute`, variables, dynamic `xsl:element`/`xsl:copy`,
-or non-HTML output. For example, the recipe category's built-in-template output
-is not directly mapped and remains editable in the Attributes panel. `cook` in
+Automatic mapping is deliberately limited to direct `@name`/`@prefix:name`,
+attribute-context `.` and the proven built-in dispatch above in supported
+text-bearing literal HTML. For dispatch, includes/imports or unrecognized
+default-mode match patterns (including wildcards for attributes, predicates and
+`node()`) prevent inference; custom attribute templates, alternate modes and
+parameterized dispatches remain unmapped. A default-mode attribute rule with
+the same local name also prevents mapping even when its namespace differs,
+because some processors may match it. It does not infer arbitrary XPath,
+transformed output, output in `xsl:attribute`, variables, dynamic
+`xsl:element`/`xsl:copy`, or non-HTML output. `cook` in
 the summary remains an editable mapped element when its text matches the model.
 Missing or unsupported attributes and ambiguous element mappings stay noneditable.
 To preserve XSLT attribute construction order, template-root element mapping

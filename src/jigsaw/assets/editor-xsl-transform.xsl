@@ -5,6 +5,28 @@
 
   <xsl:output method="xml" indent="no"/>
 
+  <xsl:template match="xsl:apply-templates[@editor:dispatch-test]" priority="4">
+    <xsl:variable name="parent" select="ancestor::*[namespace-uri() != 'http://www.w3.org/1999/XSL/Transform'][1]"/>
+    <xsl:choose>
+      <xsl:when test="not(ancestor::xsl:attribute or ancestor::xsl:variable or ancestor::xsl:param or
+            ancestor::xsl:comment or ancestor::xsl:processing-instruction or ancestor::xsl:message or
+            ancestor::xsl:with-param or ancestor::xsl:element or ancestor::xsl:copy or
+            ancestor::*[@data-jigsaw-edit-attribute]) and
+        ($parent[namespace-uri() = '' or namespace-uri() = 'http://www.w3.org/1999/xhtml']) and
+        contains('|span|div|p|h1|h2|h3|h4|h5|h6|li|td|th|strong|em|b|i|u|s|small|label|',
+          concat('|', local-name($parent), '|'))">
+        <xsl:element name="xsl:choose" namespace="http://www.w3.org/1999/XSL/Transform">
+          <xsl:element name="xsl:when" namespace="http://www.w3.org/1999/XSL/Transform">
+            <xsl:attribute name="test"><xsl:value-of select="@editor:dispatch-test"/></xsl:attribute>
+            <xsl:call-template name="attribute-output"><xsl:with-param name="parent" select="$parent"/></xsl:call-template>
+          </xsl:element>
+          <xsl:element name="xsl:otherwise" namespace="http://www.w3.org/1999/XSL/Transform"><xsl:copy-of select="."/></xsl:element>
+        </xsl:element>
+      </xsl:when>
+      <xsl:otherwise><xsl:copy-of select="."/></xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+
   <!-- Only raw attribute value-of instructions in text-bearing HTML output are
        wrapped. Attribute construction and dynamic/compound XPath stay untouched. -->
   <xsl:template match="xsl:value-of" priority="3">

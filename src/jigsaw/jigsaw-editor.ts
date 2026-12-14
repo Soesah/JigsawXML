@@ -21,6 +21,7 @@ import { isProcessingInstruction, isElement, isText } from './document/elements/
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
+import { markBuiltinAttributeDispatch } from './util/xslt-attribute-dispatch';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { AttributeField, AttributeValue, attributeFields, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
@@ -1230,6 +1231,7 @@ export class JigsawEditor extends EventEmitter {
     };
     checkPrefix(xsl.documentElement);
     const prepared = xsl.cloneNode(true) as Document;
+    markBuiltinAttributeDispatch(prepared);
     for (const instruction of Array.from(prepared.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'value-of'))) {
       if (instruction.hasAttributeNS(EDITOR_NAMESPACE, 'source-namespace')) {
         throw new Error('The stylesheet uses reserved Jigsaw enrichment metadata.');
@@ -1267,6 +1269,9 @@ export class JigsawEditor extends EventEmitter {
       const prefix = /^@([a-zA-Z_][\w.-]*):/.exec(instruction.getAttribute('select')?.trim() ?? '')?.[1];
       if (namespace && prefix) instruction.setAttributeNS('http://www.w3.org/2000/xmlns/', `xmlns:${prefix}`, namespace);
       instruction.removeAttributeNS(EDITOR_NAMESPACE, 'source-namespace');
+    }
+    for (const instruction of Array.from(result.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'apply-templates'))) {
+      instruction.removeAttributeNS(EDITOR_NAMESPACE, 'dispatch-test');
     }
     result.documentElement.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:editor', EDITOR_NAMESPACE);
     return result;

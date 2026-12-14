@@ -370,7 +370,18 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(servings).toHaveCount(2);
       await expect(time).toHaveCount(2);
       const summaryText = page.locator('.summary-text');
-      await expect(summaryText).toContainText('Een 4 van Sam voor 2 personen. De bereidingstijd bedraagt 3.');
+      const category = summaryText.getByRole('combobox', { name: 'Edit Category', exact: true });
+      await expect(category).toHaveValue('4');
+      await expect(category.locator('option:checked')).toHaveText('Current value: 4');
+      expect(await save(page)).toContain('category_id="4"');
+      await expect(summaryText).toContainText('van Sam voor 2 personen. De bereidingstijd bedraagt 3.');
+      await category.selectOption({ label: 'Soup' });
+      await expect(category).toBeFocused();
+      expect(await save(page)).toContain('category_id="1"');
+      await category.press('ControlOrMeta+z');
+      await expect(category).toHaveValue('4');
+      await category.press('ControlOrMeta+Shift+z');
+      await expect(category.locator('option:checked')).toHaveText('Soup');
       await servings.nth(1).fill('5');
       await expect(servings.nth(0)).toHaveText('5');
       await expect(servings.nth(1)).toBeFocused();
@@ -391,7 +402,7 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(xml).toContain('preparation_time="45"');
       expect(xml).not.toContain('jigsaw-auto');
       expect(xml).not.toContain('node-id');
-      await expect(summaryText.getByRole('combobox', { name: 'Edit Category' })).toHaveCount(0);
+      expect(xml).toContain('category_id="1"');
     });
 
     test('maps raw namespaced attributes without exposing transformed expressions or XSL attribute output', async ({ localPage: page }) => {
@@ -452,6 +463,102 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('category_id="3"');
       await category.press('ControlOrMeta+z');
       await expect(category).toHaveValue('1');
+    });
+
+    test('maps built-in category dispatch repeatedly and independently across editors', async ({ localPage: page }) => {
+      const stylesheet = await page.evaluate(async () => (await (await fetch('/recipe.xsl')).text())
+        .replace('<xsl:apply-templates select="@category_id" mode="text"/>',
+          '<xsl:apply-templates select="@category_id" mode="text"/><xsl:apply-templates select="@category_id" mode="text"/>'));
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"'), stylesheet });
+      await page.evaluate(async () => {
+        const first = document.querySelector('jigsaw-xml') as JigsawXML;
+        const second = document.createElement('jigsaw-xml') as JigsawXML;
+        const ready = new Promise<void>((resolve, reject) => {
+          second.addEventListener('ready', () => resolve(), { once: true });
+          second.addEventListener('error', () => reject(new Error('Second editor failed')), { once: true });
+        });
+        Object.assign(second, { xml: first.xml, schema: first.schema, stylesheet: first.stylesheet, config: first.config });
+        document.querySelector('main')!.append(second);
+        await ready;
+      });
+      const first = page.locator('jigsaw-xml').nth(0);
+      const second = page.locator('jigsaw-xml').nth(1);
+      const categories = first.getByRole('combobox', { name: 'Edit Category', exact: true });
+      await expect(categories).toHaveCount(2);
+      await expect(categories.first().locator('option:checked')).toHaveText('Soup');
+      await categories.nth(1).selectOption({ label: 'Dessert' });
+      await expect(categories.nth(1)).toBeFocused();
+      await expect(categories.first()).toHaveValue('3');
+      await expect(second.getByRole('combobox', { name: 'Edit Category', exact: true }).first()).toHaveValue('1');
+      await categories.nth(1).press('ControlOrMeta+z');
+      await expect(categories.first()).toHaveValue('1');
+      await expect(categories.nth(1)).toBeFocused();
+      await categories.nth(1).press('ControlOrMeta+Shift+z');
+      const xml = await first.evaluate(element => {
+        (element as JigsawXML).save();
+        return window.harness.saves.at(-1)!.xml;
+      });
+      expect(xml).toContain('category_id="3"');
+    });
+
+    test('maps built-in dispatch by expanded name and preserves custom and changed-context output', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:direct">
+        <xs:element name="doc"><xs:complexType>
+          <xs:attribute name="value" type="xs:string" form="qualified" use="required"/>
+          <xs:attribute name="other" type="xs:string" use="required"/>
+        </xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+        xmlns:d="urn:direct" xmlns:a="urn:direct" xmlns="http://www.w3.org/1999/xhtml">
+        <xsl:template match="d:doc"><main>
+          <div class="summary"><xsl:apply-templates select="@d:value" mode="read"/><xsl:apply-templates select="@d:value" mode="read"/></div>
+        </main></xsl:template>
+        <xsl:template match="@other"><xsl:text>custom:</xsl:text><xsl:value-of select="."/></xsl:template>
+        <xsl:template match="@a:value" mode="read"><span class="raw"><xsl:apply-templates select="."/>
+          <xsl:for-each select="../@other"><span class="other"><xsl:apply-templates select="."/></span></xsl:for-each>
+          <xsl:variable name="v"><xsl:apply-templates select="."/></xsl:variable><span class="variable"><xsl:value-of select="$v"/></span>
+          <span class="dynamic"><xsl:attribute name="title"><xsl:apply-templates select="."/></xsl:attribute></span>
+        </span></xsl:template></xsl:stylesheet>`;
+      await mount(page, { xml: '<d:doc xmlns:d="urn:direct" d:value="one" other="other"/>', schema, stylesheet,
+        config: [{ node: 'doc', namespaceURI: 'urn:direct', name: 'Document', attributes: [
+          { attribute: 'value', namespaceURI: 'urn:direct', name: 'Qualified' },
+          { attribute: 'other', name: 'Unqualified' },
+        ] }] });
+      const qualified = page.getByRole('textbox', { name: 'Edit Qualified', exact: true });
+      await expect(qualified).toHaveCount(2);
+      await expect(page.locator('.other').first()).toHaveText('custom:other');
+      await expect(page.locator('.other [role="textbox"]')).toHaveCount(0);
+      await expect(page.locator('.variable').first()).toHaveText('one');
+      await expect(page.locator('.dynamic').first()).toHaveAttribute('title', 'one');
+      await qualified.nth(1).fill('two');
+      await expect(qualified.first()).toHaveText('two');
+      await expect(page.locator('.other').first()).toHaveText('custom:other');
+      expect(await save(page)).toContain('d:value="two"');
+      await qualified.nth(1).press('ControlOrMeta+z');
+      await expect(qualified.first()).toHaveText('one');
+
+      const custom = stylesheet.replace('<xsl:template match="@other">', '<xsl:template match="@a:value">');
+      await mount(page, { xml: '<d:doc xmlns:d="urn:direct" d:value="one" other="other"/>', schema,
+        stylesheet: custom, config: [] });
+      await expect(page.locator('.raw').first()).toContainText('custom:one');
+      await expect(page.locator('.raw [role="textbox"]')).toHaveCount(0);
+
+      const sameLocal = stylesheet.replace('<xsl:template match="@other">', '<xsl:template match="@value">');
+      await mount(page, { xml: '<d:doc xmlns:d="urn:direct" d:value="one" other="other"/>', schema,
+        stylesheet: sameLocal, config: [] });
+      await expect(page.locator('.raw [role="textbox"]')).toHaveCount(0);
+      const expected = await page.locator('.variable').first().textContent();
+      expect(['one', 'custom:one']).toContain(expected);
+      await expect(page.locator('.variable').first()).toHaveText(expected!);
+      await expect(page.locator('.dynamic').first()).toHaveAttribute('title', expected!);
+      await expect(page.locator('.raw').first()).toContainText(expected!);
+
+      for (const match of ['value', '*']) {
+        const elementRule = stylesheet.replace('<xsl:template match="@other">', `<xsl:template match="${match}">`);
+        await mount(page, { xml: '<d:doc xmlns:d="urn:direct" d:value="one" other="other"/>', schema,
+          stylesheet: elementRule, config: [] });
+        await expect(page.locator('.variable').first()).toHaveText('one');
+        await expect(page.locator('.dynamic').first()).toHaveAttribute('title', 'one');
+      }
     });
 
     test('preserves computed XSL attribute ordering while mapping raw text', async ({ localPage: page }) => {
