@@ -88,19 +88,19 @@ defineExpose({ open });
     <p v-if="!fields.length">{{ locale === 'nl' ? 'Geen attributen beschikbaar.' : 'No attributes available.' }}</p>
     <form v-else @submit.prevent="save">
       <fieldset v-for="field in fields" :key="`${field.namespaceURI ?? ''}|${field.name}`">
-        <legend>{{ label(field) }}<small v-if="label(field) !== field.qualifiedName"> ({{ field.qualifiedName }})</small><span v-if="field.required"> ({{ locale === 'nl' ? 'verplicht' : 'required' }})</span></legend>
-        <p v-if="field.namespaceURI" class="hint">{{ field.namespaceURI }}</p>
+        <legend class="visually-hidden">{{ label(field) }}</legend>
+        <label class="attribute-label">
+          <span>{{ label(field) }}<small v-if="label(field) !== field.qualifiedName"> ({{ field.qualifiedName }})</small><small v-if="field.required"> ({{ locale === 'nl' ? 'verplicht' : 'required' }})</small><small v-if="field.type === SchemaType.Number"> · {{ locale === 'nl' ? 'geheel getal' : 'integer' }}</small></span>
+          <input type="text" :inputmode="field.type === SchemaType.Number ? 'numeric' : 'text'"
+            :value="hasLineBreak(field) ? field.value.replace(/\r/g, '\\r').replace(/\n/g, '\\n') : field.value"
+            :disabled="!field.editable || !field.present || hasLineBreak(field)" :aria-required="field.required"
+            @input="setValue(field, $event)" @paste="paste" @beforeinput="beforeInput" @drop.prevent="drop">
+        </label>
         <label v-if="!field.required && field.editable && !field.initiallyPresent" class="presence">
           <input v-model="field.present" type="checkbox">
           {{ locale === 'nl' ? 'Aanwezig' : 'Present' }}
         </label>
-        <label>
-          <span>{{ field.type === SchemaType.Number ? (locale === 'nl' ? 'Geheel getal' : 'Integer') : (locale === 'nl' ? 'Waarde' : 'Value') }}</span>
-          <input type="text" :inputmode="field.type === SchemaType.Number ? 'numeric' : 'text'"
-            :value="hasLineBreak(field) ? field.value.replace(/\r/g, '\\r').replace(/\n/g, '\\n') : field.value"
-            :disabled="!field.editable || !field.present || hasLineBreak(field)"
-            @input="setValue(field, $event)" @paste="paste" @beforeinput="beforeInput" @drop.prevent="drop">
-        </label>
+        <p v-if="field.namespaceURI" class="hint">{{ field.namespaceURI }}</p>
         <p v-if="field.reason" class="hint">{{ field.reason }}</p>
         <p v-if="field.editable && hasLineBreak(field)" class="hint">{{ locale === 'nl'
           ? 'Waarden met regeleinden kunnen hier niet worden bewerkt.'
@@ -115,7 +115,7 @@ defineExpose({ open });
   </dialog>
 </template>
 <style scoped>
-dialog { min-width: min(420px, calc(100vw - 2rem)); max-width: min(36rem, calc(100vw - 2rem));
+dialog { min-width: min(420px, calc(100vw - 2rem)); max-width: min(28rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem); box-sizing: border-box; border: 1px solid var(--border);
   border-radius: 8px; padding: 20px; color: var(--foreground); background: var(--background); }
 dialog::backdrop { background: #0007; }
@@ -129,11 +129,15 @@ button:hover { background: var(--hover); }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hint { color: var(--muted-text); font-size: .9em; overflow-wrap: anywhere; }
 form { display: grid; gap: 10px; }
-fieldset { min-width: 0; border: 1px solid var(--border-subtle); border-radius: 5px; }
-legend { font-weight: 600; overflow-wrap: anywhere; }
-label:not(.presence) { display: grid; gap: 4px; }
-.presence { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-input[type="text"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid var(--input-border);
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 4px; }
+fieldset p { margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.attribute-label { display: grid; gap: 4px; }
+.attribute-label span { overflow-wrap: anywhere; }
+.attribute-label small { color: var(--muted-text); }
+.presence { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+input[type="text"] { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--input-border);
   border-radius: 5px; color: var(--input-foreground); background: var(--input-background); color-scheme: light; }
 input[type="text"]:disabled { opacity: .7; }
 [role="alert"] { color: var(--error); }
