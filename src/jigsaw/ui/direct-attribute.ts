@@ -14,7 +14,7 @@ export interface DirectAttributeHandlers {
 }
 
 export function directAttribute(owner: ComplexNode, field: AttributeField, label: string,
-  handlers: DirectAttributeHandlers, locale: 'en' | 'nl') {
+  handlers: DirectAttributeHandlers, locale: 'en' | 'nl', identity?: { source: string; occurrence: number }) {
   const choices = field.valueOptions?.restrictValues
     ? valueControl(field.valueOptions, field.value, field.type, locale) : null;
   const control = choices?.control ?? document.createElement('span');
@@ -23,6 +23,10 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
   control.dataset.jigsawAttributeOwner = owner.uuid;
   control.dataset.jigsawAttributeName = field.name;
   control.dataset.jigsawAttributeNamespace = field.namespaceURI ?? '';
+  if (identity) {
+    control.dataset.jigsawAttributeSource = identity.source;
+    control.dataset.jigsawAttributeOccurrence = String(identity.occurrence);
+  }
   if (!(control instanceof HTMLSelectElement)) {
     control.setAttribute('contenteditable', 'plaintext-only');
     control.setAttribute('role', 'textbox');
@@ -34,7 +38,9 @@ export function directAttribute(owner: ComplexNode, field: AttributeField, label
   const value = () => control instanceof HTMLSelectElement ? control.value : control.textContent ?? '';
   const selection = (): EditorSelection => ({
     id: owner.uuid,
-    attribute: { name: field.name, namespaceURI: field.namespaceURI },
+    attribute: { name: field.name, namespaceURI: field.namespaceURI,
+      ...(control.dataset.jigsawAttributeSource ? { source: control.dataset.jigsawAttributeSource,
+        occurrence: Number(control.dataset.jigsawAttributeOccurrence ?? 0) } : {}) },
     ...(control instanceof HTMLSelectElement ? { offset: 0 } : readTextSelection(control) ?? { offset: 0 }),
   });
   let composing = false;

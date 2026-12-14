@@ -123,7 +123,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.setViewportSize({ width: 375, height: 812 });
       await mount(page);
       const title = page.locator('.jigsaw-content h2');
-      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first();
       const before = await title.boundingBox();
       const appearance = await title.evaluate(element => ({
         background: getComputedStyle(element).backgroundColor,
@@ -188,7 +188,7 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(requests.map(request => request.file).sort()).toEqual(
         ['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl', '/config.json'].sort());
       expect(requests.every(request => request.header === 'local-fixture')).toBe(true);
-      await page.getByRole('textbox', { name: 'Edit Servings', exact: true }).fill('6');
+      await page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first().fill('6');
       expect(await save(page)).toContain('servings="6"');
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();
       await expect(page.getByRole('dialog', { name: 'Attributes', exact: true }).getByRole('combobox', { name: 'Category', exact: true }))
@@ -282,8 +282,8 @@ for (const processor of ['fallback', 'native'] as const) {
       const schema = await page.evaluate(async () => (await (await fetch('/recipe.xsd')).text())
         .replace(/name="(servings|preparation_time)" type="xs:string"/g, 'name="$1" type="xs:integer"'));
       await mount(page, { xml: recipe('Fresh.'), schema });
-      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
-      const time = page.getByRole('textbox', { name: 'Edit Preparation time', exact: true });
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first();
+      const time = page.getByRole('textbox', { name: 'Edit Preparation time', exact: true }).first();
       await expect(servings).toHaveText('2');
       await expect(servings).toHaveAttribute('contenteditable', 'plaintext-only');
       await expect(servings).toHaveCSS('border-top-width', '0px');
@@ -328,7 +328,7 @@ for (const processor of ['fallback', 'native'] as const) {
 
     test('pastes plain attribute text without markup or line breaks and keeps empty values editable', async ({ localPage: page }) => {
       await mount(page, { xml: recipe('Fresh.') });
-      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first();
       await selectText(servings, 0, 1);
       const paste = async (text: string) => servings.evaluate((element, value) => {
         const clipboardData = new DataTransfer();
@@ -361,6 +361,130 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('servings="6"');
       expect(await page.evaluate(() => window.harness.errors.every(error =>
         error.phase === 'edit' && /line breaks/.test(error.message)))).toBe(true);
+    });
+
+    test('maps recipe summary attributes in modes and synchronizes repeated values and cook', async ({ localPage: page }) => {
+      await mount(page, { xml: recipe('Fresh.').replace('</title>', '</title><cook>Sam</cook>') });
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true });
+      const time = page.getByRole('textbox', { name: 'Edit Preparation time', exact: true });
+      await expect(servings).toHaveCount(2);
+      await expect(time).toHaveCount(2);
+      const summaryText = page.locator('.summary-text');
+      await expect(summaryText).toContainText('Een 4 van Sam voor 2 personen. De bereidingstijd bedraagt 3.');
+      await servings.nth(1).fill('5');
+      await expect(servings.nth(0)).toHaveText('5');
+      await expect(servings.nth(1)).toBeFocused();
+      await expect(summaryText).toContainText('voor 5 personen');
+      await servings.nth(1).press('ControlOrMeta+z');
+      await expect(servings.nth(1)).toBeFocused();
+      await expect(servings.nth(0)).toHaveText('2');
+      await servings.nth(1).press('ControlOrMeta+Shift+z');
+      await expect(servings.nth(1)).toHaveText('5');
+      await time.first().fill('45');
+      await expect(time.nth(1)).toHaveText('45');
+      const cook = summaryText.locator('.cook');
+      await expect(cook).toHaveAttribute('contenteditable', 'true');
+      await cook.fill('Alex');
+      const xml = await save(page);
+      expect(xml).toContain('<cook>Alex</cook>');
+      expect(xml).toContain('servings="5"');
+      expect(xml).toContain('preparation_time="45"');
+      expect(xml).not.toContain('jigsaw-auto');
+      expect(xml).not.toContain('node-id');
+      await expect(summaryText.getByRole('combobox', { name: 'Edit Category' })).toHaveCount(0);
+    });
+
+    test('maps raw namespaced attributes without exposing transformed expressions or XSL attribute output', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:direct">
+        <xs:element name="doc"><xs:complexType>
+          <xs:attribute name="value" type="xs:string" form="qualified" use="required"/>
+          <xs:attribute name="value" type="xs:string" use="required"/>
+        </xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+        xmlns:d="urn:direct" xmlns="http://www.w3.org/1999/xhtml">
+        <xsl:output method="xml"/>
+        <xsl:template match="d:doc"><main>
+          <div class="summary"><xsl:apply-templates select="@d:value" mode="read"/><xsl:apply-templates select="@d:value" mode="read"/></div>
+          <p class="inline">Value: <xsl:value-of xmlns:n="urn:direct" select="@n:value"/> / <xsl:value-of select="@value"/></p>
+          <p class="transformed"><xsl:value-of select="concat(@d:value, '!')"/></p>
+          <p class="same-value-expression"><xsl:value-of select="concat(@d:value, '')"/></p>
+          <p class="dynamic"><xsl:attribute name="title"><xsl:value-of xmlns:z="urn:direct" select="@z:value"/></xsl:attribute>Title</p>
+          <xsl:variable name="v"><xsl:value-of xmlns:z="urn:direct" select="@z:value"/></xsl:variable><p class="variable"><xsl:value-of select="$v"/></p>
+        </main></xsl:template>
+        <xsl:template match="@d:value" mode="read"><span class="raw"><xsl:value-of select="."/></span></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { xml: '<d:doc xmlns:d="urn:direct" d:value="one" value="other"/>', schema, stylesheet,
+        config: [{ node: 'doc', namespaceURI: 'urn:direct', name: 'Document', attributes: [
+          { attribute: 'value', namespaceURI: 'urn:direct', name: 'Qualified' },
+          { attribute: 'value', name: 'Unqualified' },
+        ] }] });
+      const qualified = page.getByRole('textbox', { name: 'Edit Qualified', exact: true });
+      const unqualified = page.getByRole('textbox', { name: 'Edit Unqualified', exact: true });
+      await expect(qualified).toHaveCount(3);
+      await expect(unqualified).toHaveCount(1);
+      await expect(page.locator('.transformed')).toHaveText('one!');
+      await expect(page.locator('.transformed [role="textbox"]')).toHaveCount(0);
+      await expect(page.locator('.same-value-expression')).toHaveText('one');
+      await expect(page.locator('.same-value-expression [role="textbox"]')).toHaveCount(0);
+      await expect(page.locator('.variable')).toHaveText('one');
+      await expect(page.locator('.dynamic')).toHaveAttribute('title', 'one');
+      await qualified.nth(1).fill('two');
+      await expect(qualified.nth(1)).toBeFocused();
+      await expect(qualified.nth(0)).toHaveText('two');
+      await expect(qualified.nth(2)).toHaveText('two');
+      await expect(unqualified).toHaveText('other');
+      await expect(page.locator('.transformed')).toHaveText('two!');
+      await expect(page.locator('.dynamic')).toHaveAttribute('title', 'two');
+      await qualified.nth(1).press('ControlOrMeta+z');
+      await expect(qualified.nth(1)).toBeFocused();
+      await expect(qualified.nth(2)).toHaveText('one');
+      expect(await save(page)).toContain('d:value="one"');
+    });
+
+    test('automatically maps raw restricted attribute values to configured selects', async ({ localPage: page }) => {
+      const stylesheet = await page.evaluate(async () => (await (await fetch('/recipe.xsl')).text())
+        .replace('<xsl:apply-templates select="."/>', '<xsl:value-of select="."/>'));
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"'), stylesheet });
+      const category = page.getByRole('combobox', { name: 'Edit Category', exact: true });
+      await expect(category).toHaveValue('1');
+      await expect(category.locator('option:checked')).toHaveText('Soup');
+      await category.selectOption({ label: 'Dessert' });
+      expect(await save(page)).toContain('category_id="3"');
+      await category.press('ControlOrMeta+z');
+      await expect(category).toHaveValue('1');
+    });
+
+    test('preserves computed XSL attribute ordering while mapping raw text', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:attribute name="value" type="xs:string" use="required"/>
+        </xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="doc"><main>
+          <xsl:variable name="v" select="@value"/>
+          <xsl:if test="@value"><xsl:attribute name="title"><xsl:value-of select="$v"/></xsl:attribute></xsl:if>
+          <span><xsl:value-of select="@value"/></span>
+        </main></xsl:template></xsl:stylesheet>`;
+      await mount(page, { xml: '<doc value="original"/>', schema, stylesheet, config: [] });
+      await expect(page.locator('.jigsaw-content main')).toHaveAttribute('title', 'original');
+      const value = page.getByRole('textbox', { name: 'Edit value', exact: true });
+      await value.fill('changed');
+      await expect(page.locator('.jigsaw-content main')).toHaveAttribute('title', 'changed');
+      expect(await save(page)).toContain('value="changed"');
+      for (const [prefix, template, attribute] of [
+        ['<xsl:call-template name="attrs"/>',
+          '<xsl:template name="attrs"><xsl:attribute name="title"><xsl:value-of select="@value"/></xsl:attribute></xsl:template>', 'title'],
+        ['<xsl:apply-templates select="." mode="attrs"/>',
+          '<xsl:template match="doc" mode="attrs"><xsl:attribute name="title"><xsl:value-of select="@value"/></xsl:attribute></xsl:template>', 'title'],
+        ['<xsl:copy-of select="@value"/>', '', 'value'],
+      ]) {
+        const indirect = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+          <xsl:template match="doc"><main>${prefix}<span><xsl:value-of select="@value"/></span></main></xsl:template>
+          ${template}</xsl:stylesheet>`;
+        await mount(page, { xml: '<doc value="original"/>', schema, stylesheet: indirect, config: [] });
+        await expect(page.locator('.jigsaw-content main')).toHaveAttribute(attribute, 'original');
+        await page.getByRole('textbox', { name: 'Edit value', exact: true }).fill('changed');
+        await expect(page.locator('.jigsaw-content main')).toHaveAttribute(attribute, 'changed');
+      }
     });
 
     test('direct attribute composition commits once and namespaced choices use labels without changing other attributes', async ({ localPage: page }) => {

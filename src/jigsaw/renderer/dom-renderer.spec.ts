@@ -158,3 +158,19 @@ it('uses a select for configured direct choices without changing an unlisted ori
     expect.objectContaining({ name: 'id' }), 'two', expect.any(Object), expect.any(Object));
   expect(model.root.attributes[0].value).toBe('one');
 });
+
+it('maps repeated automatic outputs to their model owner and rejects nonexistent owners', () => {
+  const { root, handlers, render } = setup();
+  handlers.directAttribute = { change: jest.fn(() => null), command: jest.fn(), focus: jest.fn(), error: jest.fn() };
+  const mapped = (owner: string) => `<span data-jigsaw-auto-source="source" data-jigsaw-auto-owner="${owner}"
+    data-jigsaw-auto-name="id" data-jigsaw-auto-namespace="">one</span>`;
+  const output = render(`<main><?editor-id ${root.uuid}?>${mapped(root.uuid)}${mapped(root.uuid)}${mapped('missing')}</main>`);
+  const controls = output.querySelectorAll<HTMLElement>('[role="textbox"]');
+  expect(controls).toHaveLength(2);
+  expect(Array.from(controls, control => control.dataset.jigsawAttributeOccurrence)).toEqual(['0', '1']);
+  controls[1].textContent = 'two';
+  controls[1].dispatchEvent(new Event('input'));
+  expect(handlers.directAttribute.change).toHaveBeenCalledWith(root, expect.objectContaining({ name: 'id' }), 'two',
+    expect.objectContaining({ attribute: { name: 'id', namespaceURI: null, source: 'source', occurrence: 1 } }),
+    expect.objectContaining({ attribute: { name: 'id', namespaceURI: null, source: 'source', occurrence: 1 } }));
+});

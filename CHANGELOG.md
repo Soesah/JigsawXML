@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Automatically map safe raw attribute `xsl:value-of` output in templates and modes, synchronizing repeated displays and their selection history; retain explicit markers and refuse ambiguous expressions.
 - Changed document editing focus to a thin, subtly rounded dark-green dashed outline without changing text-selection or toolbar colors; kept theme-aware contrast and stronger forced-color feedback.
 - Replaced document-view attribute text inputs with borderless contenteditable text, preserving validation, caret history, composition and save; restricted choices remain selects, with plain-text-only paste and accessible focus/error feedback.
 - Added editor-owned relative XML/XSD/XSL and optional editor-config resource loading, shared request headers, explicit content precedence, cancellation and safe resource errors; updated the demo to supply URLs.

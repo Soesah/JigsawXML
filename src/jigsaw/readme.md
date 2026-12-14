@@ -221,8 +221,31 @@ cannot be silently changed or truncated.
 Use the Present checkbox to add or remove editable optional attributes;
 required and read-only attributes cannot be removed.
 
-Stylesheets can mark a rendered value with
-`data-jigsaw-edit-attribute="local-name"` to edit that attribute directly:
+The bundled enrichment automatically maps a raw `<xsl:value-of select="@name"/>`
+(including prefixed names) in supported text-bearing HTML elements, or
+`<xsl:value-of select="."/>` when the current node is an attribute. This works
+inside attribute templates, conditional output and modes. The editor adds an
+inline `span` around each recognized value in the rendered output; account for
+that span in host CSS selectors. The model owner and expanded attribute name are
+derived from the actual source attribute, not guessed from its displayed text.
+Repeated automatic outputs are synchronized on each edit and support caret-aware
+undo/redo. Only present, editable attributes without line breaks are interactive.
+
+Automatic mapping is deliberately limited to direct `@name`/`@prefix:name` and
+attribute-context `.` in supported text-bearing literal HTML. It does not infer
+arbitrary XPath, transformed output, built-in or custom `xsl:apply-templates`
+results, output in `xsl:attribute`, variables, dynamic `xsl:element`/`xsl:copy`,
+or non-HTML output. For example, the recipe category's built-in-template output
+is not directly mapped and remains editable in the Attributes panel. `cook` in
+the summary remains an editable mapped element when its text matches the model.
+Missing or unsupported attributes and ambiguous element mappings stay noneditable.
+To preserve XSLT attribute construction order, template-root element mapping
+is conservatively disabled when attribute creation or copying could precede
+content, including through called/applied templates. Eligible raw attribute
+values inside it can still be mapped independently.
+
+Existing stylesheets can alternatively mark a rendered value with
+`data-jigsaw-edit-attribute="local-name"`:
 
 ```xml
 <span data-jigsaw-edit-attribute="servings"><xsl:value-of select="@servings"/></span>
@@ -230,15 +253,14 @@ Stylesheets can mark a rendered value with
 
 The nearest mapped ancestor must identify its owning XML element. For a
 namespaced attribute, also set `data-jigsaw-edit-attribute-namespace` to its
-namespace URI. Only present, supported attributes without line breaks become
-interactive. A unique plain-text marker whose text exactly equals the raw XML
+namespace URI. A unique plain-text marker whose text exactly equals the raw XML
 attribute becomes a labeled, borderless plain-text contenteditable surface, or
 a select for restricted configured choices. Its typography follows the rendered
 stylesheet; a keyboard focus ring and invalid-draft underline remain visible.
 Advisory value suggestions remain available in the attribute panel. Keep units,
-labels and generated text outside the marker. Duplicate,
-transformed or nested displays retain the attribute-panel button instead of
-guessing how to reverse the transformation. Missing/read-only attributes remain
+labels and generated text outside the marker. Duplicate manual markers,
+transformed or nested manual displays retain the attribute-panel button instead
+of guessing how to reverse the transformation. Missing/read-only attributes remain
 noninteractive; fixed/default declarations are still unsupported at load.
 
 Valid input updates the XML immediately, preserving namespaces and lexical

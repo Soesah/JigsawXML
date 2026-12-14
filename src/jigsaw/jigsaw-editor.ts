@@ -39,7 +39,7 @@ export interface EditorSelection {
   id: string;
   offset: number;
   selectionEnd?: number;
-  attribute?: { name: string; namespaceURI: string | null };
+  attribute?: { name: string; namespaceURI: string | null; source?: string; occurrence?: number };
 }
 
 interface EditorSnapshot {
@@ -984,7 +984,9 @@ export class JigsawEditor extends EventEmitter {
       if (!this.document.root.getComplexNode(active.dataset.jigsawAttributeOwner)) return null;
       return {
         id: active.dataset.jigsawAttributeOwner,
-        attribute: { name: active.dataset.jigsawAttributeName, namespaceURI: active.dataset.jigsawAttributeNamespace || null },
+        attribute: { name: active.dataset.jigsawAttributeName, namespaceURI: active.dataset.jigsawAttributeNamespace || null,
+          ...(active.dataset.jigsawAttributeSource ? { source: active.dataset.jigsawAttributeSource,
+            occurrence: Number(active.dataset.jigsawAttributeOccurrence ?? 0) } : {}) },
         ...(active instanceof HTMLInputElement
           ? { offset: active.selectionStart ?? 0, ...(active.selectionStart !== active.selectionEnd
             ? { selectionEnd: active.selectionEnd ?? 0 } : {}) }
@@ -1227,8 +1229,19 @@ export class JigsawEditor extends EventEmitter {
       Array.from(element.children).forEach(checkPrefix);
     };
     checkPrefix(xsl.documentElement);
+    const prepared = xsl.cloneNode(true) as Document;
+    for (const instruction of Array.from(prepared.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'value-of'))) {
+      if (instruction.hasAttributeNS(EDITOR_NAMESPACE, 'source-namespace')) {
+        throw new Error('The stylesheet uses reserved Jigsaw enrichment metadata.');
+      }
+      const match = /^@([a-zA-Z_][\w.-]*):[a-zA-Z_][\w.-]*$/.exec(instruction.getAttribute('select')?.trim() ?? '');
+      if (!match) continue;
+      const namespace = instruction.lookupNamespaceURI(match[1]);
+      if (!namespace) throw new Error('Failed to enrich the XSL stylesheet: an attribute prefix is unbound.');
+      instruction.setAttributeNS(EDITOR_NAMESPACE, 'editor:source-namespace', namespace);
+    }
     const exsl = parseXMLDocument(editorStylesheet);
-    const result = transformDocument(exsl, xsl, 'enrich the XSL stylesheet');
+    const result = transformDocument(exsl, prepared, 'enrich the XSL stylesheet');
     if (result.documentElement.namespaceURI !== 'http://www.w3.org/1999/XSL/Transform' ||
         !['stylesheet', 'transform'].includes(result.documentElement.localName)) {
       throw new Error('Failed to enrich the XSL stylesheet: the result is not an XSL stylesheet.');
@@ -1238,6 +1251,22 @@ export class JigsawEditor extends EventEmitter {
       if (attribute.namespaceURI === 'http://www.w3.org/2000/xmlns/') {
         result.documentElement.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value);
       }
+    }
+    // Namespace bindings used only in generated XPath can also be local to value-of.
+    for (const instruction of Array.from(result.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'for-each'))) {
+      if (!instruction.hasAttributeNS(EDITOR_NAMESPACE, 'select-prefix')) continue;
+      const prefix = instruction.getAttributeNS(EDITOR_NAMESPACE, 'select-prefix')!;
+      const namespace = instruction.getAttributeNS(EDITOR_NAMESPACE, 'select-namespace')!;
+      if (!prefix || !namespace) throw new Error('Failed to enrich the XSL stylesheet: an attribute prefix is unbound.');
+      instruction.setAttributeNS('http://www.w3.org/2000/xmlns/', `xmlns:${prefix}`, namespace);
+      instruction.removeAttributeNS(EDITOR_NAMESPACE, 'select-prefix');
+      instruction.removeAttributeNS(EDITOR_NAMESPACE, 'select-namespace');
+    }
+    for (const instruction of Array.from(result.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'value-of'))) {
+      const namespace = instruction.getAttributeNS(EDITOR_NAMESPACE, 'source-namespace');
+      const prefix = /^@([a-zA-Z_][\w.-]*):/.exec(instruction.getAttribute('select')?.trim() ?? '')?.[1];
+      if (namespace && prefix) instruction.setAttributeNS('http://www.w3.org/2000/xmlns/', `xmlns:${prefix}`, namespace);
+      instruction.removeAttributeNS(EDITOR_NAMESPACE, 'source-namespace');
     }
     result.documentElement.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:editor', EDITOR_NAMESPACE);
     return result;

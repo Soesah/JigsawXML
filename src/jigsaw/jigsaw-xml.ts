@@ -283,7 +283,10 @@ export class JigsawXML extends HTMLElement {
       const inputs = Array.from(this.content?.querySelectorAll<HTMLElement>('[data-jigsaw-attribute-owner]') ?? [])
         .filter(input => input.dataset.jigsawAttributeOwner === data.id &&
           input.dataset.jigsawAttributeName === data.attribute!.name &&
-          (input.dataset.jigsawAttributeNamespace || null) === data.attribute!.namespaceURI);
+          (input.dataset.jigsawAttributeNamespace || null) === data.attribute!.namespaceURI &&
+          (input.dataset.jigsawAttributeSource || undefined) === data.attribute!.source &&
+          (data.attribute!.source === undefined ||
+            Number(input.dataset.jigsawAttributeOccurrence ?? 0) === data.attribute!.occurrence));
       if (inputs.length !== 1) return false;
       const input = inputs[0];
       input.focus();

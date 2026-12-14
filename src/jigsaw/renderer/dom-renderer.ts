@@ -25,7 +25,11 @@ export class DOMRenderer {
   render(root: Element, handlers: DOMRendererHandlers, config?: NodeConfiguration): Element {
     const counts = new Map<string, number>();
     const attributeCounts = new Map<string, number>();
+    const occurrences = new Map<string, number>();
     const owner = (node: Element): ComplexNode | null => {
+      if (node.hasAttribute('data-jigsaw-auto-owner')) {
+        return this.model.root.getComplexNode(node.getAttribute('data-jigsaw-auto-owner') ?? '') ?? null;
+      }
       let ancestor = node.parentElement;
       while (ancestor) {
         const id = this.nodeId(ancestor);
@@ -70,22 +74,31 @@ export class DOMRenderer {
           element.addEventListener('compositionend', handlers.compositionEnd);
         }
       }
-      const attributeName = node.getAttribute('data-jigsaw-edit-attribute');
+      const automatic = node.hasAttribute('data-jigsaw-auto-source');
+      const attributeName = node.getAttribute(automatic ? 'data-jigsaw-auto-name' : 'data-jigsaw-edit-attribute');
       if (attributeName) {
         const model = owner(node);
         const field = model && attributeFields(model, config).find((candidate) =>
           candidate.name === attributeName &&
-          candidate.namespaceURI === (node.getAttribute('data-jigsaw-edit-attribute-namespace') || null) &&
+          candidate.namespaceURI === (node.getAttribute(automatic ? 'data-jigsaw-auto-namespace' : 'data-jigsaw-edit-attribute-namespace') || null) &&
           candidate.editable && candidate.present && !/[\r\n]/.test(candidate.value));
         if (model && field) {
           const target = model;
           if (handlers.directAttribute && !id &&
-              attributeCounts.get(attributeKey(node)) === 1 && node.textContent === field.value &&
+              (automatic || attributeCounts.get(attributeKey(node)) === 1) && node.textContent === field.value &&
               Array.from(node.childNodes).every(child =>
                 child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) &&
               element instanceof HTMLElement && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(element.tagName)) {
+            let identity: { source: string; occurrence: number } | undefined;
+            if (automatic) {
+              const source = node.getAttribute('data-jigsaw-auto-source')!;
+              const key = JSON.stringify([target.uuid, field.name, field.namespaceURI, source]);
+              const occurrence = occurrences.get(key) ?? 0;
+              occurrences.set(key, occurrence + 1);
+              identity = { source, occurrence };
+            }
             const { control, extra } = directAttribute(target, field, handlers.attributeLabel(target, field),
-              handlers.directAttribute, handlers.locale ?? 'en');
+              handlers.directAttribute, handlers.locale ?? 'en', identity);
             element.setAttribute('contenteditable', 'false');
             element.classList.add('jigsaw-attribute-value');
             element.append(control);
