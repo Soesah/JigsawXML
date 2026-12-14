@@ -73,6 +73,10 @@ jigsaw-xml summary:focus-visible, jigsaw-xml [contenteditable="true"]:focus {
 jigsaw-xml .jigsaw-content { min-height: 220px; padding: 16px; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-content > :first-child { margin-top: 0; }
 jigsaw-xml .jigsaw-content img { max-width: 100%; }
+jigsaw-xml [data-editor-node-id][contenteditable="true"]:empty { min-inline-size: 1ch; min-block-size: 1em; }
+jigsaw-xml :is(span, a, b, strong, i, em, u, s, sup, sub, code)[data-editor-node-id][contenteditable="true"]:empty {
+  display: inline-block; vertical-align: baseline;
+}
 jigsaw-xml [data-jigsaw-edit-attribute][role="button"] { cursor: pointer; }
 jigsaw-xml .jigsaw-status:not(:empty) { padding: 4px 10px; }
 jigsaw-xml .jigsaw-status { color: var(--muted-text); }

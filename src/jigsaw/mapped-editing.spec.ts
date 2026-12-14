@@ -6,6 +6,7 @@ import { ComplexNode } from './document/elements/complex-node';
 import { JigsawEditor } from './jigsaw-editor';
 import { NodeConfiguration } from './node-config/node-configuration';
 import { parseXMLDocument } from './util/dom.util';
+import { DOMRenderer } from './renderer/dom-renderer';
 
 const schema = readFileSync(join(process.cwd(), 'public/recipe.xsd'), 'utf8');
 const config = {
@@ -54,6 +55,45 @@ const select = (node: ComplexNode, html: string, start: number, end: number) => 
 afterEach(() => {
   document.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
+});
+
+it('inserts an empty Cook, accepts a caret and text, and preserves save and undo', () => {
+  const editor = makeEditor(recipe('<paragraph>Hello</paragraph>'));
+  expect(editor.insertChild(editor.document.root, 'cook')).toBe(true);
+  const cook = editor.document.root.elementChildNodes.find((child) => child.name === 'cook')!;
+  expect(cook.childNodes).toHaveLength(0);
+  expect(xml(editor)).toContain('<cook/>');
+  const output = new DOMRenderer(editor.document).render(parseXMLDocument(
+    `<p> van <span class="cook"><?editor-id ${cook.uuid}?></span></p>`).documentElement, {
+    keydown: editor.handleDomEvent.bind(editor), input: editor.handleInput.bind(editor),
+    beforeInput: editor.handleBeforeInput.bind(editor), paste: editor.handlePaste.bind(editor),
+    compositionStart: editor.handleCompositionStart.bind(editor),
+    compositionEnd: editor.handleCompositionEnd.bind(editor),
+    editAttribute: jest.fn(), attributeLabel: () => '',
+  });
+  document.body.append(output);
+  const element = output.querySelector<HTMLElement>('.cook')!;
+  expect(element.getAttribute('contenteditable')).toBe('true');
+  expect(element.childNodes).toHaveLength(0);
+  element.focus();
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  expect(document.activeElement).toBe(element);
+  expect(editor.captureSelection()).toEqual({ id: cook.uuid, offset: 0 });
+  element.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'Carl', bubbles: true }));
+  element.append(document.createTextNode('Carl'));
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'Carl', bubbles: true }));
+  const saved = jest.fn();
+  editor.on('save', saved);
+  editor.save();
+  expect(saved).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.stringContaining('<cook>Carl</cook>') }));
+  editor.undo();
+  expect(xml(editor)).toContain('<cook/>');
+  editor.redo();
+  expect(xml(editor)).toContain('<cook>Carl</cook>');
+  expect(xml(editor)).not.toContain('<cook> van ');
 });
 
 it('wraps selected text, preserves inline elements and supports undo and redo', () => {

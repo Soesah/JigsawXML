@@ -89,8 +89,8 @@
 	<xsl:template match="cook|servings|preparation-time"/>
 
 	<xsl:template match="cook" mode="text">
-		<span>
-			<xsl:text> van </xsl:text>
+		<xsl:text> van </xsl:text>
+		<span class="cook">
 			<xsl:apply-templates select="node()"/>
 		</span>
 	</xsl:template>
