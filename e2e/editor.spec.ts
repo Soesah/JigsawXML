@@ -531,6 +531,20 @@ for (const processor of ['fallback', 'native'] as const) {
     test('shows configured attribute and element help without narrowing panel fields or losing selection', async ({ localPage: page }) => {
       await page.setViewportSize({ width: 320, height: 812 });
       await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"') });
+      await page.addStyleTag({ content: 'label { display: block; font-weight: 600; margin-bottom: .5rem; }' });
+      await page.locator('summary[aria-label="Editor menu"]').click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const settingsLabel = page.getByRole('dialog', { name: 'Settings' }).locator('label').filter({ hasText: 'Appearance' });
+      const settingsGeometry = await settingsLabel.evaluate(label => {
+        const range = document.createRange();
+        range.selectNodeContents(label.firstChild!);
+        const input = label.querySelector('select')!;
+        return {
+          gap: input.getBoundingClientRect().top - range.getBoundingClientRect().bottom,
+          weight: getComputedStyle(label).fontWeight,
+        };
+      });
+      await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).click();
       const category = page.getByRole('button', { name: 'Edit Category', exact: true });
       await category.click();
       const categoryMenu = page.getByRole('menu', { name: 'Edit Category' });
@@ -571,6 +585,17 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(before[2]!.width).toBeCloseTo(before[1]!.width, 1);
       const servingsLabel = await panel.locator('label').filter({ hasText: 'Servings' }).boundingBox();
       expect(servingsLabel!.y - (before[2]!.y + before[2]!.height)).toBeGreaterThanOrEqual(10);
+      const servingsGeometry = await servingsInput.evaluate(input => {
+        const label = input.closest('.jigsaw-attribute-field')!.querySelector('label')!;
+        const range = document.createRange();
+        range.selectNodeContents(label.querySelector('span')!);
+        return {
+          gap: input.getBoundingClientRect().top - range.getBoundingClientRect().bottom,
+          weight: getComputedStyle(label).fontWeight,
+        };
+      });
+      expect(servingsGeometry.gap).toBeCloseTo(settingsGeometry.gap, 1);
+      expect(servingsGeometry.weight).toBe(settingsGeometry.weight);
       const gap = async (control: Locator) => {
         const field = control.locator('xpath=ancestor::div[contains(@class, "jigsaw-attribute-field")][1]');
         const label = await field.locator('label').boundingBox();
