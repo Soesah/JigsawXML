@@ -32,7 +32,7 @@ typed keys and examples. Configured labels, help and XML content remain host-own
 
 Run `npm run serve` (or `yarn serve`) and open
 <http://localhost:8484/jigsaw-demo.html>. This
-standalone page gives the editor relative URLs for `public/jigsaw-demo-recipe.xml`,
+standalone page gives the editor relative URLs for `demo/public/jigsaw-demo-recipe.xml`,
 `recipe.xsd`, `recipe.xsl` and editor `config.json` through Vite; the host no
 longer fetches/parses them. It does not require the Go server or login.
 The toolbar's Save button displays the serialized XML below the editor rather
@@ -188,7 +188,7 @@ prefix in `name`. Supported inline roles are `bold`, `italic`, `underline`,
 roles appear. Unknown roles, malformed mappings and element names absent from
 the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
-`public/config.json` and `public/recipe.xsd` provide a working example.
+`demo/public/config.json` and `demo/public/recipe.xsd` provide a working example.
 
 Inline controls wrap nonempty selections across text and inline XML nodes within
 one uniquely mapped editable block, or unwrap selected portions of existing

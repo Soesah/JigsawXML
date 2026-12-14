@@ -10,8 +10,8 @@ const check = (xsd: Document, source: string) => validateDocument(xml(source), n
 
 describe('document schema validation', () => {
   it('accepts the shipped recipe demo against its schema', () => {
-    const xsd = xml(readFileSync('public/recipe.xsd', 'utf8'));
-    const document = readFileSync('public/jigsaw-demo-recipe.xml', 'utf8');
+    const xsd = xml(readFileSync('demo/public/recipe.xsd', 'utf8'));
+    const document = readFileSync('demo/public/jigsaw-demo-recipe.xml', 'utf8');
     expect(() => check(xsd, document)).not.toThrow();
   });
 

@@ -13,7 +13,7 @@ const types = {
 
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, 'http://127.0.0.1:4187').pathname;
-  const relative = publicFiles.has(path) ? `public${path}` :
+  const relative = publicFiles.has(path) ? `demo/public${path}` :
     path === '/e2e/fixture.html' || path.startsWith('/dist/lib/') ? path.slice(1) : null;
   const file = relative && resolve(root, relative);
   if (!file || !file.startsWith(`${root}${sep}`)) {

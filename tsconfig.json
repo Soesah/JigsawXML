@@ -11,5 +11,5 @@
     "types": ["vite/client", "jest", "node"],
     "lib": ["esnext", "dom", "dom.iterable"]
   },
-  "include": ["src/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"]
+  "include": ["src/**/*.ts", "demo/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"]
 }

@@ -1,4 +1,4 @@
-import '../index';
+import '../src/jigsaw/index';
 import './demo.less';
 
 const editor = document.querySelector('jigsaw-xml');

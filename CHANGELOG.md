@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Grouped demo source and fixtures under `demo/` without changing the demo's browser URLs.
 - Backspacing an empty sole text child can remove its schema-optional item and move the caret to the preceding item's last mapped field, without discarding other XML content.
 - Centralized editor translations and added per-instance locale and custom catalog APIs with live, non-destructive language switching.
 - Added lexical validation and lossless text editing for decimal, float, duration, dateTime, time and date attributes.
