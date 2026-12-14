@@ -670,6 +670,11 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
+  public canRemoveNode(node: ComplexNode): boolean {
+    const current = this.liveNode(node);
+    return !!current?.canBeRemoved();
+  }
+
   public removeNode(node: ComplexNode): boolean {
     const current = this.liveNode(node);
     if (!current) return false;

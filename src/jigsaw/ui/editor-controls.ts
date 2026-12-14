@@ -86,22 +86,12 @@ export class EditorControls {
       case 'inline': this.editor.applyInline(action.role); break;
       case 'block': this.editor.convertBlock(action.role, context); break;
       case 'insert': this.performContextAction(action); break;
+      case 'delete': this.performContextAction(action); break;
     }
   };
   private breadcrumbAction = (event: Event) => {
     event.stopPropagation();
-    const action = (event as CustomEvent<ContextAction>).detail;
-    const root = this.breadcrumbs.getRootNode();
-    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
-    const restoreFocus = this.breadcrumbs.contains(active);
-    this.performContextAction(action);
-    if (action.type !== 'attributes') {
-      this.breadcrumbs.render(this.editor, this.context ?? this.editor.document.root, this.locale);
-      if (restoreFocus) {
-        const current = this.breadcrumbs.querySelector<HTMLElement>('[aria-current]');
-        if (current) { current.tabIndex = -1; current.focus(); }
-      }
-    }
+    this.performContextAction((event as CustomEvent<ContextAction>).detail);
   };
 
   constructor(private readonly editor: JigsawEditor,
@@ -230,11 +220,20 @@ export class EditorControls {
   }
 
   private performContextAction(action: ContextAction): void {
-    if (action.type === 'attributes') this.openAttributes(action.target);
-    else if (action.type === 'insert') {
-      if (!this.editor.insertChild(action.target, action.name)) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
-    } else if (!this.editor.removeNode(action.target)) {
+    if (action.type === 'attributes') { this.openAttributes(action.target); return; }
+    const root = this.breadcrumbs.getRootNode();
+    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const restoreFocus = this.breadcrumbs.contains(active);
+    const target = this.editor.document.root.getComplexNode(action.target.uuid) ?? action.target;
+    if (action.type === 'insert') {
+      if (!this.editor.insertChild(target, action.name)) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
+    } else if (!this.editor.removeNode(target)) {
       this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
+    }
+    this.breadcrumbs.render(this.editor, this.context ?? this.editor.document.root, this.locale);
+    if (restoreFocus) {
+      const current = this.breadcrumbs.querySelector<HTMLElement>('[aria-current]');
+      if (current) { current.tabIndex = -1; current.focus(); }
     }
   }
 

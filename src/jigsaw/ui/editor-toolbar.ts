@@ -11,6 +11,7 @@ export type ToolbarAction =
   | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' }
   | { type: 'inline'; role: InlineRole }
   | { type: 'insert'; target: ComplexNode; name: string }
+  | { type: 'delete'; target: ComplexNode }
   | { type: 'block'; role: BlockRole | 'bulletList' | 'orderedList' };
 
 export class EditorToolbar extends HTMLElement {
@@ -89,22 +90,8 @@ export class EditorToolbar extends HTMLElement {
       button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.action({ type: 'find' }), false, 'search'));
     this.toolbar.append(history);
     const tools = node('div', undefined, 'jigsaw-toolbar-group');
-    const insert = node('details', undefined, 'jigsaw-menu');
-    insert.dataset.action = 'insert';
-    const insertSummary = node('summary');
-    insertSummary.append(createIcon('add'), node('span', this.label('Insert', 'Invoegen')));
-    insertSummary.setAttribute('aria-label', this.label('Insert', 'Invoegen'));
-    insertSummary.addEventListener('mousedown', (event) => event.preventDefault());
-    const insertActions = node('div', undefined, 'jigsaw-menu-actions');
-    insert.append(insertSummary, insertActions);
-    insert.addEventListener('toggle', () => { if (insert.open) positionMenu(insert); });
-    insert.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && insert.open) {
-        event.preventDefault(); event.stopPropagation();
-        insert.open = false; insertSummary.focus();
-      }
-    });
-    tools.append(insert);
+    tools.append(this.contextMenu('insert', this.label('Insert', 'Invoegen')),
+      this.contextMenu('delete', this.label('Delete', 'Verwijder')));
     const attributes = button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes');
     attributes.dataset.action = 'attributes';
     attributes.setAttribute('aria-expanded', 'false');
@@ -114,7 +101,32 @@ export class EditorToolbar extends HTMLElement {
     save.className = 'jigsaw-save';
     save.setAttribute('aria-label', this.label('Save', 'Opslaan'));
     this.toolbar.append(save);
+    this.toolbar.querySelectorAll<HTMLDetailsElement>('details').forEach((current) => {
+      current.querySelector('summary')?.addEventListener('click', () => {
+        if (!current.open) this.toolbar.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((other) => {
+          if (other !== current) other.open = false;
+        });
+      });
+    });
     this.replaceChildren(this.toolbar);
+  }
+
+  private contextMenu(type: 'insert' | 'delete', label: string): HTMLDetailsElement {
+    const menu = node('details', undefined, 'jigsaw-menu jigsaw-command-menu');
+    menu.dataset.action = type;
+    const summary = node('summary');
+    summary.append(createIcon(type === 'insert' ? 'add' : 'delete'), node('span', label));
+    summary.setAttribute('aria-label', label);
+    summary.addEventListener('mousedown', (event) => event.preventDefault());
+    menu.append(summary, node('div', undefined, 'jigsaw-menu-actions'));
+    menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
+    menu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault(); event.stopPropagation();
+        menu.open = false; summary.focus();
+      }
+    });
+    return menu;
   }
 
   setAttributesOpen(open: boolean): void {
@@ -126,10 +138,11 @@ export class EditorToolbar extends HTMLElement {
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {
+    const targets = context.getPath().reverse();
     const insert = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="insert"]');
     const insertActions = insert?.querySelector<HTMLElement>('.jigsaw-menu-actions');
     if (insert && insertActions) {
-      const entries = context.getPath().reverse().flatMap((target) =>
+      const entries = targets.flatMap((target) =>
         editor.getInsertableNames(target).map((name) => ({ target, name })));
       const signature = JSON.stringify(entries.map(({ target, name }) => [target.uuid, name]));
       if (insertActions.dataset.entries !== signature) {
@@ -144,6 +157,26 @@ export class EditorToolbar extends HTMLElement {
       }
       insert.hidden = !entries.length;
       if (insert.hidden) insert.open = false;
+    }
+    const remove = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="delete"]');
+    const removeActions = remove?.querySelector<HTMLElement>('.jigsaw-menu-actions');
+    if (remove && removeActions) {
+      const entries = targets.filter((target) => editor.canRemoveNode(target));
+      const signature = JSON.stringify(entries.map((target) => target.uuid));
+      if (removeActions.dataset.entries !== signature) {
+        removeActions.replaceChildren(...entries.map((target) => {
+          const label = editor.nodeConfig.getNodePrettyName(target.name);
+          const control = button(label, () => {
+            remove.open = false;
+            this.action({ type: 'delete', target });
+          }, true, 'delete', true);
+          control.dataset.contextAction = 'delete';
+          return control;
+        }));
+        removeActions.dataset.entries = signature;
+      }
+      remove.hidden = !entries.length;
+      if (remove.hidden) remove.open = false;
     }
     this.toolbar.querySelectorAll<HTMLButtonElement>('[data-inline]').forEach((control) => {
       const role = control.dataset.inline as InlineRole;

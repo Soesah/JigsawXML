@@ -420,6 +420,56 @@ it('inserts a schema-valid ingredient from the toolbar without losing the target
   controls.dispose();
 });
 
+it('lists only schema-removable toolbar targets and preserves deletion history', () => {
+  const { controls, editor, host, documentModel } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient>' +
+    '<ingredient><name>Pepper</name></ingredient></ingredients></recipe>');
+  const menu = host.querySelector<HTMLDetailsElement>('[data-action="delete"]')!;
+  controls.setContext(documentModel.root.firstElementChild);
+  expect(menu.hidden).toBe(true);
+  expect(host.querySelector('[aria-label="Delete title"]')).toBeNull();
+  controls.setContext(documentModel.root.elementChildNodes[1].firstElementChild.firstElementChild);
+  expect(menu.hidden).toBe(false);
+  expect(Array.from(menu.querySelectorAll('button')).map((button) => button.textContent))
+    .toEqual(['Ingredient', 'Ingredients']);
+  menu.querySelector<HTMLButtonElement>('[aria-label="Ingredient"]')!.click();
+  expect(documentModel.root.elementChildNodes[1].elementChildNodes).toHaveLength(1);
+  expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('Ingredients');
+  controls.setContext(documentModel.root.elementChildNodes[1].firstElementChild.firstElementChild);
+  expect(menu.querySelector('[aria-label="Ingredient"]')).toBeNull();
+  expect(host.querySelector('.jigsaw-breadcrumbs [aria-label="Delete Ingredient"]')).toBeNull();
+  editor.undo();
+  expect(documentModel.root.elementChildNodes[1].elementChildNodes).toHaveLength(2);
+  editor.redo();
+  expect(documentModel.root.elementChildNodes[1].elementChildNodes).toHaveLength(1);
+  controls.dispose();
+});
+
+it('revalidates a stale Delete action against minOccurs and hides refused context actions', () => {
+  const { controls, editor, host, documentModel } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient>' +
+    '<ingredient><name>Pepper</name></ingredient></ingredients></recipe>');
+  const ingredients = documentModel.root.elementChildNodes[1];
+  const first = ingredients.firstElementChild;
+  controls.setContext(first.firstElementChild);
+  const stale = host.querySelector<HTMLButtonElement>('[data-action="delete"] [aria-label="Ingredient"]')!;
+  expect(editor.removeNode(ingredients.elementChildNodes[1])).toBe(true);
+  const report = jest.fn();
+  editor.on('editError', report);
+  stale.click();
+  expect(ingredients.elementChildNodes).toHaveLength(1);
+  expect(report).toHaveBeenCalledWith(expect.objectContaining({ data: expect.stringContaining('Deletion is no longer allowed') }));
+  const content = document.createElement('div');
+  const rendered = document.createElement('span');
+  rendered.style.display = 'inline';
+  rendered.dataset.editorNodeId = first.firstElementChild.uuid;
+  content.append(rendered); host.append(content); controls.connect(content);
+  rendered.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  expect(host.querySelector('.jigsaw-context-menu [aria-label="Delete Ingredient"]')).toBeNull();
+  expect(host.querySelector('.jigsaw-context-menu [aria-label="Delete Ingredients"]')).not.toBeNull();
+  controls.dispose();
+});
+
 it.each([['inline', true], ['block', false]])(
   'includes grandparent context actions only for %s content', (display, includeGrandparent) => {
     const { controls, host, documentModel } = recipeControls(

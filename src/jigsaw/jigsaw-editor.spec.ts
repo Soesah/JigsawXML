@@ -895,10 +895,15 @@ describe('Jigsaw editor regressions', () => {
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
     Object.assign(editor, { document: doc, subscribers: [] });
     expect(editor.getInsertableNames(doc.root)).toContain('p');
+    expect(editor.canRemoveNode(doc.root)).toBe(false);
+    expect(editor.canRemoveNode(doc.root.firstElementChild)).toBe(false);
     expect(editor.insertChild(doc.root, 'p')).toBe(true);
     expect(editor.getInsertableNames(doc.root)).not.toContain('p');
     expect(editor.insertChild(doc.root, 'p')).toBe(false);
-    expect(editor.removeNode(doc.root.firstElementChild)).toBe(true);
+    const removed = doc.root.firstElementChild;
+    expect(editor.canRemoveNode(removed)).toBe(true);
+    expect(editor.removeNode(removed)).toBe(true);
+    expect(editor.canRemoveNode(removed)).toBe(false);
     expect(editor.removeNode(doc.root.firstElementChild)).toBe(false);
 
     const recipe = new ComplexDocument(

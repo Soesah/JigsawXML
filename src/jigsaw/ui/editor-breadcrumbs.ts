@@ -23,7 +23,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   for (const name of editor.getInsertableNames(target)) {
     add(`${label('Add:', 'Voeg toe:')} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });
   }
-  if (target.canBeRemoved()) {
+  if (editor.canRemoveNode(target)) {
     add(`${label('Delete', 'Verwijder')} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target });
   }
 }

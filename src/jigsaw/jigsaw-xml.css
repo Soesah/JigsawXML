@@ -56,7 +56,7 @@ jigsaw-xml .jigsaw-dialogs button, jigsaw-xml .jigsaw-menu summary {
 jigsaw-xml .jigsaw-toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }
 jigsaw-xml .jigsaw-toolbar .jigsaw-menu-actions button { display: flex; width: 100%; justify-content: flex-start; gap: 8px; text-align: start; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-toolbar svg { display: block; width: 18px; height: 18px; flex: none; }
-jigsaw-xml .jigsaw-toolbar [data-action="insert"] summary { display: flex; align-items: center; gap: 4px; }
+jigsaw-xml .jigsaw-toolbar .jigsaw-command-menu summary { display: flex; align-items: center; gap: 4px; }
 jigsaw-xml .jigsaw-toolbar .jigsaw-save { margin-inline-start: auto; gap: 4px; color: white; background: var(--confirm); border-color: var(--confirm); }
 jigsaw-xml .jigsaw-toolbar .jigsaw-save:hover:not(:disabled) { background: var(--confirm-hover); }
 jigsaw-xml .jigsaw-brand-menu { margin-inline-end: 6px; }
@@ -108,7 +108,7 @@ jigsaw-xml .jigsaw-context-group + .jigsaw-context-group {
 }
 jigsaw-xml .jigsaw-context-menu button { overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-context-menu button:focus-visible { outline-offset: -2px; }
-jigsaw-xml .jigsaw-context-menu [data-context-action="delete"] { color: var(--error); }
+jigsaw-xml :is(.jigsaw-toolbar, .jigsaw-context-menu) [data-context-action="delete"] { color: var(--error); }
 jigsaw-xml .jigsaw-menu-actions button, jigsaw-xml .jigsaw-context-menu button {
   display: flex; align-items: center; gap: 8px; width: 100%; text-align: start;
 }
