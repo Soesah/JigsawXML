@@ -99,8 +99,8 @@ element to a uniquely mapped HTML element with unchanged text and children.
 Inline controls wrap a nonempty selection within one XML text node, or unwrap
 supported selections within existing mapped elements without attributes.
 Unsafe selections and unwrapping elements with attributes are rejected rather
-than losing XML. Block controls convert a
-compatible selected block or wrap it as one list item when the schema permits;
+than losing XML; cross-node selections are not generally supported. Block
+controls convert a compatible selected block or wrap it as one list item when the schema permits;
 they do not convert or unwrap existing lists. Conversion is disabled for
 elements with attributes or when required content cannot be preserved. Every
 operation rechecks current schema constraints and is undoable.

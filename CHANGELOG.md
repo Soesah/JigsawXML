@@ -1,0 +1,51 @@
+# Changelog
+
+This is a summary of milestones visible in the retained Git history, not a
+complete record of the original application or a list of published releases.
+Dates are commit dates, not release dates.
+
+## 2026-12-14 — Standalone editor and demo
+
+- Prepared a standalone Vue 3/Vite repository, library build and recipe demo.
+  The demo displays saved XML but does not persist it.
+- Added an XSLT 1.0 polyfill fallback for browsers without native
+  `XSLTProcessor`; the fallback requires WebAssembly and is not a replacement
+  for all stylesheet features.
+- Adapted the interface with JigsawMD-inspired menus, settings, document
+  information, word count and configurable labels and help.
+- Added schema-mapped text formatting and list controls, contextual insertion
+  and deletion, breadcrumb and document context menus, and an attribute dialog.
+  Optional editable attributes can be removed; rendered recipe summary values
+  can open the corresponding attribute.
+- Added guarded splitting for nested list items and configured structured
+  items such as ingredients, and safe toggling of inline formatting.
+
+## 2026-12-09–10 — Model and schema work
+
+- Improved the standalone editor's text and structural editing, undo/redo
+  and save handling.
+- Preserved XML namespace information and added support for inherited
+  particles and attributes from named `complexContent/extension` base types.
+
+## Earlier retained history
+
+- **2019:** Began the schema parser, XSL rendering and node identification;
+  introduced the complex document model, node labels and Vue plugin.
+- **2020–2023:** Continued complex-content and schema parser work, recursion
+  handling, Vue 3 migration and tests.
+- **2024–2026:** Updated dependencies and replaced the former Axios helper
+  with fetch before the later standalone work.
+
+The extracted history was filtered to editor-related paths and selected demo
+assets, with rewritten commit identities and hashes and flattened merge
+topology. It is not the full original history; historical revisions may not
+build alone.
+
+## Current boundaries
+
+Schema support is partial, and editing operations are rejected when Jigsaw
+cannot preserve the XML safely. Browser fallback support, external XSLT
+resources, XSD constructs, selections, formatting boundaries and XML
+round-tripping have important limits documented in the
+[editor guide](src/jigsaw/readme.md). The repository has no project-wide
+license selected and the package is private.
