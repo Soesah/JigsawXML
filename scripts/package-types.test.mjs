@@ -6,18 +6,18 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { verifyPackage } from './release.mjs';
 
-test('the actual tarball contains runtime assets and usable node/bundler declarations', () => {
+test('the installed tarball supports strict side-effect, named and CSS imports in common resolution modes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'jigsaw-xml-package-'));
   try {
     const [packed] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', dir], { encoding: 'utf8' }));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
+    execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--offline',
+      '--package-lock=false', join(dir, packed.filename)], { cwd: dir, stdio: 'pipe' });
     const packageDir = join(dir, 'node_modules', '@soesah', 'jigsaw-xml');
-    mkdirSync(packageDir, { recursive: true });
-    execFileSync('tar', ['-xzf', join(dir, packed.filename), '-C', packageDir, '--strip-components=1']);
     const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
     verifyPackage(manifest, packed);
     writeFileSync(join(dir, 'consumer.ts'), `
-      import '@soesah/jigsaw-xml/style.css';
-      import { JigsawXML, JigsawElement, type JigsawSaveDetail, type JigsawErrorDetail } from '@soesah/jigsaw-xml';
+      import { JigsawXML, JigsawElement, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration } from '@soesah/jigsaw-xml';
       const editor: JigsawXML = document.createElement('jigsaw-xml');
       const legacy: JigsawElement = editor;
       editor.xml = '<doc/>';
@@ -25,13 +25,21 @@ test('the actual tarball contains runtime assets and usable node/bundler declara
       editor.stylesheet = '<stylesheet/>';
       editor.addEventListener('save', event => { const detail: JigsawSaveDetail = event.detail; console.log(detail.xml); });
       editor.addEventListener('error', event => { const detail: JigsawErrorDetail = event.detail; console.log(detail.phase); });
+      const config: EditorConfiguration = { nodes: [{ node: 'doc', name: 'Document', attributes: [
+        { attribute: 'id', name: 'ID', index: 0, values: [{ name: 'One', value: 1 }] }
+      ] }] };
+      editor.config = config;
+      // @ts-expect-error XML is a string, not an untyped property.
+      editor.xml = 42;
     `);
-    for (const moduleResolution of ['node', 'bundler']) {
+    writeFileSync(join(dir, 'side-effect.ts'), `import '@soesah/jigsaw-xml';\n`);
+    writeFileSync(join(dir, 'css.ts'), `import '@soesah/jigsaw-xml/style.css';\n`);
+    for (const moduleResolution of ['node', 'bundler', 'Node16', 'NodeNext']) {
       execFileSync(process.execPath, [
-        resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
-        '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', moduleResolution,
-        join(dir, 'consumer.ts'),
-      ], { stdio: 'pipe' });
+        resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--noUncheckedSideEffectImports',
+        '--target', 'ES2022', '--module', moduleResolution.startsWith('Node') ? moduleResolution : 'ESNext',
+        '--moduleResolution', moduleResolution, join(dir, 'consumer.ts'), join(dir, 'side-effect.ts'), join(dir, 'css.ts'),
+      ], { stdio: 'pipe', encoding: 'utf8' });
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

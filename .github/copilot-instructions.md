@@ -108,6 +108,10 @@ repository URL and documented imports consistent. Build declarations from the
 public entry point and clean only `dist/types` before emitting; never package
 stale Vue or test declarations. After building, `npm run test:release` mocks
 publication and verifies the actual tarball and consumer type resolution.
+Keep declaration-relative imports ESM-compatible and the CSS subpath typed.
+The package regression installs its tarball offline in an isolated consumer and
+checks strict side-effect/named/CSS imports with `noUncheckedSideEffectImports`
+and node/bundler/Node16/NodeNext resolution, without `skipLibCheck`.
 
 `.github/workflows/ci-release.yml` is the single CI/release pipeline. Preserve
 the checked artifact/commit boundary, main-only publishing, pinned actions,

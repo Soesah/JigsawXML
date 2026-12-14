@@ -53,6 +53,14 @@ Include `dist/lib/jigsaw.css` as well as importing the component. The editor loa
 `xslt-polyfill` only when native XSLT is unavailable.
 Neither the component nor its build tooling requires a UI framework.
 
+TypeScript consumers can use `import '@soesah/jigsaw-xml'` for registration,
+named imports such as `import { JigsawXML } from '@soesah/jigsaw-xml'`, and
+`import '@soesah/jigsaw-xml/style.css'` for styling. The packed package includes
+declarations for strict `node`, `bundler`, `Node16` and `NodeNext` resolution,
+including `noUncheckedSideEffectImports`; no ambient wildcard CSS shim or
+`skipLibCheck` workaround is needed. This is a browser-only ESM package, not a
+CommonJS or server-side DOM implementation.
+
 ### Browser tests
 
 ```sh

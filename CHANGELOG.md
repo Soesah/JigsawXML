@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Fixed strict TypeScript registration/CSS imports and Node16/NodeNext declaration resolution; added clean tarball-install consumer regressions across four resolution modes.
 - Added direct editing of exact mapped attribute displays, including configured selects, invalid-draft protection, composition, caret-aware undo/redo and keyboard save; transformed/ambiguous displays retain the panel fallback.
 - Preserved stylesheet-root namespace bindings used only in XPath expressions when Firefox enriches XSLT.
 - Added namespace-aware attribute panel `index` configuration with stable, display-only ordering; XML attribute order remains unchanged.

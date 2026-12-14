@@ -14,15 +14,16 @@
   "types": "./dist/types/index.d.ts",
   "exports": {
     ".": { "types": "./dist/types/index.d.ts", "import": "./dist/lib/jigsaw.js" },
-    "./style.css": "./dist/lib/jigsaw.css"
+    "./style.css": { "types": "./dist/types/style.d.ts", "default": "./dist/lib/jigsaw.css" }
   },
+  "typesVersions": { "*": { "style.css": ["dist/types/style.d.ts"] } },
   "files": ["dist/lib", "dist/types", "README.md"],
   "scripts": {
     "serve": "vite --host 127.0.0.1",
     "build": "npm run build:demo && npm run build:lib && npm run build:types",
     "build:demo": "vite build",
     "build:lib": "vite build --config vite.lib.config.mts",
-    "build:types": "node scripts/clean-types.mjs && tsc -p tsconfig.build.json --declaration --emitDeclarationOnly --outDir dist/types",
+    "build:types": "node scripts/clean-types.mjs && node scripts/build-types.mjs",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
     "test:e2e": "playwright test",

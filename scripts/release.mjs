@@ -27,7 +27,7 @@ export function verifyPackage(manifest, packed) {
   const release = releaseVersion(manifest.version);
   const files = new Map(packed.files.map(file => [file.path, file.size]));
   for (const required of [
-    'dist/lib/jigsaw.js', 'dist/lib/jigsaw.css', 'dist/types/index.d.ts', 'dist/types/jigsaw-xml.d.ts',
+    'dist/lib/jigsaw.js', 'dist/lib/jigsaw.css', 'dist/types/index.d.ts', 'dist/types/jigsaw-xml.d.ts', 'dist/types/style.d.ts',
     'dist/lib/xslt-polyfill.min.js', 'dist/lib/LICENSES/xslt-polyfill-LICENSE',
     'dist/lib/LICENSES/JigsawMD-LICENSE', 'dist/lib/LICENSES/Ubuntu-Font-LICENSE',
     'dist/lib/LICENSES/Ubuntu-Font-NOTICE', 'LICENSE', 'README.md',
