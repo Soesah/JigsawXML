@@ -14,7 +14,10 @@ jigsaw-xml {
   --warning-background: #fff3e0; --warning-border: #b85b00; --warning-text: #703800;
   --error-background: #ffebe9;
   --document-focus: #17430e;
-  position: relative; display: block; color: var(--foreground); background: var(--background);
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(min(220px, 30vh), 1fr) auto;
+  box-sizing: border-box; max-height: 100vh; max-height: 100dvh;
+  color: var(--foreground); background: var(--background);
   border: 1px solid var(--border); border-radius: 8px; font: 400 14px/1.5 "JigsawMD Ubuntu", system-ui, sans-serif;
 }
 jigsaw-xml[data-color-scheme="dark"] {
@@ -78,7 +81,12 @@ jigsaw-xml button:focus-visible, jigsaw-xml input:focus-visible, jigsaw-xml sele
 jigsaw-xml summary:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-jigsaw-xml .jigsaw-content { min-height: 220px; padding: 16px; overflow-wrap: anywhere; }
+jigsaw-xml > .jigsaw-controls { grid-column: 1; grid-row: 1; }
+jigsaw-xml > .jigsaw-content { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: auto; }
+jigsaw-xml > jigsaw-editor-breadcrumbs { grid-column: 1; grid-row: 3; min-width: 0; }
+jigsaw-xml > .jigsaw-dialogs { grid-column: 1; grid-row: 2; height: 0; z-index: 20; pointer-events: none; }
+jigsaw-xml > .jigsaw-dialogs :is(dialog, .jigsaw-context-menu) { pointer-events: auto; }
+jigsaw-xml .jigsaw-content { padding: 16px; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-content > :first-child { margin-top: 0; }
 jigsaw-xml .jigsaw-content img { max-width: 100%; }
 jigsaw-xml .jigsaw-content :is([data-editor-node-id][contenteditable="true"], .jigsaw-direct-attribute):focus {
@@ -131,19 +139,12 @@ jigsaw-xml .jigsaw-menu-actions button, jigsaw-xml .jigsaw-context-menu button {
   display: flex; align-items: center; gap: 8px; width: 100%; text-align: start;
 }
 jigsaw-xml .jigsaw-menu-actions svg, jigsaw-xml .jigsaw-context-menu svg { width: 18px; height: 18px; flex: none; }
-jigsaw-xml[data-attributes-open] {
-  display: grid; grid-template-columns: minmax(0, 1fr); align-items: start;
-}
-jigsaw-xml[data-attributes-open] > .jigsaw-controls { grid-column: 1; grid-row: 1; }
-jigsaw-xml[data-attributes-open] > .jigsaw-content { grid-column: 1; grid-row: 2; min-width: 0; }
-jigsaw-xml[data-attributes-open] > jigsaw-editor-breadcrumbs { grid-column: 1; grid-row: 3; min-width: 0; }
 jigsaw-xml[data-attributes-open] > .jigsaw-dialogs {
-  grid-column: 1; grid-row: 2; min-width: 0; width: min(340px, calc(100% - 24px));
+  min-width: 0; min-height: 0; height: auto; width: min(340px, calc(100% - 24px));
   align-self: stretch; justify-self: end; z-index: 20; pointer-events: none;
 }
-jigsaw-xml[data-attributes-open] > .jigsaw-dialogs :is(dialog, .jigsaw-context-menu) { pointer-events: auto; }
 jigsaw-xml .jigsaw-attribute-panel {
-  position: sticky; top: 0; max-height: 100vh; overflow: auto; padding: 20px;
+  position: sticky; top: 0; max-height: 100%; overflow: auto; padding: 20px;
   box-sizing: border-box; color: var(--foreground); background: var(--background); pointer-events: auto;
   border: 1px solid var(--border-subtle); box-shadow: 0 4px 12px #0005;
 }

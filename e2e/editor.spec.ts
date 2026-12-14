@@ -1211,6 +1211,44 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('limits editor height and independently scrolls the document and attributes panel', async ({ localPage: page }) => {
+      await page.setViewportSize({ width: 320, height: 480 });
+      await mount(page);
+      const host = page.locator('jigsaw-xml');
+      const content = host.locator('.jigsaw-content');
+      const toolbar = host.locator('.jigsaw-toolbar');
+      const breadcrumbs = host.locator('.jigsaw-breadcrumbs');
+      const initial = await host.evaluate(element => ({
+        height: element.getBoundingClientRect().height,
+        content: element.querySelector<HTMLElement>('.jigsaw-content')!.clientHeight,
+        scroll: element.querySelector<HTMLElement>('.jigsaw-content')!.scrollHeight,
+      }));
+      expect(initial.height).toBeLessThanOrEqual(480);
+      expect(initial.scroll).toBeGreaterThan(initial.content);
+      const toolbarBox = await toolbar.boundingBox();
+      const breadcrumbBox = await breadcrumbs.boundingBox();
+      await content.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      expect(await content.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+      expect((await toolbar.boundingBox())!.y).toBeCloseTo(toolbarBox!.y, 1);
+      expect((await breadcrumbs.boundingBox())!.y).toBeCloseTo(breadcrumbBox!.y, 1);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const panelGeometry = await panel.evaluate(element => ({
+        height: element.getBoundingClientRect().height,
+        scroll: element.scrollHeight,
+        contentHeight: element.closest('jigsaw-xml')!.querySelector('.jigsaw-content')!.getBoundingClientRect().height,
+      }));
+      expect(panelGeometry.height).toBeLessThanOrEqual(panelGeometry.contentHeight);
+      expect(panelGeometry.scroll).toBeGreaterThan(panelGeometry.height);
+      await panel.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      expect(await panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+      await expect(panel.getByLabel('URL name', { exact: true })).toBeVisible();
+      await panel.getByLabel('URL name', { exact: true }).fill('short-window');
+      expect(await save(page)).toContain('slug="short-window"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('slug="tomato-soup"');
+    });
+
     test('initializes an absent integer through its presence control', async ({ localPage: page }) => {
       await mount(page);
       const step = page.locator('.jigsaw-content li.step[contenteditable="true"]').nth(1);
