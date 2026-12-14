@@ -53,6 +53,18 @@ export class EditorBreadcrumbs extends HTMLElement {
       details.addEventListener('toggle', () => { if (details.open) positionMenu(details); });
       this.nav.append(details);
     });
+    if (context.schema.isComplexType && !context.mixed && !context.elementChildNodes.length &&
+        !context.acceptsChildren(context.childNodes)) {
+      for (const name of editor.getInsertableNames(context)) {
+        const label = locale === 'nl' ? 'Voeg toe:' : 'Add:';
+        const add = button(`${label} ${editor.nodeConfig.getNodePrettyName(name)}`, () => {
+          this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', {
+            detail: { type: 'insert', target: context, name }, bubbles: true, composed: true,
+          }));
+        }, true, 'add', true);
+        this.nav.append(add);
+      }
+    }
     if (!this.contains(this.nav)) this.append(this.nav);
   }
 }

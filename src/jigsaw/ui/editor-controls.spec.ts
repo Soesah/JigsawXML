@@ -207,6 +207,63 @@ it('hides unusable mappings and block styles until a conversion is available', (
   controls.dispose();
 });
 
+const recipeSchema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="recipe"><xs:complexType><xs:sequence>
+    <xs:element ref="title"/><xs:element ref="ingredients" minOccurs="0"/>
+  </xs:sequence></xs:complexType></xs:element>
+  <xs:element name="title" type="xs:string"/>
+  <xs:element name="ingredients"><xs:complexType><xs:sequence>
+    <xs:element ref="ingredient" maxOccurs="unbounded"/>
+  </xs:sequence></xs:complexType></xs:element>
+  <xs:element name="ingredient"><xs:complexType><xs:sequence>
+    <xs:element ref="name"/>
+  </xs:sequence></xs:complexType></xs:element>
+  <xs:element name="name" type="xs:string"/>
+</xs:schema>`;
+
+function recipeControls(xml: string) {
+  const documentModel = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(recipeSchema));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, {
+    document: documentModel, subscribers: [],
+    nodeConfig: new NodeConfiguration([{ node: 'ingredients', name: 'Ingredients' },
+      { node: 'ingredient', name: 'Ingredient' }, { node: 'recipe', name: 'Recipe' }]),
+  });
+  const controls = new EditorControls(editor);
+  const host = document.createElement('div');
+  host.append(controls.element, controls.breadcrumbs, controls.dialogs);
+  document.body.append(host);
+  editor.on('changedFocus', (event) => controls.setContext(event.data));
+  editor.on('changedDocument', () => controls.update());
+  editor.on('changedHistory', () => controls.update());
+  return { editor, controls, host, documentModel };
+}
+
+it('refreshes focused breadcrumbs after deleting ingredients', () => {
+  const { controls, host, documentModel } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient></ingredients></recipe>');
+  controls.setContext(documentModel.root.elementChildNodes[1].firstElementChild);
+  const remove = host.querySelector<HTMLButtonElement>('[aria-label="Delete Ingredients"]')!;
+  remove.focus();
+  remove.click();
+  expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('Recipe');
+  expect(host.querySelector('[aria-label="Delete Ingredients"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Add: Ingredients"]')).not.toBeNull();
+  expect(document.activeElement?.textContent).toBe('Recipe');
+  controls.dispose();
+});
+
+it('offers a direct schema-valid add action when an empty ingredients section opens', () => {
+  const { controls, host, documentModel } = recipeControls('<recipe><title>Food</title><ingredients/></recipe>');
+  expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('Ingredients');
+  const add = host.querySelector<HTMLButtonElement>('.jigsaw-breadcrumbs > button[aria-label="Add: Ingredient"]')!;
+  expect(add).not.toBeNull();
+  add.click();
+  expect(documentModel.root.elementChildNodes[1].firstElementChild.name).toBe('ingredient');
+  expect(documentModel.root.elementChildNodes[1].firstElementChild.firstElementChild.name).toBe('name');
+  controls.dispose();
+});
+
 it('restores the logical selection when a document render replaces the selected node', () => {
   const restore = jest.fn(() => true);
   const { controls, documentModel, paragraph, host } = setup(restore);

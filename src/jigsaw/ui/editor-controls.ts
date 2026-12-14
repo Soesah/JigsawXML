@@ -83,7 +83,18 @@ export class EditorControls {
   };
   private breadcrumbAction = (event: Event) => {
     event.stopPropagation();
-    this.performContextAction((event as CustomEvent<ContextAction>).detail);
+    const action = (event as CustomEvent<ContextAction>).detail;
+    const root = this.breadcrumbs.getRootNode();
+    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const restoreFocus = this.breadcrumbs.contains(active);
+    this.performContextAction(action);
+    if (action.type !== 'attributes') {
+      this.breadcrumbs.render(this.editor, this.context ?? this.editor.document.root, this.locale);
+      if (restoreFocus) {
+        const current = this.breadcrumbs.querySelector<HTMLElement>('[aria-current]');
+        if (current) { current.tabIndex = -1; current.focus(); }
+      }
+    }
   };
 
   constructor(private readonly editor: JigsawEditor,
@@ -93,6 +104,16 @@ export class EditorControls {
     this.toolbar.addEventListener('jigsaw-toolbar-action', this.toolbarAction);
     this.breadcrumbs.addEventListener('jigsaw-context-action', this.breadcrumbAction);
     this.element.append(this.toolbar, this.status, this.error);
+    const incomplete = (current: ComplexNode): ComplexNode | null => {
+      if (current.schema.isComplexType && !current.mixed && !current.elementChildNodes.length &&
+          !current.acceptsChildren(current.childNodes) && this.editor.getInsertableNames(current).length) return current;
+      for (const child of current.elementChildNodes) {
+        const result = incomplete(child);
+        if (result) return result;
+      }
+      return null;
+    };
+    this.context = incomplete(editor.document.root);
     this.build();
   }
 
