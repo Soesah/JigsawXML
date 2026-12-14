@@ -100,3 +100,20 @@ without a host root helper. Synthetic composition events are useful regression
 coverage but do not establish native OS IME compatibility; state this limitation.
 Update focused tests, README/editor guide and changelog alongside behavior or API
 changes. Never push or deploy as validation.
+
+## Packaging and releases
+
+The public package is `@soesah/jigsaw-xml`. Keep its manifest, lockfile,
+repository URL and documented imports consistent. Build declarations from the
+public entry point and clean only `dist/types` before emitting; never package
+stale Vue or test declarations. After building, `npm run test:release` mocks
+publication and verifies the actual tarball and consumer type resolution.
+
+`.github/workflows/ci-release.yml` is the single CI/release pipeline. Preserve
+the checked artifact/commit boundary, main-only publishing, pinned actions,
+job-scoped permissions, npm trusted publishing and explicit partial-release
+recovery. Never publish from PR/develop checks, rebuild a different tarball in
+the publishing job, add registry credentials to source, or run the real
+`publish` command as a test. Keep external setup and recovery instructions in
+the README accurate. Changing publishing identity, destinations or visibility
+requires explicit approval.

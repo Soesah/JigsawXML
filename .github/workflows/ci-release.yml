@@ -1,0 +1,116 @@
+name: CI and release
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA of the original main release to recover
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  checks:
+    name: Build, unit and browser checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Validate recovery input
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ github.ref }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ "$REF" == refs/heads/main && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "Recovery must run on main with a full lowercase commit SHA." >&2
+            exit 1
+          }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.commit || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify commit
+        id: commit
+        env:
+          EVENT: ${{ github.event_name }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            [[ "$sha" == "$COMMIT" ]]
+            git merge-base --is-ancestor "$sha" origin/main
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:release
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:e2e
+      - name: Pack and verify
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          npm pack --json --pack-destination "$RUNNER_TEMP/package" > "$RUNNER_TEMP/package/pack.json"
+          cp package.json "$RUNNER_TEMP/package/package.json"
+          node scripts/release.mjs check "$RUNNER_TEMP/package/package.json" "$RUNNER_TEMP/package/pack.json" "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: checked-package
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: failure()
+        with:
+          name: playwright-results
+          path: node_modules/.cache/playwright-results/
+          retention-days: 7
+
+  release:
+    name: Release and publish
+    needs: checks
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: jigsaw-xml-release
+      queue: max
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Verify npm supports trusted publishing
+        run: |
+          npm --version
+          node -e "const [major, minor, patch] = process.argv[1].split('.').map(Number); if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) process.exit(1)" "$(npm --version)"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked-package
+          path: ${{ runner.temp }}/package
+      - name: Check destinations and publish missing package versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.checks.outputs.commit }}
+          RECOVERY: ${{ github.event_name == 'workflow_dispatch' }}
+        run: node scripts/release.mjs publish "$RUNNER_TEMP/package/package.json" "$RUNNER_TEMP/package/pack.json" "$RUNNER_TEMP/package"
