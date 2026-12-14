@@ -114,6 +114,6 @@ context and are not guaranteed to build independently.
 
 The editor is licensed under the [MIT License](LICENSE). The JigsawMD-derived
 assets retain their MIT notice in `src/jigsaw/assets/JigsawMD-LICENSE`; the
-bundled XSLT polyfill is BSD-3-Clause, with its notice in
+Ubuntu font retains its licence and notice in `src/jigsaw/assets`; the bundled XSLT polyfill is BSD-3-Clause, with its notice in
 `third-party/xslt-polyfill-LICENSE`. Installed dependencies carry their own
 licenses in `node_modules`.

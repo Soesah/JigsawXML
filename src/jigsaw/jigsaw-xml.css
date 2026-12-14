@@ -1,3 +1,8 @@
+@font-face {
+  font-family: "JigsawMD Ubuntu";
+  src: url("./assets/ubuntu-regular.woff2") format("woff2");
+  font-style: normal; font-weight: 400; font-display: swap;
+}
 jigsaw-xml {
   --foreground: #24292f; --background: #fff; --surface: #f6f8fa; --border: #b8c2cc;
   --border-subtle: #d5dce3; --input-border: #8c959f; --hover: #e6ebf0;
@@ -5,7 +10,7 @@ jigsaw-xml {
   --confirm: #3b7718; --confirm-hover: #306011; --input-background: #fff8be;
   --input-foreground: #24292f; --muted-text: #57606a; --error: #b42318;
   display: block; color: var(--foreground); background: var(--background);
-  border: 1px solid var(--border); border-radius: 8px; font: 400 14px/1.5 system-ui, sans-serif;
+  border: 1px solid var(--border); border-radius: 8px; font: 400 14px/1.5 "JigsawMD Ubuntu", system-ui, sans-serif;
 }
 jigsaw-xml[data-color-scheme="dark"] {
   --foreground: #e6edf3; --background: #0d1117; --surface: #161b22;
@@ -40,7 +45,7 @@ jigsaw-xml .jigsaw-dialogs button, jigsaw-xml .jigsaw-menu summary {
   border: 1px solid transparent; border-radius: 5px; cursor: pointer;
 }
 jigsaw-xml .jigsaw-toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }
-jigsaw-xml .jigsaw-toolbar .jigsaw-menu-actions button { display: flex; width: 100%; justify-content: flex-start; text-align: start; }
+jigsaw-xml .jigsaw-toolbar .jigsaw-menu-actions button { display: flex; width: 100%; justify-content: flex-start; gap: 8px; text-align: start; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-toolbar svg { display: block; width: 18px; height: 18px; flex: none; }
 jigsaw-xml .jigsaw-toolbar .jigsaw-save { margin-inline-start: auto; gap: 4px; color: white; background: var(--confirm); border-color: var(--confirm); }
 jigsaw-xml .jigsaw-toolbar .jigsaw-save:hover:not(:disabled) { background: var(--confirm-hover); }
@@ -48,7 +53,7 @@ jigsaw-xml .jigsaw-brand-menu { margin-inline-end: 6px; }
 jigsaw-xml .jigsaw-brand-menu summary { display: flex; padding: 2px; }
 jigsaw-xml .jigsaw-brand-menu img { display: block; width: 28px; height: 28px; }
 jigsaw-xml button:hover:not(:disabled), jigsaw-xml .jigsaw-menu summary:hover { background: var(--hover); }
-jigsaw-xml button:disabled { opacity: .5; cursor: not-allowed; }
+jigsaw-xml button:disabled { opacity: .42; cursor: not-allowed; }
 jigsaw-xml button[aria-pressed="true"] { border-color: var(--selected-border); background: var(--selected); }
 jigsaw-xml button:focus-visible, jigsaw-xml input:focus-visible, jigsaw-xml select:focus-visible,
 jigsaw-xml summary:focus-visible, jigsaw-xml [contenteditable="true"]:focus {
@@ -73,7 +78,10 @@ jigsaw-xml .jigsaw-menu-actions { top: 100%; inset-inline-start: 0; max-width: m
 jigsaw-xml .jigsaw-breadcrumbs .jigsaw-menu-actions { top: auto; bottom: 100%; }
 jigsaw-xml .jigsaw-context-menu { position: fixed; max-width: min(24rem, calc(100vw - 8px)); }
 jigsaw-xml .jigsaw-context-menu section { display: grid; }
-jigsaw-xml .jigsaw-menu-actions button, jigsaw-xml .jigsaw-context-menu button { text-align: start; }
+jigsaw-xml .jigsaw-menu-actions button, jigsaw-xml .jigsaw-context-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: start;
+}
+jigsaw-xml .jigsaw-menu-actions svg, jigsaw-xml .jigsaw-context-menu svg { width: 18px; height: 18px; flex: none; }
 jigsaw-xml dialog {
   min-width: min(420px, calc(100vw - 2rem)); max-width: min(28rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem); box-sizing: border-box; color: var(--foreground); background: var(--background);
@@ -82,6 +90,8 @@ jigsaw-xml dialog {
 jigsaw-xml dialog::backdrop { background: #0007; }
 jigsaw-xml dialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
 jigsaw-xml dialog header h3 { margin: 0; }
+jigsaw-xml dialog .jigsaw-dialog-close { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; padding: 6px; }
+jigsaw-xml dialog .jigsaw-dialog-close svg { display: block; width: 18px; height: 18px; }
 jigsaw-xml dialog form, jigsaw-xml dialog label { display: grid; gap: 6px; }
 jigsaw-xml dialog form { margin-top: 10px; }
 jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select, jigsaw-xml .jigsaw-toolbar select {

@@ -17,6 +17,10 @@ const polyfillAsset = (): Plugin => {
         source: readFileSync(file('./third-party/xslt-polyfill-LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'LICENSES/JigsawMD-LICENSE',
         source: readFileSync(file('./src/jigsaw/assets/JigsawMD-LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'LICENSES/Ubuntu-Font-LICENSE',
+        source: readFileSync(file('./src/jigsaw/assets/Ubuntu-Font-LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'LICENSES/Ubuntu-Font-NOTICE',
+        source: readFileSync(file('./src/jigsaw/assets/Ubuntu-Font-NOTICE')) });
     },
     resolveId(id) {
       if (id === 'xslt-polyfill/xslt-polyfill.min.js?url') return '\0jigsaw-xslt-polyfill';

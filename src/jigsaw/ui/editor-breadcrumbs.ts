@@ -10,7 +10,8 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   locale: 'en' | 'nl', onAction: (action: ContextAction) => void, role?: string): void {
   const label = (english: string, dutch: string) => locale === 'nl' ? dutch : english;
   const add = (text: string, action: ContextAction) => {
-    const control = button(text, () => onAction(action), true);
+    const icon = action.type === 'insert' ? 'add' : action.type;
+    const control = button(text, () => onAction(action), true, icon, true);
     if (role) control.setAttribute('role', role);
     container.append(control);
   };

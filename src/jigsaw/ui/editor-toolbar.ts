@@ -29,7 +29,7 @@ export class EditorToolbar extends HTMLElement {
       ['Settings', 'Instellingen', 'settings'], ['Editor help', 'Bewerkingshulp', 'help'],
       ['Document information', 'Documentinformatie', 'info'], ['About', 'Over', 'about'],
     ] as const) {
-      menuActions.append(button(this.label(en, nl), () => { menu.open = false; this.action({ type }); }));
+      menuActions.append(button(this.label(en, nl), () => { menu.open = false; this.action({ type }); }, false, type, true));
     }
     menu.append(menuActions);
     menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
@@ -71,14 +71,15 @@ export class EditorToolbar extends HTMLElement {
     undo.dataset.action = 'undo';
     const redo = button(this.label('Redo', 'Opnieuw'), () => this.action({ type: 'redo' }), false, 'redo');
     redo.dataset.action = 'redo';
-    history.append(undo, redo); this.toolbar.append(history);
-    const tools = node('div', undefined, 'jigsaw-toolbar-group');
-    tools.append(
-      button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes'),
+    history.append(undo, redo,
       button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.action({ type: 'find' }), false, 'search'));
+    this.toolbar.append(history);
+    const tools = node('div', undefined, 'jigsaw-toolbar-group');
+    tools.append(button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes'));
     this.toolbar.append(tools);
-    const save = button(this.label('Save', 'Opslaan'), () => this.action({ type: 'save' }), false, 'save');
+    const save = button(this.label('Save', 'Opslaan'), () => this.action({ type: 'save' }));
     save.className = 'jigsaw-save';
+    save.setAttribute('aria-label', this.label('Save', 'Opslaan'));
     this.toolbar.append(save);
     this.replaceChildren(this.toolbar);
   }

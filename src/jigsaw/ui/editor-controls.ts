@@ -246,7 +246,9 @@ export class EditorControls {
     dialog.setAttribute('aria-label', title);
     const header = node('header');
     const close = () => { dialog.close(); dialog.remove(); this.restoreSelection(); };
-    header.append(node('h3', title), this.button(this.label('Close', 'Sluiten'), close));
+    const closeButton = this.button(this.label('Close', 'Sluiten'), close, false, 'close');
+    closeButton.className = 'jigsaw-dialog-close';
+    header.append(node('h3', title), closeButton);
     const body = node('div');
     dialog.append(header, body);
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });

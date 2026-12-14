@@ -63,6 +63,14 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
   controls.dispose();
 });
 
+it('shows icons alongside the logo menu labels', () => {
+  const { controls, host } = setup();
+  const items = Array.from(host.querySelectorAll('.jigsaw-brand-menu .jigsaw-menu-actions button'));
+  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Editor help', 'Document information', 'About']);
+  expect(items.every((item) => item.querySelector('svg[aria-hidden="true"]'))).toBe(true);
+  controls.dispose();
+});
+
 it('updates theme, spellcheck and host-provided save status', () => {
   const { controls, host, content } = setup();
   controls.setSaveStatus('saving');

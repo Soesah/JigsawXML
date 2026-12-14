@@ -5,14 +5,15 @@ export function node<K extends keyof HTMLElementTagNameMap>(tag: K, text?: strin
   return element;
 }
 
-export function button(label: string, action: () => void, preserveSelection = false, icon?: string): HTMLButtonElement {
+export function button(label: string, action: () => void, preserveSelection = false, icon?: string,
+  showLabel = false): HTMLButtonElement {
   const element = node('button', label);
   element.type = 'button';
   element.title = label;
   if (icon) {
     element.setAttribute('aria-label', label);
     element.replaceChildren(createIcon(icon));
-    if (icon === 'save') element.append(document.createTextNode(` ${label}`));
+    if (showLabel) element.append(node('span', label));
   }
   if (preserveSelection) element.addEventListener('mousedown', (event) => event.preventDefault());
   element.addEventListener('click', action);
@@ -25,7 +26,14 @@ function createIcon(name: string): SVGSVGElement {
     undo: 'M9 8 5 12l4 4M5 12h8c4 0 6 2 6 5',
     redo: 'm15 8 4 4-4 4m4-4h-8c-4 0-6 2-6 5',
     attributes: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
-    search: 'M16 16l4 4M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
+    add: 'M12 5v14M5 12h14',
+    delete: 'M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7',
+    search: 'm14 14 6 6M7 10h6',
+    settings: 'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4',
+    help: 'M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 4m0 3h.01',
+    info: 'M5 3h10l4 4v14H5zM15 3v4h4M8 11h8M8 14h8M8 17h5',
+    about: 'M12 11v5m0-8h.01',
+    close: 'M6 6l12 12M18 6 6 18',
     bold: 'M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z',
     italic: 'M10 4h8M6 20h8M14 4l-4 16',
     underline: 'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',
@@ -47,6 +55,14 @@ function createIcon(name: string): SVGSVGElement {
   svg.setAttribute('focusable', 'false');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', paths[name]);
+  if (name === 'bulletList') path.setAttribute('stroke-width', '2.5');
+  for (const [cx, cy, r] of (name === 'settings' ? [[12, 12, 6], [12, 12, 2]]
+    : name === 'help' || name === 'about' ? [[12, 12, 9]]
+      : name === 'search' ? [[10, 10, 6]] : [])) {
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', String(cx)); circle.setAttribute('cy', String(cy)); circle.setAttribute('r', String(r));
+    svg.append(circle);
+  }
   svg.append(path);
   return svg;
 }
