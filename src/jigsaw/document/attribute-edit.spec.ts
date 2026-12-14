@@ -1,0 +1,95 @@
+import { ComplexDocument } from './complex-document';
+import { attributeFields, attributeSignature, AttributeValue } from './attribute-edit';
+import { JigsawEditor } from '../jigsaw';
+import { parseXMLDocument } from '../util/dom.util';
+
+const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:doc"
+  xmlns:xml="http://www.w3.org/XML/1998/namespace" targetNamespace="urn:doc" attributeFormDefault="qualified">
+  <xs:element name="doc"><xs:complexType>
+    <xs:attribute name="id" type="xs:integer" use="required"/>
+    <xs:attribute name="note" type="xs:string" form="unqualified"/>
+    <xs:attribute name="fixed" type="xs:string" fixed="constant" form="unqualified"/>
+    <xs:attribute name="other" type="xs:boolean" form="unqualified"/>
+    <xs:attribute ref="t:tag"/>
+    <xs:attribute ref="xml:lang" use="required"/>
+  </xs:complexType></xs:element>
+  <xs:attribute name="tag" type="xs:string"/>
+</xs:schema>`;
+
+const make = (xml: string) => {
+  const document = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document, subscribers: [] });
+  return editor;
+};
+const values = (editor: JigsawEditor): AttributeValue[] =>
+  attributeFields(editor.document.root).filter((field) => field.editable)
+    .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
+
+describe('attribute editing', () => {
+  it('updates and adds supported attributes while preserving metadata and undo', () => {
+    const xml = '<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" note="old" fixed="constant"/>';
+    const editor = make(xml);
+    const node = editor.document.root;
+    const fields = attributeFields(node);
+    expect(fields.find((field) => field.name === 'fixed')?.editable).toBe(false);
+    expect(fields.find((field) => field.name === 'other')?.editable).toBe(false);
+    expect(fields.find((field) => field.name === 'lang')?.required).toBe(true);
+    expect(fields.find((field) => field.namespaceURI === 'http://www.w3.org/2000/xmlns/')?.editable).toBe(false);
+    const updates = values(editor);
+    updates.find((field) => field.name === 'id')!.value = '+42';
+    updates.find((field) => field.name === 'lang')!.value = 'en';
+    updates.find((field) => field.name === 'note')!.value = 'updated';
+    const tag = updates.find((field) => field.name === 'tag')!;
+    tag.present = true;
+    tag.value = 'new';
+    expect(editor.editAttributes(node, updates, attributeSignature(node), null)).toBeNull();
+    const result = editor.document.getXML().documentElement;
+    expect(result.getAttributeNS('urn:doc', 'id')).toBe('+42');
+    expect(result.getAttributeNS('urn:doc', 'tag')).toBe('new');
+    expect(result.getAttributeNodeNS('urn:doc', 'tag')?.name).toBe('d:tag');
+    expect(result.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang')).toBe('en');
+    expect(result.getAttribute('note')).toBe('updated');
+    expect(result.getAttribute('fixed')).toBe('constant');
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(xml);
+    editor.redo();
+    expect(editor.document.getXML().documentElement.getAttributeNS('urn:doc', 'tag')).toBe('new');
+  });
+
+  it('creates a non-conflicting prefix for a newly added namespaced attribute', () => {
+    const document = new ComplexDocument(
+      parseXMLDocument('<doc xmlns="urn:doc" xmlns:ns1="urn:other" xml:lang="en"/>'),
+      parseXMLDocument(xsd.replace('type="xs:integer" use="required"', 'type="xs:integer"')),
+    );
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document, subscribers: [] });
+    const node = editor.document.root;
+    const tag = values(editor);
+    tag.find((field) => field.name === 'tag')!.present = true;
+    tag.find((field) => field.name === 'tag')!.value = 'yes';
+    expect(editor.editAttributes(node, tag, attributeSignature(node), null)).toBeNull();
+    const result = editor.document.getXML().documentElement;
+    expect(result.getAttributeNodeNS('urn:doc', 'tag')?.name).toBe('ns2:tag');
+    expect(result.getAttributeNS('http://www.w3.org/2000/xmlns/', 'ns2')).toBe('urn:doc');
+  });
+
+  it('rejects invalid, required, unknown and stale changes without recording history', () => {
+    const editor = make('<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl"/>');
+    const node = editor.document.root;
+    const original = attributeSignature(node);
+    const invalid = values(editor);
+    invalid.find((field) => field.name === 'id')!.value = '1.5';
+    expect(editor.editAttributes(node, invalid, original, null)).toMatch(/integer/);
+    invalid.find((field) => field.name === 'id')!.value = '3';
+    invalid.find((field) => field.name === 'lang')!.present = false;
+    expect(editor.editAttributes(node, invalid, original, null)).toMatch(/required/);
+    invalid.find((field) => field.name === 'lang')!.present = true;
+    invalid.find((field) => field.name === 'lang')!.value = '\u0000';
+    expect(editor.editAttributes(node, invalid, original, null)).toMatch(/invalid XML/);
+    expect(editor.editAttributes(node, [...values(editor), { name: 'unknown', namespaceURI: null, present: true, value: 'x' }], original, null))
+      .toMatch(/available attributes/);
+    expect(editor.editAttributes(node, values(editor), 'stale', null)).toMatch(/changed/);
+    expect(editor.canUndo).toBe(false);
+  });
+});

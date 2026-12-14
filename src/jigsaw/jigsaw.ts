@@ -20,10 +20,17 @@ import { createInsertableNode, insertionIndex } from './document/insertable-node
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { toRaw } from 'vue';
+import { AttributeValue, attributeSignature, buildAttributes } from './document/attribute-edit';
+
+export interface EditorSelection {
+  id: string;
+  offset: number;
+  selectionEnd?: number;
+}
 
 interface EditorSnapshot {
   root: ComplexNode;
-  selection: { id: string; offset: number } | null;
+  selection: EditorSelection | null;
 }
 
 export interface TextSearchOptions {
@@ -554,6 +561,24 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
+  public editAttributes(node: ComplexNode, values: AttributeValue[], original: string, selection: EditorSelection | null): string | null {
+    node = toRaw(node);
+    if (toRaw(this.document.root).getComplexNode(node.uuid) !== node || attributeSignature(node) !== original) {
+      return 'This element or its attributes have changed. Reopen the dialog.';
+    }
+    const result = buildAttributes(node, values);
+    if ('error' in result) return result.error;
+    if (!result.changed) return null;
+    const snapshot = this.snapshot();
+    snapshot.selection = selection;
+    this.recordHistory(snapshot);
+    node.setAttributes(result.attributes);
+    this.emit('editError', null);
+    const target = selection && this.document.root.getComplexNode(selection.id) ? selection : { id: node.uuid, offset: 0 };
+    this.emit('changedDocument', target);
+    return null;
+  }
+
   /**
    * Call after ready. Searches only direct text of mixed or xs:string elements, like the renderer.
    * Never searches attributes or across text-node/element boundaries.
@@ -669,21 +694,26 @@ export class JigsawEditor extends EventEmitter {
     return (this.redoStack?.length ?? 0) > 0;
   }
 
-  private snapshot(): EditorSnapshot {
+  public captureSelection(): EditorSelection | null {
     const selection = document.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const element = range?.startContainer.nodeType === Node.ELEMENT_NODE
-      ? range.startContainer as Element : range?.startContainer.parentElement;
+    const element = range?.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+      ? range.commonAncestorContainer as Element : range?.commonAncestorContainer.parentElement;
     const mapped = element?.closest('[data-editor-node-id]');
     const id = mapped?.getAttribute('data-editor-node-id');
-    let position: EditorSnapshot['selection'] = null;
     if (range && mapped && id) {
       const prefix = range.cloneRange();
       prefix.selectNodeContents(mapped);
       prefix.setEnd(range.startContainer, range.startOffset);
-      position = { id, offset: prefix.toString().length };
+      const offset = prefix.toString().length;
+      prefix.setEnd(range.endContainer, range.endOffset);
+      return { id, offset, ...(range.collapsed ? {} : { selectionEnd: prefix.toString().length }) };
     }
-    return { root: this.cloneNode(this.document.root, null), selection: position };
+    return null;
+  }
+
+  private snapshot(): EditorSnapshot {
+    return { root: this.cloneNode(this.document.root, null), selection: this.captureSelection() };
   }
 
   private recordHistory(snapshot: EditorSnapshot) {
@@ -699,7 +729,9 @@ export class JigsawEditor extends EventEmitter {
     const target = snapshot.selection ?? { id: snapshot.root.uuid, offset: 0 };
     const node = this.document.root.getComplexNode(target.id) ?? this.document.root;
     this.emit('changedFocus', node);
-    this.emit('changedDocument', { id: node.uuid, offset: Math.min(target.offset, this.textValue(node).length) });
+    const length = this.textValue(node).length;
+    this.emit('changedDocument', { id: node.uuid, offset: Math.min(target.offset, length),
+      ...(target.selectionEnd === undefined ? {} : { selectionEnd: Math.min(target.selectionEnd, length) }) });
     this.emit('changedHistory');
   }
 

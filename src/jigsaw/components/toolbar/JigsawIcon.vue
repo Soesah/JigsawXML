@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ name: 'save' | 'undo' | 'redo' | 'insert' | 'remove' | 'settings' | 'info' | 'search' | 'help' | 'about' |
+defineProps<{ name: 'save' | 'undo' | 'redo' | 'insert' | 'remove' | 'settings' | 'info' | 'search' | 'help' | 'about' | 'attributes' |
   'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'superscript' | 'subscript' | 'bulletList' | 'orderedList' }>();
 </script>
 <template>
@@ -9,6 +9,7 @@ defineProps<{ name: 'save' | 'undo' | 'redo' | 'insert' | 'remove' | 'settings' 
     <path v-else-if="name === 'undo'" d="M9 8 5 12l4 4M5 12h8c4 0 6 2 6 5" />
     <path v-else-if="name === 'redo'" d="m15 8 4 4-4 4m4-4h-8c-4 0-6 2-6 5" />
     <path v-else-if="name === 'insert'" d="M12 4v16M4 12h16" />
+    <path v-else-if="name === 'attributes'" d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4" />
     <path v-else-if="name === 'remove'" d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5" />
     <path v-else-if="name === 'bold'" d="M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z" />
     <path v-else-if="name === 'italic'" d="M10 4h8M6 20h8M14 4l-4 16" />

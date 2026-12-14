@@ -9,7 +9,7 @@ const props = defineProps<{
   revision: number;
   locale: 'en' | 'nl';
 }>();
-const emit = defineEmits<{ done: [] }>();
+const emit = defineEmits<{ done: []; attributes: [node: ComplexNode] }>();
 const names = computed(() => {
   void props.revision;
   return props.editor.getInsertableNames(props.node);
@@ -35,13 +35,15 @@ const remove = () => {
 </script>
 <template>
   <div class="context-actions">
+    <button type="button" @mousedown.prevent @click="emit('attributes', node); emit('done')">
+      {{ locale === 'nl' ? 'Attributen' : 'Attributes' }}
+    </button>
     <button v-for="name in names" :key="name" type="button" @mousedown.prevent @click="insert(name)">
       {{ locale === 'nl' ? 'Voeg toe:' : 'Add:' }} {{ editor.nodeConfig.getNodePrettyName(name) }}
     </button>
     <button v-if="removable" type="button" class="remove" @mousedown.prevent @click="remove">
       {{ locale === 'nl' ? 'Verwijder' : 'Delete' }} {{ editor.nodeConfig.getNodePrettyName(node.name) }}
     </button>
-    <span v-if="!names.length && !removable" class="empty">{{ locale === 'nl' ? 'Geen acties beschikbaar' : 'No actions available' }}</span>
   </div>
 </template>
 <style scoped>
@@ -51,5 +53,4 @@ button { font: inherit; border: 0; border-radius: 5px; background: transparent; 
 button:hover { background: var(--hover); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .remove { color: var(--error); }
-.empty { padding: 6px 8px; color: var(--muted-text); }
 </style>

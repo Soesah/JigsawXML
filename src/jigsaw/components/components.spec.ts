@@ -43,6 +43,7 @@ describe('Jigsaw components', () => {
       '@/jigsaw/components/toolbar/JigsawToolbar.vue': child,
       '@/jigsaw/components/EditableContent.vue': child,
       '@/jigsaw/components/toolbar/JigsawNodeToolbar.vue': child,
+      './components/JigsawAttributeDialog.vue': child,
     });
     const saved = jest.fn();
     const mount = () => {
@@ -57,7 +58,7 @@ describe('Jigsaw components', () => {
     resolve();
     await Promise.resolve();
     await nextTick();
-    expect(first.host.querySelectorAll('.child')).toHaveLength(3);
+    expect(first.host.querySelectorAll('.child')).toHaveLength(4);
     first.host.querySelector('.child')!.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true,
     }));

@@ -3,8 +3,10 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useStore } from 'vuex';
 import { JigsawState } from '../../store';
 import JigsawContextActions from './JigsawContextActions.vue';
+import { ComplexNode } from '../../document/elements/complex-node';
 
 withDefaults(defineProps<{ locale?: 'en' | 'nl' }>(), { locale: 'en' });
+const emit = defineEmits<{ attributes: [node: ComplexNode] }>();
 const store = useStore();
 const state = computed<JigsawState>(() => store.state.jigsaw);
 const path = computed(() => state.value.context?.getPath() ?? state.value.editor?.getPath() ?? []);
@@ -53,7 +55,7 @@ const toggle = (event: Event) => {
         </summary>
         <div class="node-popup">
           <JigsawContextActions v-if="state.editor" :editor="state.editor" :node="item" :revision="revision" :locale="locale"
-            @done="closeAll" />
+            @attributes="emit('attributes', $event)" @done="closeAll" />
         </div>
       </details>
     </template>

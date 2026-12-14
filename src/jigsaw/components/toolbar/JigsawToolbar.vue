@@ -9,6 +9,7 @@ import JigsawIcon from './JigsawIcon.vue';
 import JigsawContextActions from './JigsawContextActions.vue';
 import logo from '../../assets/front-crafter.svg';
 import { version } from '../../../../package.json';
+import { ComplexNode } from '../../document/elements/complex-node';
 
 const props = withDefaults(defineProps<{
   theme?: 'system' | 'light' | 'dark';
@@ -23,9 +24,11 @@ const emit = defineEmits<{
   'update:spellcheck': [value: boolean];
   'update:showWordCount': [value: boolean];
   'update:locale': [value: 'en' | 'nl'];
+  attributes: [node: ComplexNode];
 }>();
 const messages = {
   en: { tools: 'Editor tools', menu: 'Editor menu', help: 'Editor help', noHelp: 'No node instructions configured.', insert: 'Insert or delete', about: 'About', aboutTitle: 'About Jigsaw', appVersion: 'Application version', createdBy: 'Created by Front Crafter · Carl Giesberts', github: 'Project on GitHub', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
+    attributes: 'Attributes',
     selectElement: 'Select an element', add: 'Add', remove: 'Remove selected', settings: 'Settings',
     info: 'Document information', appearance: 'Appearance', system: 'System', light: 'Light', dark: 'Dark',
     language: 'Language', spellcheck: 'Spellcheck', liveCount: 'Show word count', close: 'Close',
@@ -40,6 +43,7 @@ const messages = {
     heading5: 'Heading 5', heading6: 'Heading 6', blockquote: 'Block quote', codeBlock: 'Code block',
     bulletList: 'Bulleted list', orderedList: 'Numbered list' },
   nl: { tools: 'Bewerkingshulpmiddelen', menu: 'Bewerkingsmenu', help: 'Bewerkingshulp', noHelp: 'Geen instructies voor elementen ingesteld.', insert: 'Toevoegen of verwijderen', about: 'Over', aboutTitle: 'Over Jigsaw', appVersion: 'Applicatieversie', createdBy: 'Gemaakt door Front Crafter · Carl Giesberts', github: 'Project op GitHub', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
+    attributes: 'Attributen',
     addTo: 'Toevoegen aan', selectElement: 'Selecteer een element', add: 'Toevoegen',
     remove: 'Verwijder selectie', settings: 'Instellingen', info: 'Documentinformatie',
     appearance: 'Weergave', system: 'Systeem', light: 'Licht', dark: 'Donker', language: 'Taal',
@@ -227,6 +231,8 @@ const replaceAll = () => {
       <button type="button" :aria-label="t.redo" :title="t.redo" :disabled="!canRedo" @click="editor?.redo()"><JigsawIcon name="redo" /></button>
     </div>
     <div class="toolbar-group">
+      <button type="button" :aria-label="t.attributes" :title="t.attributes" :disabled="!context"
+        @mousedown.prevent @click="context && emit('attributes', context)"><JigsawIcon name="attributes" /></button>
       <details ref="insertMenu" class="insert-menu" @mousedown.prevent
         @focusout="!insertMenu?.contains(($event as FocusEvent).relatedTarget as Node | null) && (insertMenu!.open = false)"
         @keydown.esc.stop.prevent="closeInsertMenu">
@@ -235,7 +241,7 @@ const replaceAll = () => {
           <section v-for="item in path" :key="item.uuid">
             <strong>{{ editor?.nodeConfig.getNodePrettyName(item.name) }}</strong>
             <JigsawContextActions v-if="editor" :editor="editor" :node="item" :revision="revision" :locale="locale"
-              @done="insertMenu!.open = false" />
+              @attributes="emit('attributes', $event)" @done="insertMenu!.open = false" />
           </section>
         </div>
       </details>

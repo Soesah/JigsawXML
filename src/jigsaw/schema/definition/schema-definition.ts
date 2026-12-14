@@ -37,6 +37,7 @@ export interface SchemaAttributeDefinition {
   type: SchemaType;
   isRef: boolean;
   use: SchemaAttributeUse;
+  unsupportedReason: string | null;
 }
 
 export interface AbstractElement {

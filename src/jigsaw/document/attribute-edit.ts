@@ -1,0 +1,129 @@
+import { ComplexAttribute } from './elements/complex-attribute';
+import { ComplexNode } from './elements/complex-node';
+import { SchemaAttribute } from '../schema/definition/schema-attribute';
+import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
+
+const XML = 'http://www.w3.org/XML/1998/namespace';
+const XMLNS = 'http://www.w3.org/2000/xmlns/';
+const key = (namespaceURI: string | null, name: string) => `${namespaceURI ?? ''}\0${name}`;
+const localName = (name: string) => name.split(':').pop()!;
+
+export interface AttributeField {
+  name: string;
+  namespaceURI: string | null;
+  qualifiedName: string;
+  required: boolean;
+  editable: boolean;
+  reason: string | null;
+  type: SchemaType;
+  present: boolean;
+  initiallyPresent: boolean;
+  value: string;
+}
+
+export interface AttributeValue {
+  name: string;
+  namespaceURI: string | null;
+  present: boolean;
+  value: string;
+}
+
+export function attributeFields(node: ComplexNode): AttributeField[] {
+  const fields: AttributeField[] = [];
+  const seen = new Set<string>();
+  const add = (schema: SchemaAttribute, existing?: ComplexAttribute, extraReason: string | null = null) => {
+    const id = key(schema.namespaceURI, schema.name);
+    if (seen.has(id)) return;
+    seen.add(id);
+    const reason = extraReason ?? schema.unsupportedReason ??
+      (schema.type === SchemaType.Complex ? 'This attribute type is not supported for editing.' : null);
+    fields.push({
+      name: schema.name, namespaceURI: schema.namespaceURI,
+      qualifiedName: existing?.name ?? (schema.namespaceURI === XML ? `xml:${schema.name}` : schema.name),
+      required: schema.use === SchemaAttributeUse.Required, editable: !reason, reason,
+      type: schema.type, present: !!existing, initiallyPresent: !!existing, value: existing?.value ?? '',
+    });
+  };
+  node.schema.attributes.forEach((schema) => add(schema, node.attributes.find((attribute) =>
+    attribute.namespaceURI === schema.namespaceURI && localName(attribute.name) === schema.name)));
+  node.attributes.forEach((attribute) => {
+    const schema = attribute.schema;
+    const xmlLang = attribute.namespaceURI === XML && localName(attribute.name) === 'lang';
+    add(schema, attribute, xmlLang ? null : 'Namespace declarations and undeclared XML metadata are read-only.');
+  });
+  return fields;
+}
+
+export function attributeSignature(node: ComplexNode): string {
+  return JSON.stringify(node.attributes.map((attribute) => [attribute.namespaceURI, attribute.name, attribute.value]));
+}
+
+export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
+  { attributes: ComplexAttribute[]; changed: boolean } | { error: string } {
+  const fields = attributeFields(node);
+  const updates = new Map<string, AttributeValue>();
+  for (const value of values) {
+    if (typeof value.name !== 'string' || (value.namespaceURI !== null && typeof value.namespaceURI !== 'string') ||
+        typeof value.present !== 'boolean' || typeof value.value !== 'string') {
+      return { error: 'Invalid attribute edit.' };
+    }
+    const id = key(value.namespaceURI, value.name);
+    if (updates.has(id)) return { error: 'Duplicate attribute edit.' };
+    updates.set(id, value);
+  }
+  const editable = fields.filter((field) => field.editable);
+  if (updates.size !== editable.length || editable.some((field) => !updates.has(key(field.namespaceURI, field.name)))) {
+    return { error: 'The available attributes have changed. Reopen the dialog.' };
+  }
+  for (const field of fields) {
+    const value = updates.get(key(field.namespaceURI, field.name));
+    const present = value?.present ?? field.present;
+    if (field.required && !present) return { error: `Attribute '${field.qualifiedName}' is required.` };
+    if (value && field.present && !present) return { error: `Removing attribute '${field.qualifiedName}' is not supported.` };
+    if (!value || !present) continue;
+    if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(value.value)) {
+      return { error: `Attribute '${field.qualifiedName}' contains invalid XML characters.` };
+    }
+    if (field.type === SchemaType.Number && !/^[ \t\r\n]*[+-]?[0-9]+[ \t\r\n]*$/.test(value.value)) {
+      return { error: `Attribute '${field.qualifiedName}' must be an integer.` };
+    }
+  }
+
+  const bindings = new Map<string, string>([['xml', XML]]);
+  for (let current: ComplexNode | null = node; current; current = current.parentNode) {
+    current.attributes.filter((attribute) => attribute.namespaceURI === XMLNS).forEach((attribute) => {
+      const prefix = attribute.name === 'xmlns' ? '' : localName(attribute.name);
+      if (!bindings.has(prefix)) bindings.set(prefix, attribute.value);
+    });
+  }
+  const attributes = [...node.attributes];
+  let changed = false;
+  for (const field of editable) {
+    const update = updates.get(key(field.namespaceURI, field.name))!;
+    const index = attributes.findIndex((attribute) =>
+      attribute.namespaceURI === field.namespaceURI && localName(attribute.name) === field.name);
+    if (!update.present) continue;
+    if (index >= 0 && attributes[index].value === update.value) continue;
+    const schema = node.schema.attributes.find((attribute) =>
+      attribute.name === field.name && attribute.namespaceURI === field.namespaceURI) ?? attributes[index]?.schema;
+    if (!schema) return { error: `Attribute '${field.qualifiedName}' is not declared.` };
+    let qualifiedName = index >= 0 ? attributes[index].name : field.name;
+    if (index < 0 && field.namespaceURI) {
+      let prefix = [...bindings].find(([name, uri]) => !!name && uri === field.namespaceURI)?.[0];
+      if (!prefix) {
+        let n = 1;
+        while (bindings.has(`ns${n}`)) n++;
+        prefix = `ns${n}`;
+        bindings.set(prefix, field.namespaceURI);
+        attributes.push(new ComplexAttribute(`xmlns:${prefix}`, field.namespaceURI,
+          new SchemaAttribute(prefix, SchemaType.String, SchemaAttributeUse.Optional, XMLNS), XMLNS));
+      }
+      qualifiedName = `${prefix}:${field.name}`;
+    }
+    const replacement = new ComplexAttribute(qualifiedName, update.value, schema, field.namespaceURI);
+    if (index >= 0) attributes[index] = replacement;
+    else attributes.push(replacement);
+    changed = true;
+  }
+  return { attributes, changed };
+}

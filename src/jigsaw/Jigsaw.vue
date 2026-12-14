@@ -7,6 +7,8 @@ import JigsawToolbar from '@/jigsaw/components/toolbar/JigsawToolbar.vue';
 import EditableContent from '@/jigsaw/components/EditableContent.vue';
 import JigsawNodeToolbar from '@/jigsaw/components/toolbar/JigsawNodeToolbar.vue';
 import { EditorEvent } from './core/event-emitter';
+import JigsawAttributeDialog from './components/JigsawAttributeDialog.vue';
+import { ComplexNode } from './document/elements/complex-node';
 
 const { xml, stylesheet, schema, config } = defineProps({
   xml: {
@@ -41,6 +43,8 @@ const showWordCount = ref(false);
 const locale = ref<'en' | 'nl'>('en');
 const contentRevision = ref(0);
 const documentLanguage = ref('');
+const attributeDialog = ref<InstanceType<typeof JigsawAttributeDialog> | null>(null);
+const openAttributes = (node: ComplexNode) => { void attributeDialog.value?.open(node); };
 const dark = ref(false);
 let colorPreference: MediaQueryList | null = null;
 const updateColor = () => { dark.value = colorPreference?.matches ?? false; };
@@ -81,6 +85,11 @@ editor.on('editError', (evt: EditorEvent) => {
 editor.on('save', (evt: EditorEvent) => {
   emit('save', evt.data as string);
 });
+editor.on('changedDocument', () => {
+  documentLanguage.value = editor.document.root.attributes.find((attribute) =>
+    attribute.namespaceURI === 'http://www.w3.org/XML/1998/namespace' && attribute.name.split(':').pop() === 'lang',
+  )?.value ?? '';
+});
 
 let mounted = true;
 editor.ready.then(() => {
@@ -108,13 +117,14 @@ onUnmounted(() => {
   <div class="jigsaw-shell" :data-color-scheme="theme === 'system' ? (dark ? 'dark' : 'light') : theme"
     v-if="ready" @keydown.capture="handleShortcut">
     <JigsawToolbar v-model:theme="theme" v-model:spellcheck="spellcheck" v-model:locale="locale"
-      v-model:show-word-count="showWordCount" :save-status="saveStatus" :content-revision="contentRevision" />
+      v-model:show-word-count="showWordCount" :save-status="saveStatus" :content-revision="contentRevision" @attributes="openAttributes" />
     <div v-if="editError" class="jigsaw-error" role="alert">{{ editError }}</div>
     <div class="jigsaw-content" :spellcheck="spellcheck" :lang="documentLanguage || undefined"
       @input.capture="contentRevision++">
       <EditableContent />
     </div>
-    <JigsawNodeToolbar :locale="locale" />
+    <JigsawNodeToolbar :locale="locale" @attributes="openAttributes" />
+    <JigsawAttributeDialog ref="attributeDialog" :editor="editor" :locale="locale" />
   </div>
   <div v-else-if="error" role="alert">Editor initialization failed: {{ error }}</div>
 </template>

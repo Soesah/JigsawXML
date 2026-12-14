@@ -447,7 +447,7 @@ describe('Schema Parser', () => {
         ],
         type: 'sequence',
       });
-      expect(document.getElement('recipe').attributes).toEqual([
+      expect(document.getElement('recipe').attributes).toMatchObject([
         { name: 'id', type: 1, use: 0, namespaceURI: null },
         { name: 'slug', type: 0, use: 0, namespaceURI: null },
         { name: 'servings', type: 0, use: 0, namespaceURI: null },
@@ -460,7 +460,7 @@ describe('Schema Parser', () => {
         mixed: false,
         type: 'empty',
       });
-      expect(document.getElement('image').attributes).toEqual([
+      expect(document.getElement('image').attributes).toMatchObject([
         { name: 'source', type: 0, use: 0, namespaceURI: null },
       ]);
     });

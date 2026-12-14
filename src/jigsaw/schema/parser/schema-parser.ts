@@ -290,7 +290,7 @@ export class SchemaParser {
 
     return attributeEls.map((el) => {
       const def = this.parseAttributeDefinition(el);
-      return new SchemaAttribute(def.name, def.type, def.use, def.namespaceURI);
+      return new SchemaAttribute(def.name, def.type, def.use, def.namespaceURI, def.unsupportedReason);
     });
   }
 
@@ -396,11 +396,19 @@ export class SchemaParser {
       typeContext = declaration;
     }
     const resolvedType = type ? this.qname(typeContext, type) : null;
+    const xmlLang = resolvedName.namespaceURI === 'http://www.w3.org/XML/1998/namespace' && resolvedName.name === 'lang';
+    const parsedType = xmlLang && !type ? SchemaType.String :
+      parseType(resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI ? `xs:${resolvedType.name}` : type, false, false);
+    const restricted = [el, typeContext].some((declaration) =>
+      declaration.hasAttribute('fixed') || declaration.hasAttribute('default') ||
+      this.getChildElements(declaration).some((child) => this.schemaTag(child) === 'xs:simpleType'));
 
     return {
       name: resolvedName.name,
       namespaceURI: resolvedName.namespaceURI,
-      type: parseType(resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI ? `xs:${resolvedType.name}` : type, false, false),
+      type: parsedType,
+      unsupportedReason: restricted || parsedType === SchemaType.Complex
+        ? 'Fixed/default values or this attribute type are not supported for editing.' : null,
       isRef: !!ref,
       use:
         use === SchemaConstants.Required

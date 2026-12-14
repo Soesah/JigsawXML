@@ -103,7 +103,17 @@ The toolbar's insertion menu lists actions for the focused node and its
 ancestors. Each breadcrumb opens the same actions without changing the current
 selection. Delete is offered only where the schema permits it. Insertion is
 limited to unambiguously constructible children of non-mixed elements; use
-mapped formatting controls for inline text. Attribute editing is not implemented.
+mapped formatting controls for inline text.
+
+The Attributes toolbar button edits the focused element; the same action is
+available for each ancestor in the insertion and breadcrumb menus. Declared
+`xs:string` and `xs:integer` attributes can be added or edited. Existing
+attributes cannot be removed, and integers must use XSD
+integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
+and undeclared XML metadata are read-only. Attributes with fixed/default
+values, inline restrictions or other types are shown read-only. The editor
+does not validate other XSD facets or language tags. Attribute changes are
+undoable, and opening the dialog retains the document selection.
 
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,
