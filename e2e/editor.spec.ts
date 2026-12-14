@@ -1213,6 +1213,33 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('follows document focus while keeping ancestor fields and invalid drafts', async ({ localPage: page }) => {
+      await mount(page);
+      const step = page.locator('.jigsaw-content li.step[contenteditable="true"]').first();
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
+      await selectText(step, 0, 4);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const duration = panel.getByRole('group', { name: 'Step' }).getByLabel('Duration (minutes)', { exact: true });
+      await duration.fill('invalid');
+      await expect(duration).toHaveAttribute('aria-invalid', 'true');
+      await selectText(paragraph, 0, 4);
+      await expect(paragraph).toBeFocused();
+      await expect(panel.getByRole('group', { name: 'Step' })).toHaveCount(0);
+      await expect(panel.getByRole('group', { name: 'Recipe' })).toBeVisible();
+      await selectText(step, 0, 4);
+      await expect(step).toBeFocused();
+      await expect(duration).toHaveValue('invalid');
+      await expect(duration).toHaveAttribute('aria-invalid', 'true');
+      expect(await save(page)).toContain('<step duration="5">');
+      await duration.fill('8');
+      expect(await save(page)).toContain('<step duration="8">');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<step duration="5">');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<step duration="8">');
+    });
+
     test('limits editor height and independently scrolls the document and attributes panel', async ({ localPage: page }) => {
       await page.setViewportSize({ width: 320, height: 480 });
       await mount(page);

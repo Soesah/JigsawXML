@@ -222,6 +222,8 @@ The Attributes toolbar button and context menus open one panel containing
 separately labeled sections for the focused element and eligible ancestors.
 The editor is limited to the viewport height; long documents and the Attributes
 panel scroll independently while the toolbar and breadcrumbs remain available.
+While the panel is open, it follows document focus and retains unchanged
+ancestor fields and uncommitted drafts when navigating between elements.
 Declared
 `xs:string`, `xs:integer` and `xs:boolean` attributes can be added or edited.
 Boolean attributes use a checkbox, accept `true`, `false`, `1` and `0`, and

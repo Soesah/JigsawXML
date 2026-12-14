@@ -121,6 +121,27 @@ it('adds absent numeric and boolean attributes with valid initial values and sup
   controls.dispose();
 });
 
+it('keeps the panel open and document focus when the new context has no attributes', () => {
+  const { editor, controls, host, paragraph } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<doc><p id="a">hello</p></doc>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+        <xs:attribute name="id" type="xs:string"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>
+    </xs:schema>`));
+  const child = editor.document.root.firstElementChild;
+  controls.openAttributes(child);
+  paragraph.tabIndex = 0;
+  paragraph.focus();
+  controls.setContext(editor.document.root);
+  expect(document.activeElement).toBe(paragraph);
+  expect(host.querySelector('.jigsaw-attribute-panel')?.textContent).toContain('No attributes available.');
+  controls.setContext(child);
+  expect(document.activeElement).toBe(paragraph);
+  expect(host.querySelector('.jigsaw-attribute-section')?.textContent).toContain('id');
+  controls.dispose();
+});
+
 it('shows the schema limitation and marked-up shortcuts in localized editor help', () => {
   const { controls, host, documentModel } = setup();
   controls.openAttributes(documentModel.root);

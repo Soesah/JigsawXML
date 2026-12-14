@@ -46,6 +46,7 @@ export class EditorControls {
   private attributePanel: HTMLElement | null = null;
   private attributeTarget: ComplexNode | null = null;
   private attributeOpener: HTMLElement | null = null;
+  private attributeSections = new Map<string, { owner: ComplexNode; section: HTMLElement; signature: string }>();
   private inputHandler = () => { queueMicrotask(() => this.update()); };
   private mouseHandler = (event: MouseEvent) => {
     if (event.button === 2 && event.target instanceof Element &&
@@ -208,6 +209,15 @@ export class EditorControls {
 
   setContext(context: ComplexNode): void {
     this.context = context;
+    const root = this.element.getRootNode();
+    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    if (this.attributePanel && this.attributeTarget !== context && this.content?.contains(active) &&
+        this.editor.document.root.getComplexNode(context.uuid) === context) {
+      this.attributeTarget = context;
+      this.attributeOpener = active instanceof HTMLElement ? active : null;
+      this.rememberSelection();
+      this.renderAttributeSections(this.attributePanel.querySelector(':scope > div')!, context);
+    }
     this.update();
   }
 
@@ -534,6 +544,7 @@ export class EditorControls {
     panel.remove();
     this.attributePanel = null;
     this.attributeTarget = null;
+    this.attributeSections.clear();
     this.element.parentElement?.removeAttribute('data-attributes-open');
     this.toolbar.setAttributesOpen(false);
     this.toolbar.update(this.editor, this.context ?? this.editor.document.root);
@@ -602,26 +613,46 @@ export class EditorControls {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     });
     this.dialogs.append(panel);
-    let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
-    for (const owner of targets) {
-      const section = node('section', undefined, 'jigsaw-attribute-section');
-      const name = attributeSectionLabel(this.editor, owner);
-      section.setAttribute('role', 'group');
-      section.setAttribute('aria-label', name);
-      section.append(node('h4', name));
-      const input = this.renderAttributeSection(section, owner, owner === target ? focus : undefined);
-      if (input) focusInput = input;
-      body.append(section);
-    }
+    const focusInput = this.renderAttributeSections(body, target, focus);
     const initial = (focusInput && !focusInput.disabled ? focusInput : null) ??
       body.querySelector<HTMLInputElement | HTMLSelectElement>('input:not(:disabled), select:not(:disabled)') ?? closeButton;
     initial.focus();
     if (initial === focusInput && focusInput instanceof HTMLInputElement && focusInput.type === 'text') focusInput.select();
   }
 
-  private renderAttributeSection(body: HTMLElement, target: ComplexNode,
+  private renderAttributeSections(body: HTMLElement, target: ComplexNode,
     focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
-    let original = attributeSignature(target);
+    const sections: HTMLElement[] = [];
+    let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
+    for (const owner of attributePanelTargets(this.editor, target)) {
+      let state = this.attributeSections.get(owner.uuid);
+      if (state && (state.owner !== owner || state.signature !== attributeSignature(owner))) {
+        if (state.section.querySelector('[aria-invalid="true"]')) {
+          this.editor.emit('editError', 'This element or its attributes have changed. Reopen the panel.');
+        }
+        this.attributeSections.delete(owner.uuid);
+        state = undefined;
+      }
+      if (!state) {
+        const section = node('section', undefined, 'jigsaw-attribute-section');
+        const name = attributeSectionLabel(this.editor, owner);
+        section.setAttribute('role', 'group');
+        section.setAttribute('aria-label', name);
+        section.append(node('h4', name));
+        state = { owner, section, signature: attributeSignature(owner) };
+        this.attributeSections.set(owner.uuid, state);
+        const input = this.renderAttributeSection(section, owner, state, owner === target ? focus : undefined);
+        if (input) focusInput = input;
+      }
+      sections.push(state.section);
+    }
+    if (!sections.length) sections.push(node('p', this.label('No attributes available.', 'Geen attributen beschikbaar.')));
+    body.replaceChildren(...sections);
+    return focusInput;
+  }
+
+  private renderAttributeSection(body: HTMLElement, target: ComplexNode,
+    state: { signature: string }, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
     const fields = attributeFields(target, this.editor.nodeConfig).sort((left, right) => {
       const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeIndex(
         target.name, target.namespaceURI, field.name, field.namespaceURI);
@@ -647,10 +678,10 @@ export class EditorControls {
       if (!values.some((value) => value.name === changed.name && value.namespaceURI === changed.namespaceURI)) {
         values.push({ name: changed.name, namespaceURI: changed.namespaceURI, present: changed.present, value: changed.value });
       }
-      const result = this.editor.editAttributes(target, values, original, this.savedSelection);
+      const result = this.editor.editAttributes(target, values, state.signature, this.savedSelection);
       if (result) { errors.set(key, result); source.setAttribute('aria-invalid', 'true'); }
       else {
-        original = attributeSignature(target);
+        state.signature = attributeSignature(target);
         errors.delete(key);
         controls.get(changed)?.forEach((control) => control.removeAttribute('aria-invalid'));
       }
