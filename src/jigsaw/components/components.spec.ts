@@ -44,6 +44,7 @@ describe('Jigsaw components', () => {
       '@/jigsaw/components/EditableContent.vue': child,
       '@/jigsaw/components/toolbar/JigsawNodeToolbar.vue': child,
       './components/JigsawAttributeDialog.vue': child,
+      './components/JigsawDocumentMenu.vue': child,
     });
     const saved = jest.fn();
     const mount = () => {
@@ -58,7 +59,7 @@ describe('Jigsaw components', () => {
     resolve();
     await Promise.resolve();
     await nextTick();
-    expect(first.host.querySelectorAll('.child')).toHaveLength(4);
+    expect(first.host.querySelectorAll('.child')).toHaveLength(5);
     first.host.querySelector('.child')!.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true,
     }));
@@ -108,6 +109,55 @@ describe('Jigsaw components', () => {
     await nextTick();
     expect(host.textContent).toContain('Pretty child');
     app.unmount();
+  });
+
+  it('uses the document menu target and parent, restoring selection before revalidated actions', async () => {
+    const component = loadComponent('JigsawDocumentMenu.vue', {
+      './toolbar/JigsawContextActions.vue': loadComponent('toolbar/JigsawContextActions.vue', {}),
+    });
+    const parent = { uuid: 'parent', name: 'parent', parentNode: null, canBeRemoved: () => false };
+    const node = { uuid: 'child', name: 'child', parentNode: parent, canBeRemoved: () => true };
+    let live = true;
+    const editor = {
+      document: { root: { getComplexNode: (id: string) => live && id === node.uuid ? node : parent } },
+      nodeConfig: { getNodePrettyName: (name: string) => name },
+      getInsertableNames: (item: { uuid: string }) => item.uuid === parent.uuid ? ['child'] : [],
+      insertChild: jest.fn(() => false), emit: jest.fn(), on: jest.fn(), off: jest.fn(),
+    };
+    const host = document.createElement('div');
+    const content = document.createElement('div');
+    content.contentEditable = 'true';
+    content.setAttribute('contenteditable', 'true');
+    content.textContent = 'hello';
+    document.body.append(host, content);
+    content.focus();
+    const range = document.createRange();
+    range.setStart(content.firstChild!, 1);
+    range.setEnd(content.firstChild!, 4);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    const menu = ref<{ open: (target: object, x: number, y: number, content: HTMLElement) => Promise<void> } | null>(null);
+    const app = createApp(defineComponent({
+      setup: () => () => h(component, { ref: menu, editor, locale: 'en' }),
+    }));
+    app.mount(host);
+    await menu.value!.open(node, 20, 20, content);
+    await nextTick();
+    expect(Array.from(host.querySelectorAll('section strong')).map((heading) => heading.textContent))
+      .toEqual(['child', 'Parent: parent']);
+    const insert = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Add: child'))!;
+    insert.click();
+    expect(editor.insertChild).toHaveBeenCalledWith(parent, 'child');
+    expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer allowed'));
+    expect(document.getSelection()?.toString()).toBe('ell');
+    await nextTick();
+    await menu.value!.open(node, 20, 20, content);
+    live = false;
+    host.querySelector('button')!.click();
+    expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer available'));
+    app.unmount();
+    host.remove();
+    content.remove();
   });
 
   it('displays a subsequent render failure without discarding the editor', () => {

@@ -148,6 +148,11 @@ to change its formatting instead.
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,
 duplicate mappings and transformations that change the text are not editable.
+
+Right-click a mapped document element, or use the Context Menu key or Shift+F10
+at the current selection, to open actions for that element and its immediate
+parent. The menu provides attributes, schema-allowed insertion and deletion.
+
 Jigsaw uses the browser's native `XSLTProcessor` when available. Otherwise it
 loads `xslt-polyfill` and waits for its WebAssembly engine before starting the
 editor. The fallback is a stopgap for XSLT 1.0, not full XSLT support. In

@@ -8,6 +8,7 @@ import EditableContent from '@/jigsaw/components/EditableContent.vue';
 import JigsawNodeToolbar from '@/jigsaw/components/toolbar/JigsawNodeToolbar.vue';
 import { EditorEvent } from './core/event-emitter';
 import JigsawAttributeDialog from './components/JigsawAttributeDialog.vue';
+import JigsawDocumentMenu from './components/JigsawDocumentMenu.vue';
 import { ComplexNode } from './document/elements/complex-node';
 import { AttributeField } from './document/attribute-edit';
 
@@ -45,8 +46,38 @@ const locale = ref<'en' | 'nl'>('en');
 const contentRevision = ref(0);
 const documentLanguage = ref('');
 const attributeDialog = ref<InstanceType<typeof JigsawAttributeDialog> | null>(null);
+const documentMenu = ref<InstanceType<typeof JigsawDocumentMenu> | null>(null);
+const content = ref<HTMLElement | null>(null);
 const openAttributes = (node: ComplexNode) => { void attributeDialog.value?.open(node); };
 const openAttribute = (node: ComplexNode, field: AttributeField) => { void attributeDialog.value?.open(node, field); };
+const contextNode = (node: Node | null): ComplexNode | null => {
+  const element = node instanceof Element ? node : node?.parentElement;
+  const mapped = element?.closest('[data-editor-node-id]');
+  const id = mapped?.getAttribute('data-editor-node-id');
+  return mapped && content.value?.contains(mapped) && id ? editor.document.root.getComplexNode(id) : null;
+};
+const openPointerMenu = (event: MouseEvent) => {
+  const node = contextNode(event.target instanceof Node ? event.target : null);
+  if (!node || !content.value) return;
+  event.preventDefault();
+  void documentMenu.value?.open(node, event.clientX, event.clientY, content.value);
+};
+const preserveContextSelection = (event: MouseEvent) => {
+  if (event.button === 2 && contextNode(event.target instanceof Node ? event.target : null)) event.preventDefault();
+};
+const openKeyboardMenu = (event: KeyboardEvent) => {
+  if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) || !content.value) return;
+  const selection = document.getSelection();
+  const point = selection?.anchorNode && content.value.contains(selection.anchorNode) ? selection.anchorNode
+    : event.target instanceof Node ? event.target : null;
+  const node = contextNode(point);
+  if (!node) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const element = point instanceof Element ? point : point?.parentElement;
+  const bounds = element?.getBoundingClientRect();
+  if (bounds) void documentMenu.value?.open(node, bounds.left, bounds.bottom, content.value);
+};
 const dark = ref(false);
 let colorPreference: MediaQueryList | null = null;
 const updateColor = () => { dark.value = colorPreference?.matches ?? false; };
@@ -121,12 +152,14 @@ onUnmounted(() => {
     <JigsawToolbar v-model:theme="theme" v-model:spellcheck="spellcheck" v-model:locale="locale"
       v-model:show-word-count="showWordCount" :save-status="saveStatus" :content-revision="contentRevision" @attributes="openAttributes" />
     <div v-if="editError" class="jigsaw-error" role="alert">{{ editError }}</div>
-    <div class="jigsaw-content" :spellcheck="spellcheck" :lang="documentLanguage || undefined"
-      @input.capture="contentRevision++">
+    <div ref="content" class="jigsaw-content" :spellcheck="spellcheck" :lang="documentLanguage || undefined"
+      @input.capture="contentRevision++" @contextmenu="openPointerMenu" @mousedown.capture="preserveContextSelection"
+      @keydown.capture="openKeyboardMenu">
       <EditableContent :locale="locale" @edit-attribute="openAttribute" />
     </div>
     <JigsawNodeToolbar :locale="locale" @attributes="openAttributes" />
     <JigsawAttributeDialog ref="attributeDialog" :editor="editor" :locale="locale" />
+    <JigsawDocumentMenu ref="documentMenu" :editor="editor" :locale="locale" @attributes="openAttributes" />
   </div>
   <div v-else-if="error" role="alert">Editor initialization failed: {{ error }}</div>
 </template>
