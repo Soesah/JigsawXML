@@ -548,6 +548,7 @@ for (const processor of ['fallback', 'native'] as const) {
       const category = page.getByRole('button', { name: 'Edit Category', exact: true });
       await category.click();
       const categoryMenu = page.getByRole('menu', { name: 'Edit Category' });
+      await expect(categoryMenu.locator('.jigsaw-context-group')).toHaveCSS('border-top-width', '1px');
       const categoryHelp = categoryMenu.getByRole('menuitem', { name: 'Help', exact: true });
       const originalMenuWidth = (await categoryMenu.boundingBox())!.width;
       await categoryHelp.focus();
@@ -623,6 +624,8 @@ for (const processor of ['fallback', 'native'] as const) {
       await selectText(paragraph, 0, 5);
       await paragraph.press('Shift+F10');
       const context = page.getByRole('menu', { name: 'Document actions' });
+      await expect(context.locator('.jigsaw-context-group').first()).toHaveCSS('border-top-width', '0px');
+      await expect(context.locator('.jigsaw-context-group').nth(1)).toHaveCSS('border-top-width', '1px');
       const paragraphGroup = context.getByRole('group', { name: 'Paragraph' });
       const elementHelp = paragraphGroup.getByRole('menuitem', { name: 'Help', exact: true });
       const originalContextWidth = (await context.boundingBox())!.width;
