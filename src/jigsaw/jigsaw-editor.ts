@@ -1152,6 +1152,7 @@ export class JigsawEditor extends EventEmitter {
         !['stylesheet', 'transform'].includes(result.documentElement.localName)) {
       throw new Error('Failed to enrich the XSL stylesheet: the result is not an XSL stylesheet.');
     }
+    result.documentElement.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:editor', EDITOR_NAMESPACE);
     return result;
   }
 }

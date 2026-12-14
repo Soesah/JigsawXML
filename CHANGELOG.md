@@ -6,6 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Declared the editor XPath namespace explicitly in enriched stylesheets for Firefox's native XSLT compiler.
+
 - Added cross-inline selections and partial-format toggling within a mapped block, plus deferred, single-history-action IME composition at formatting boundaries.
 
 - Validated XML on load against the supported XSD subset, added string/integer value facets and simpleContent, and reused value checks for edits.

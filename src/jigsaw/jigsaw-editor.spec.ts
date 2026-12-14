@@ -1116,6 +1116,8 @@ describe('Jigsaw editor regressions', () => {
       const helper = jest.mocked(xslt.transformDocument).mock.calls[0][0];
       expect(helper.documentElement.localName).toBe('stylesheet');
       expect(helper.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'template').length).toBeGreaterThan(0);
+      expect(editor.enrichedXSL.documentElement.getAttributeNS('http://www.w3.org/2000/xmlns/', 'editor'))
+        .toBe('https://www.front-crafter.nl/jigsaw');
       expect(getJSON).not.toHaveBeenCalled();
     } finally {
       jest.restoreAllMocks();
