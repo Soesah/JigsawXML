@@ -131,12 +131,13 @@ describe('Jigsaw components', () => {
     const component = loadComponent('toolbar/JigsawToolbar.vue', {
       '../../util/word-count': { countDocumentWords: () => ({ words: 0, approximate: false }) },
       '../../document/elements/complex-node-base': require('../document/elements/complex-node-base'),
+      '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
     });
     const context = { name: 'doc', canBeRemoved: () => false };
     const editor = {
       document: { root: context },
-      nodeConfig: { getNodePrettyName: (name: string) => name },
+      nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined },
       getInsertableNames: () => ['p'],
       findText: () => [],
       insertChild: jest.fn(), save: jest.fn(), undo: jest.fn(), redo: jest.fn(),
@@ -165,11 +166,12 @@ describe('Jigsaw components', () => {
     const component = loadComponent('toolbar/JigsawToolbar.vue', {
       '../../util/word-count': { countDocumentWords: () => ({ words: 12, approximate: false }) },
       '../../document/elements/complex-node-base': require('../document/elements/complex-node-base'),
+      '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
     });
     const context = { name: 'doc', canBeRemoved: () => false };
     const editor = {
-      document: { root: context }, nodeConfig: { getNodePrettyName: (name: string) => name },
+      document: { root: context }, nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined },
       getInsertableNames: () => [], findText: () => [], on: jest.fn(), off: jest.fn(),
       canUndo: false, canRedo: false,
     };

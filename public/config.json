@@ -1,4 +1,15 @@
-[
+{
+  "mappings": {
+    "bold": { "name": "strong" },
+    "italic": { "name": "emphasis" },
+    "underline": { "name": "underline" },
+    "superscript": { "name": "superscript" },
+    "paragraph": { "name": "paragraph" },
+    "bulletList": { "name": "list" },
+    "orderedList": { "name": "ordered-list" },
+    "listItem": { "name": "item" }
+  },
+  "nodes": [
   {
     "node": "recipe",
     "name": "Recipe"
@@ -107,4 +118,5 @@
     "node": "superscript",
     "name": "Superscript"
   }
-]
+  ]
+}

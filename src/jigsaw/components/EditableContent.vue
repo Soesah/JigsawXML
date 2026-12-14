@@ -49,24 +49,35 @@ export default defineComponent({
     },
     onDocumentChange(event: EditorEvent) {
       this.revision++;
-      const { id, offset } = event.data;
+      const { id, offset, selectionEnd } = event.data;
       nextTick(() => {
         const element = Array.from(document.querySelectorAll('[data-editor-node-id]'))
           .find((el) => el.getAttribute('data-editor-node-id') === id);
         if (!(element instanceof HTMLElement)) return;
         element.focus();
         const range = document.createRange();
-        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-        let text = walker.nextNode();
-        let remaining = offset;
-        while (text && remaining > (text.textContent?.length ?? 0)) {
-          remaining -= text.textContent?.length ?? 0;
-          text = walker.nextNode();
-        }
-        if (text) range.setStart(text, remaining);
-        else range.selectNodeContents(element);
-        if (!text) range.collapse(false);
-        range.collapse(true);
+        const pointAt = (position: number, preferNext = false): [Node, number] => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          let text = walker.nextNode();
+          let last: Node | null = null;
+          let remaining = Math.max(0, position);
+          while (text) {
+            const length = text.textContent?.length ?? 0;
+            if (remaining < length || (remaining === length && !preferNext)) return [text, remaining];
+            if (remaining === length) {
+              const next = walker.nextNode();
+              return next ? [next, 0] : [text, length];
+            }
+            remaining -= length;
+            last = text;
+            text = walker.nextNode();
+          }
+          return last ? [last, last.textContent?.length ?? 0] : [element, 0];
+        };
+        const [startNode, startOffset] = pointAt(offset, selectionEnd !== undefined && selectionEnd > offset);
+        const [endNode, endOffset] = pointAt(selectionEnd ?? offset);
+        range.setStart(startNode, startOffset);
+        range.setEnd(endNode, endOffset);
         const selection = document.getSelection();
         selection?.removeAllRanges();
         selection?.addRange(range);

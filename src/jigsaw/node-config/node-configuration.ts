@@ -3,12 +3,52 @@ export interface NodeConfig {
   name: string;
 }
 
+export const inlineRoles = ['bold', 'italic', 'underline', 'strikethrough', 'code', 'superscript', 'subscript'] as const;
+export const blockRoles = ['paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6',
+  'blockquote', 'codeBlock'] as const;
+export const listRoles = ['bulletList', 'orderedList', 'listItem'] as const;
+export type InlineRole = typeof inlineRoles[number];
+export type BlockRole = typeof blockRoles[number];
+export type TextEditorRole = InlineRole | BlockRole | typeof listRoles[number];
+export interface ElementMapping {
+  name: string;
+  namespaceURI: string | null;
+}
+
 export class NodeConfiguration {
   private config: NodeConfig[];
+  private mappings: Partial<Record<TextEditorRole, ElementMapping>> = {};
 
-  constructor(config: NodeConfig[]) {
-    this.config = config;
+  constructor(config: unknown) {
+    const object = !Array.isArray(config) && config !== null && typeof config === 'object'
+      ? config as Record<string, unknown> : null;
+    const nodes = object ? object.nodes : config;
+    if (!Array.isArray(nodes) || nodes.some((entry) => !entry || typeof entry !== 'object' ||
+      typeof entry.node !== 'string' || typeof entry.name !== 'string')) {
+      throw new Error('Editor configuration must contain a nodes array with node and name strings.');
+    }
+    this.config = nodes as NodeConfig[];
+    if (!object || object.mappings === undefined) return;
+    if (!object.mappings || typeof object.mappings !== 'object' || Array.isArray(object.mappings)) {
+      throw new Error('Editor mappings must be an object.');
+    }
+    const roles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles];
+    for (const [role, value] of Object.entries(object.mappings)) {
+      if (!roles.includes(role) || !value || typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error(`Invalid editor mapping '${role}'.`);
+      }
+      const { name, namespaceURI } = value as Record<string, unknown>;
+      if (typeof name !== 'string' || !name || name.includes(':') ||
+          (namespaceURI !== undefined && namespaceURI !== null && typeof namespaceURI !== 'string')) {
+        throw new Error(`Editor mapping '${role}' must specify a local element name and optional namespaceURI.`);
+      }
+      this.mappings[role as TextEditorRole] = { name, namespaceURI: namespaceURI || null };
+    }
   }
+
+  public getMapping(role: TextEditorRole): ElementMapping | undefined { return this.mappings[role]; }
+
+  public getMappedRoles(): TextEditorRole[] { return Object.keys(this.mappings) as TextEditorRole[]; }
 
   public getNodePrettyName(node: string): string {
     const c = this.config.find((con) => con.node === node);

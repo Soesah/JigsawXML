@@ -36,10 +36,51 @@ Find and replace operates on XML text rather than rendered HTML. Matches are
 literal and limited to individual mixed-content or string-typed XML text nodes;
 it does not search attributes, numeric values or across element boundaries. Replacements preserve XML structure and
 form one undo action. The editor does not validate XSD text facets or all
-datatype constraints. Formatting, link, image, table and source-editing
-controls from JigsawMD are not offered: XML schemas and XSL transformations do
-not define a general mapping for those actions, and the editor cannot safely
-invent that mapping. No image upload integration is supplied.
+datatype constraints. Link, image, table and source-editing controls from JigsawMD are not offered:
+XML schemas and XSL transformations do not define a general mapping for those
+actions, and the editor cannot safely invent that mapping. No image upload
+integration is supplied.
+
+## Mapping text-editor controls
+
+The `config` URL can still contain the original array of node labels. To opt in
+to text-editor controls, use an object containing that array as `nodes` and a
+`mappings` object. Each mapping names an XSD element by **local name** and,
+optionally, its namespace URI (omit or use `null` for no namespace):
+
+```json
+{
+  "nodes": [{ "node": "paragraph", "name": "Paragraph" }],
+  "mappings": {
+    "paragraph": { "name": "paragraph" },
+    "bold": { "name": "strong" },
+    "italic": { "name": "emphasis" },
+    "bulletList": { "name": "list" },
+    "orderedList": { "name": "ordered-list" },
+    "listItem": { "name": "item" }
+  }
+}
+```
+
+For a namespaced schema, for example, use
+`"bold": { "name": "strong", "namespaceURI": "urn:example" }`; do not put a
+prefix in `name`. Supported inline roles are `bold`, `italic`, `underline`,
+`strikethrough`, `code`, `superscript` and `subscript`. Block roles are
+`paragraph`, `heading1` through `heading6`, `blockquote` and `codeBlock`.
+`bulletList` and `orderedList` additionally require `listItem`. Only configured
+roles appear. Unknown roles, malformed mappings and element names absent from
+the XSD fail initialization. The XSL stylesheet must render each mapped XML
+element to a uniquely mapped HTML element with unchanged text and children.
+`public/config.json` and `public/recipe.xsd` provide a working example.
+
+Inline controls wrap a nonempty selection within one XML text node, or unwrap a
+fully selected existing mapped element without attributes. Selections across
+elements, partial unwrapping, caret-only formatting, and unwrapping elements
+with attributes are rejected rather than losing XML. Block controls convert a
+compatible selected block or wrap it as one list item when the schema permits;
+they do not convert or unwrap existing lists. Conversion is disabled for
+elements with attributes or when required content cannot be preserved. Every
+operation rechecks current schema constraints and is undoable.
 
 ## Editing
 
@@ -49,7 +90,7 @@ Delete merge adjacent compatible blocks at their boundaries when the schema
 allows it. Undo and redo cover accepted text and structural edits, including
 keyboard shortcuts. The breadcrumb selects an element; the toolbar can insert
 a safely constructible child or remove a selected element where permitted.
-Formatting controls and attribute editing are not implemented.
+Attribute editing is not implemented.
 
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,

@@ -1,0 +1,172 @@
+/// <reference types="node" />
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { ComplexDocument } from './document/complex-document';
+import { ComplexNode } from './document/elements/complex-node';
+import { JigsawEditor } from './jigsaw';
+import { NodeConfiguration } from './node-config/node-configuration';
+import { parseXMLDocument } from './util/dom.util';
+
+const schema = readFileSync(join(process.cwd(), 'public/recipe.xsd'), 'utf8');
+const config = {
+  nodes: [],
+  mappings: {
+    bold: { name: 'strong' }, italic: { name: 'emphasis' }, underline: { name: 'underline' },
+    paragraph: { name: 'paragraph' }, bulletList: { name: 'list' },
+    orderedList: { name: 'ordered-list' }, listItem: { name: 'item' },
+  },
+};
+const makeEditor = (xml: string, xsd = schema, mappings: unknown = config) => {
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, {
+    subscribers: [], document: new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd)),
+    nodeConfig: new NodeConfiguration(mappings),
+  });
+  return editor;
+};
+const recipe = (description: string) =>
+  `<recipe id="1" slug="x" servings="2" preparation_time="3" category_id="4" xml:lang="nl"><title>X</title><description>${description}</description></recipe>`;
+const xml = (editor: JigsawEditor) => new XMLSerializer().serializeToString(editor.document.getXML());
+const select = (node: ComplexNode, html: string, start: number, end: number) => {
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', node.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.innerHTML = html;
+  const mapChildren = (model: ComplexNode, dom: Element) => {
+    model.elementChildNodes.forEach((child, index) => {
+      const rendered = dom.children[index];
+      if (rendered) {
+        rendered.setAttribute('data-editor-node-id', child.uuid);
+        mapChildren(child, rendered);
+      }
+    });
+  };
+  mapChildren(node, element);
+  document.body.appendChild(element);
+  const range = document.createRange();
+  range.setStart(element.firstChild!, start);
+  range.setEnd(element.firstChild!, end);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  return element;
+};
+
+afterEach(() => {
+  document.getSelection()?.removeAllRanges();
+  document.body.replaceChildren();
+});
+
+it('wraps selected text, preserves inline elements and supports undo and redo', () => {
+  const editor = makeEditor(recipe('<paragraph>Hello <strong>world</strong></paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Hello <b>world</b>', 0, 5);
+  expect(editor.applyInline('italic')).toBe(true);
+  expect(xml(editor)).toContain('<paragraph><emphasis>Hello</emphasis> <strong>world</strong></paragraph>');
+  expect(xml(editor)).toContain('xml:lang="nl"');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>Hello <strong>world</strong></paragraph>');
+  editor.redo();
+  expect(xml(editor)).toContain('<emphasis>Hello</emphasis>');
+  element.remove();
+});
+
+it('unwraps only a complete mapped element without losing attributes', () => {
+  const editor = makeEditor(recipe('<paragraph><strong>Hello</strong></paragraph>'));
+  const strong = editor.document.root.elementChildNodes[1].firstElementChild.firstElementChild;
+  select(strong, 'Hello', 0, 5);
+  expect(editor.applyInline('bold')).toBe(true);
+  expect(xml(editor)).toContain('<paragraph>Hello</paragraph>');
+  const protectedEditor = makeEditor(recipe('<paragraph><strong xml:lang="en">Hello</strong></paragraph>'));
+  const protectedNode = protectedEditor.document.root.elementChildNodes[1].firstElementChild.firstElementChild;
+  select(protectedNode, 'Hello', 0, 5);
+  expect(protectedEditor.applyInline('bold')).toBe(false);
+  expect(xml(protectedEditor)).toContain('<strong xml:lang="en">Hello</strong>');
+});
+
+it('rejects selections spanning child boundaries and formats not allowed by the schema', () => {
+  const editor = makeEditor(recipe('<paragraph>Hello <strong>world</strong></paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Hello <b>world</b>', 0, 3);
+  const range = document.createRange();
+  range.setStart(element.firstChild!, 0);
+  range.setEnd(element.lastChild!.firstChild!, 3);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  expect(editor.applyInline('italic')).toBe(false);
+  const title = editor.document.root.firstElementChild;
+  select(title, 'X', 0, 1);
+  expect(editor.applyInline('bold')).toBe(false);
+  expect(xml(editor)).toContain('<paragraph>Hello <strong>world</strong></paragraph>');
+});
+
+it('rejects selections that split a Unicode surrogate pair', () => {
+  const editor = makeEditor(recipe('<paragraph>A😀B</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  select(paragraph, 'A😀B', 1, 2);
+  expect(editor.applyInline('bold')).toBe(false);
+  expect(xml(editor)).toContain('<paragraph>A😀B</paragraph>');
+});
+
+it('rejects rendered markup that no longer matches XML text boundaries', () => {
+  const editor = makeEditor(recipe('<paragraph>A<strong>A</strong></paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  const bold = document.createElement('b');
+  bold.setAttribute('data-editor-node-id', paragraph.firstElementChild.uuid);
+  bold.textContent = 'A';
+  element.append(bold, document.createTextNode('A'));
+  document.body.appendChild(element);
+  const range = document.createRange();
+  range.setStart(element.lastChild!, 0);
+  range.setEnd(element.lastChild!, 1);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  expect(editor.applyInline('italic')).toBe(false);
+  expect(xml(editor)).toContain('<paragraph>A<strong>A</strong></paragraph>');
+});
+
+it('converts an allowed block to a mapped list and restores it on undo', () => {
+  const editor = makeEditor(recipe('<paragraph>Hello <strong>world</strong></paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  expect(editor.canConvertBlock('bulletList', paragraph)).toBe(true);
+  expect(editor.convertBlock('bulletList', paragraph)).toBe(true);
+  expect(xml(editor)).toContain('<list><item>Hello <strong>world</strong></item></list>');
+  expect(editor.canConvertBlock('orderedList', paragraph)).toBe(false);
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>Hello <strong>world</strong></paragraph>');
+  const title = editor.document.root.firstElementChild;
+  expect(editor.convertBlock('bulletList', title)).toBe(false);
+});
+
+it('converts mapped blocks only when schema and attributes can be preserved', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
+    <xs:element name="doc"><xs:complexType><xs:choice><xs:element ref="t:p"/><xs:element ref="t:h"/></xs:choice></xs:complexType></xs:element>
+    <xs:element name="p" type="xs:string"/>
+    <xs:element name="h" type="xs:string"/>
+  </xs:schema>`;
+  const mappings = { nodes: [], mappings: { paragraph: { name: 'p', namespaceURI: 'urn:test' },
+    heading1: { name: 'h', namespaceURI: 'urn:test' } } };
+  const editor = makeEditor('<t:doc xmlns:t="urn:test"><t:p>Hello</t:p></t:doc>', xsd, mappings);
+  expect(editor.convertBlock('heading1', editor.document.root.firstElementChild)).toBe(true);
+  expect(xml(editor)).toBe('<t:doc xmlns:t="urn:test"><t:h>Hello</t:h></t:doc>');
+  editor.undo();
+  expect(xml(editor)).toBe('<t:doc xmlns:t="urn:test"><t:p>Hello</t:p></t:doc>');
+  const withAttribute = makeEditor('<t:doc xmlns:t="urn:test"><t:p xml:lang="nl">Hello</t:p></t:doc>', xsd, mappings);
+  expect(withAttribute.convertBlock('heading1', withAttribute.document.root.firstElementChild)).toBe(false);
+  expect(xml(withAttribute)).toContain('xml:lang="nl"');
+});
+
+it('preserves namespace-qualified names in mapped inline edits', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="t:p"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="p"><xs:complexType mixed="true"><xs:sequence><xs:element ref="t:b" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="b" type="xs:string"/>
+  </xs:schema>`;
+  const editor = makeEditor('<t:doc xmlns:t="urn:test" xml:lang="nl"><t:p>Hello</t:p></t:doc>', xsd,
+    { nodes: [], mappings: { bold: { name: 'b', namespaceURI: 'urn:test' } } });
+  select(editor.document.root.firstElementChild, 'Hello', 1, 4);
+  expect(editor.applyInline('bold')).toBe(true);
+  expect(xml(editor)).toBe('<t:doc xmlns:t="urn:test" xml:lang="nl"><t:p>H<t:b>ell</t:b>o</t:p></t:doc>');
+});

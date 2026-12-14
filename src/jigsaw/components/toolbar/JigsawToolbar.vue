@@ -4,6 +4,7 @@ import { useStore } from 'vuex';
 import { JigsawState } from '../../store';
 import { countDocumentWords } from '../../util/word-count';
 import { isText } from '../../document/elements/complex-node-base';
+import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../../node-config/node-configuration';
 import JigsawIcon from './JigsawIcon.vue';
 
 const props = withDefaults(defineProps<{
@@ -29,7 +30,12 @@ const messages = {
     find: 'Find and replace', findText: 'Find text', replaceWith: 'Replace with', next: 'Find next',
     replace: 'Replace', replaceAll: 'Replace all', matches: 'matches', replaced: 'replaced',
     matchCase: 'Match case', cannotReplace: 'Replacement was not applied.', searchLimit: 'Search is limited to individual XML text nodes.',
-    outline: 'Heading outline', noHeadings: 'No headings', untitled: 'Untitled heading' },
+    outline: 'Heading outline', noHeadings: 'No headings', untitled: 'Untitled heading',
+    bold: 'Bold', italic: 'Italic', underline: 'Underline', strikethrough: 'Strikethrough', code: 'Inline code',
+    superscript: 'Superscript', subscript: 'Subscript', block: 'Block style', paragraph: 'Paragraph',
+    heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', heading4: 'Heading 4',
+    heading5: 'Heading 5', heading6: 'Heading 6', blockquote: 'Block quote', codeBlock: 'Code block',
+    bulletList: 'Bulleted list', orderedList: 'Numbered list' },
   nl: { tools: 'Bewerkingshulpmiddelen', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
     addTo: 'Toevoegen aan', selectElement: 'Selecteer een element', add: 'Toevoegen',
     remove: 'Verwijder selectie', settings: 'Instellingen', info: 'Documentinformatie',
@@ -40,7 +46,12 @@ const messages = {
     next: 'Volgende zoeken', replace: 'Vervangen', replaceAll: 'Alles vervangen', matches: 'resultaten',
     replaced: 'vervangen', matchCase: 'Hoofdlettergevoelig', cannotReplace: 'Vervanging is niet toegepast.',
     searchLimit: 'Zoeken is beperkt tot afzonderlijke XML-tekstknopen.', outline: 'Koppenoverzicht',
-    noHeadings: 'Geen koppen', untitled: 'Naamloze kop' },
+    noHeadings: 'Geen koppen', untitled: 'Naamloze kop',
+    bold: 'Vet', italic: 'Cursief', underline: 'Onderstrepen', strikethrough: 'Doorhalen', code: 'Inline code',
+    superscript: 'Superscript', subscript: 'Subscript', block: 'Blokstijl', paragraph: 'Alinea',
+    heading1: 'Kop 1', heading2: 'Kop 2', heading3: 'Kop 3', heading4: 'Kop 4',
+    heading5: 'Kop 5', heading6: 'Kop 6', blockquote: 'Citaat', codeBlock: 'Codeblok',
+    bulletList: 'Opsomming', orderedList: 'Genummerde lijst' },
 };
 const t = computed(() => messages[props.locale]);
 const store = useStore();
@@ -48,6 +59,25 @@ const state = computed<JigsawState>(() => store.state.jigsaw);
 const editor = computed(() => state.value.editor);
 const context = computed(() => state.value.context ?? editor.value?.document.root ?? null);
 const revision = ref(0);
+const selectionRevision = ref(0);
+const mappedInline = computed(() => inlineRoles.filter((role) => editor.value?.nodeConfig.getMapping(role)));
+const mappedBlocks = computed(() => blockRoles.filter((role) => editor.value?.nodeConfig.getMapping(role)));
+const mappedLists = computed(() => (['bulletList', 'orderedList'] as const)
+  .filter((role) => editor.value?.nodeConfig.getMapping(role) && editor.value?.nodeConfig.getMapping('listItem')));
+const canInline = (role: InlineRole) => {
+  void selectionRevision.value;
+  void revision.value;
+  return editor.value?.canApplyInline(role) ?? false;
+};
+const inlineActive = (role: InlineRole) => {
+  void selectionRevision.value;
+  void revision.value;
+  return editor.value?.isInlineActive(role) ?? false;
+};
+const canBlock = (role: BlockRole | 'bulletList' | 'orderedList') => {
+  void revision.value;
+  return !!editor.value && !!context.value && editor.value.canConvertBlock(role, context.value);
+};
 const selected = ref('');
 const settingsDialog = ref<HTMLDialogElement | null>(null);
 const infoDialog = ref<HTMLDialogElement | null>(null);
@@ -58,6 +88,7 @@ const caseSensitive = ref(false);
 const currentMatch = ref(0);
 const findStatus = ref('');
 const update = () => { void nextTick(() => { revision.value++; }); };
+const updateSelection = () => { selectionRevision.value++; };
 const insertable = computed(() => {
   void revision.value;
   return editor.value && context.value ? editor.value.getInsertableNames(context.value) : [];
@@ -105,16 +136,23 @@ watch(context, () => { selected.value = ''; });
 onMounted(() => {
   editor.value?.on('changedHistory', update);
   editor.value?.on('changedDocument', update);
+  editor.value?.on('changedSelection', updateSelection);
 });
 onUnmounted(() => {
   editor.value?.off('changedHistory', update);
   editor.value?.off('changedDocument', update);
+  editor.value?.off('changedSelection', updateSelection);
 });
 const insert = () => {
   if (editor.value && context.value && selected.value) {
     editor.value.insertChild(context.value, selected.value);
     selected.value = '';
   }
+};
+const changeBlock = (event: Event) => {
+  const select = event.target as HTMLSelectElement;
+  if (select.value && context.value) editor.value?.convertBlock(select.value as BlockRole, context.value);
+  select.value = '';
 };
 const findNext = () => {
   if (!matches.value.length) return;
@@ -140,6 +178,21 @@ const replaceAll = () => {
 </script>
 <template>
   <nav class="toolbar" :aria-label="t.tools">
+    <div v-if="mappedInline.length" class="toolbar-group">
+      <button v-for="role in mappedInline" :key="role" type="button" :aria-label="t[role]" :title="t[role]"
+        :aria-pressed="inlineActive(role)" :disabled="!canInline(role)" @mousedown.prevent
+        @click="editor?.applyInline(role)"><JigsawIcon :name="role" /></button>
+    </div>
+    <div v-if="mappedBlocks.length || mappedLists.length" class="toolbar-group">
+      <select v-if="mappedBlocks.length" :aria-label="t.block" :title="t.block" @change="changeBlock">
+        <option value="">{{ t.block }}</option>
+        <option v-for="role in mappedBlocks" :key="role" :value="role" :disabled="!canBlock(role)">{{ t[role] }}</option>
+      </select>
+      <button v-for="role in mappedLists" :key="role" type="button" :aria-label="t[role]" :title="t[role]"
+        :disabled="!canBlock(role)" @mousedown.prevent @click="context && editor?.convertBlock(role, context)">
+        <JigsawIcon :name="role" />
+      </button>
+    </div>
     <div class="toolbar-group">
       <button type="button" :aria-label="t.undo" :title="t.undo" :disabled="!canUndo" @click="editor?.undo()"><JigsawIcon name="undo" /></button>
       <button type="button" :aria-label="t.redo" :title="t.redo" :disabled="!canRedo" @click="editor?.redo()"><JigsawIcon name="redo" /></button>
@@ -217,6 +270,7 @@ button, select, input { font: inherit; }
 button { min-height: 32px; border: 1px solid transparent; border-radius: 5px; padding: 4px 8px; color: inherit; background: transparent; cursor: pointer; }
 .toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }
 button:hover:not(:disabled) { background: var(--hover); }
+button[aria-pressed="true"] { background: var(--selected); border-color: var(--selected-border); }
 button:disabled { opacity: .42; cursor: not-allowed; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 svg { width: 18px; height: 18px; display: block; flex: none; }

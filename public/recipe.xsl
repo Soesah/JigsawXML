@@ -210,7 +210,7 @@
 		</b>
 	</xsl:template>
 
-	<xsl:template match="italic">
+	<xsl:template match="emphasis|italic">
 		<i>
 			<xsl:apply-templates select="node()"/>
 		</i>
@@ -220,6 +220,10 @@
 		<u>
 			<xsl:apply-templates select="node()"/>
 		</u>
+	</xsl:template>
+
+	<xsl:template match="superscript">
+		<sup><xsl:apply-templates select="node()"/></sup>
 	</xsl:template>
 
 	<xsl:template match="link">

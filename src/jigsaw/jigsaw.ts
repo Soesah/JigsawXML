@@ -5,7 +5,9 @@ import { EDITOR_NAMESPACE } from './core/info';
 import { ComplexDocument } from './document/complex-document';
 import {
   NodeConfiguration,
-  NodeConfig,
+  InlineRole,
+  BlockRole,
+  ElementMapping,
 } from './node-config/node-configuration';
 import { DOMSelection } from './selection/selection';
 import { KeyUtil } from './util/key.util';
@@ -16,7 +18,7 @@ import { isElement, isText } from './document/elements/complex-node-base';
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
-import { SchemaType } from './schema/definition/schema-definition';
+import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { toRaw } from 'vue';
 
 interface EditorSnapshot {
@@ -45,6 +47,10 @@ interface TextMatchContext {
   node: ComplexText;
   value: string;
 }
+
+type InlinePlan =
+  | { kind: 'wrap'; parent: ComplexNode; children: ComplexNodes[]; start: number; end: number }
+  | { kind: 'unwrap'; parent: ComplexNode; children: ComplexNodes[]; start: number; end: number };
 
 export class JigsawEditor extends EventEmitter {
   public document!: ComplexDocument;
@@ -120,6 +126,14 @@ export class JigsawEditor extends EventEmitter {
         evt.stopPropagation();
         if (key === 'y' || evt.shiftKey) this.redo();
         else this.undo();
+        return;
+      }
+      const inlineRole: Partial<Record<string, InlineRole>> = { b: 'bold', i: 'italic', u: 'underline' };
+      const role = inlineRole[key];
+      if (role && this.nodeConfig.getMapping(role)) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        this.applyInline(role);
         return;
       }
     }
@@ -246,6 +260,16 @@ export class JigsawEditor extends EventEmitter {
 
   public handleBeforeInput(evt: InputEvent) {
     evt.stopPropagation();
+    const format: Partial<Record<string, InlineRole>> = {
+      formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strikethrough',
+    };
+    const role = format[evt.inputType];
+    if (role) {
+      evt.preventDefault();
+      if (this.nodeConfig.getMapping(role)) this.applyInline(role);
+      else this.emit('editError', 'This formatting is not configured for this document.');
+      return;
+    }
     if (evt.inputType === 'historyUndo' || evt.inputType === 'historyRedo') {
       evt.preventDefault();
       if (evt.inputType === 'historyUndo') this.undo();
@@ -300,6 +324,193 @@ export class JigsawEditor extends EventEmitter {
     selection.removeAllRanges();
     selection.addRange(range);
     this.handleInput({ currentTarget: element, stopPropagation() {} } as unknown as Event);
+  }
+
+  private inlinePlan(role: InlineRole): InlinePlan | null {
+    const mapping = this.nodeConfig.getMapping(role);
+    const selection = document.getSelection();
+    if (!mapping || !selection?.rangeCount || selection.isCollapsed || this.composing) return null;
+    const range = selection.getRangeAt(0);
+    const mapped = (node: Node) => (node instanceof Element ? node : node.parentElement)
+      ?.closest('[data-editor-node-id]') ?? null;
+    const element = mapped(range.startContainer);
+    if (!element || element !== mapped(range.endContainer) ||
+        element.getAttribute('contenteditable') !== 'true') return null;
+    const id = element.getAttribute('data-editor-node-id');
+    const node = id && toRaw(this.document.root).getComplexNode(id);
+    const matchesModel = (model: ComplexNode, dom: Element): boolean => {
+      const modelParts: Array<string | ComplexNode> = [];
+      const domParts: Array<string | Element> = [];
+      const append = <T>(parts: Array<string | T>, value: string | T) => {
+        if (typeof value === 'string' && typeof parts[parts.length - 1] === 'string') {
+          parts[parts.length - 1] = (parts[parts.length - 1] as string) + value;
+        } else if (value !== '') parts.push(value);
+      };
+      model.childNodes.forEach((child) => append(modelParts, isText(child) ? child.value : child));
+      for (const child of Array.from(dom.childNodes)) {
+        if (child.nodeType === Node.TEXT_NODE) append(domParts, child.textContent ?? '');
+        else if (child instanceof Element) append(domParts, child);
+        else return false;
+      }
+      return modelParts.length === domParts.length && modelParts.every((part, index) => {
+        const rendered = domParts[index];
+        if (typeof part === 'string') return typeof rendered === 'string' && part === rendered;
+        return rendered instanceof Element && rendered.getAttribute('data-editor-node-id') === part.uuid &&
+          matchesModel(part, rendered);
+      });
+    };
+    if (!node || !matchesModel(node, element)) return null;
+    const prefix = range.cloneRange();
+    prefix.selectNodeContents(element);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const start = prefix.toString().length;
+    const end = start + range.toString().length;
+    if (start >= end) return null;
+
+    if (node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI) {
+      if (start !== 0 || end !== this.textValue(node).length || !node.parentNode || node.attributes.length) return null;
+      const parent = node.parentNode;
+      const children = [...parent.childNodes];
+      children.splice(node.index, 1, ...node.childNodes);
+      if ((!parent.mixed && node.childNodes.some(isText) && parent.schema.type !== SchemaType.String) ||
+          !parent.acceptsChildren(children)) return null;
+      const before = parent.childNodes.slice(0, node.index).reduce((sum, child) =>
+        sum + (isText(child) ? child.value.length : this.textValue(child).length), 0);
+      return { kind: 'unwrap', parent, children, start: before, end: before + end };
+    }
+
+    if (!node.mixed) return null;
+    const wrapper = createInsertableNode(this.document.schema, mapping.name, node, [], mapping.namespaceURI);
+    if (!wrapper || wrapper.childNodes.length || (!wrapper.mixed && wrapper.schema.type !== SchemaType.String) ||
+        !wrapper.acceptsChildren([])) return null;
+    let position = 0;
+    for (let index = 0; index < node.childNodes.length; index++) {
+      const child = node.childNodes[index];
+      const length = isText(child) ? child.value.length : this.textValue(child).length;
+      if (isText(child) && start >= position && end <= position + length) {
+        const from = start - position;
+        const to = end - position;
+        const splitsSurrogatePair = (offset: number) => offset > 0 && offset < child.value.length &&
+          /[\uD800-\uDBFF]/.test(child.value[offset - 1]) && /[\uDC00-\uDFFF]/.test(child.value[offset]);
+        if (splitsSurrogatePair(from) || splitsSurrogatePair(to)) return null;
+        const replacement: ComplexNodes[] = [];
+        if (from) replacement.push(new ComplexText(child.value.slice(0, from), node, 0));
+        wrapper.setChildNodes([new ComplexText(child.value.slice(from, to), wrapper, 0)]);
+        replacement.push(wrapper);
+        if (to < length) replacement.push(new ComplexText(child.value.slice(to), node, 0));
+        const children = [...node.childNodes];
+        children.splice(index, 1, ...replacement);
+        if (!node.acceptsChildren(children)) return null;
+        return { kind: 'wrap', parent: node, children, start, end };
+      }
+      position += length;
+    }
+    return null;
+  }
+
+  public canApplyInline(role: InlineRole): boolean {
+    return this.inlinePlan(role) !== null;
+  }
+
+  public isInlineActive(role: InlineRole): boolean {
+    const mapping = this.nodeConfig.getMapping(role);
+    const selection = document.getSelection();
+    if (!mapping || !selection?.rangeCount) return false;
+    const range = selection.getRangeAt(0);
+    const find = (point: Node): ComplexNode | null => {
+      const element = (point instanceof Element ? point : point.parentElement)?.closest('[data-editor-node-id]');
+      const id = element?.getAttribute('data-editor-node-id');
+      let node = id ? toRaw(this.document.root).getComplexNode(id) : null;
+      while (node) {
+        if (node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI) return node;
+        node = node.parentNode;
+      }
+      return null;
+    };
+    const first = find(range.startContainer);
+    return first !== null && first === find(range.endContainer);
+  }
+
+  public applyInline(role: InlineRole): boolean {
+    const plan = this.inlinePlan(role);
+    if (!plan) {
+      this.emit('editError', 'This formatting is not allowed for the current selection.');
+      return false;
+    }
+    this.recordHistory(this.snapshot());
+    plan.parent.setChildNodes(plan.children);
+    this.emit('editError', null);
+    this.emit('changedFocus', plan.parent);
+    this.emit('changedDocument', { id: plan.parent.uuid, offset: plan.start, selectionEnd: plan.end });
+    return true;
+  }
+
+  private blockContext(context: ComplexNode): ComplexNode | null {
+    let node = toRaw(context);
+    if (toRaw(this.document.root).getComplexNode(node.uuid) !== node) return null;
+    while (node.parentNode?.mixed) node = node.parentNode;
+    return node.parentNode && !node.parentNode.mixed ? node : null;
+  }
+
+  private mappedNode(mapping: ElementMapping, parent: ComplexNode, source: ComplexNode): ComplexNode | null {
+    const schema = this.document.schema.elements.find((element) =>
+      element.name === mapping.name && element.namespaceURI === mapping.namespaceURI);
+    if (!schema || schema.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required)) return null;
+    const prefix = source.namespaceURI === mapping.namespaceURI && source.name.includes(':')
+      ? `${source.name.split(':')[0]}:` : parent.namespaceURI === mapping.namespaceURI && parent.name.includes(':')
+        ? `${parent.name.split(':')[0]}:` : '';
+    return new ComplexNode(`${prefix}${mapping.name}`, parent, schema, source.index, mapping.namespaceURI);
+  }
+
+  private blockPlan(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode): {
+    parent: ComplexNode; current: ComplexNode; replacement: ComplexNode; content: ComplexNode;
+  } | null {
+    const mapping = this.nodeConfig.getMapping(role);
+    const current = this.blockContext(context);
+    if (!mapping || !current?.parentNode || current.attributes.length || this.composing) return null;
+    const parent = current.parentNode;
+    const replacement = this.mappedNode(mapping, parent, current);
+    if (!replacement || (replacement.schema === current.schema && replacement.namespaceURI === current.namespaceURI)) return null;
+    let content = replacement;
+    if (role === 'bulletList' || role === 'orderedList') {
+      const itemMapping = this.nodeConfig.getMapping('listItem');
+      if (!itemMapping) return null;
+      const item = this.mappedNode(itemMapping, replacement, current);
+      if (!item) return null;
+      replacement.childNodes = [item];
+      if (!replacement.acceptsChildren(replacement.childNodes)) return null;
+      content = item;
+    }
+    if (!content.mixed && content.schema.type !== SchemaType.String) return null;
+    content.childNodes = [...current.childNodes];
+    if (!content.acceptsChildren(content.childNodes)) return null;
+    const siblings = [...parent.childNodes];
+    siblings[current.index] = replacement;
+    if (!parent.acceptsChildren(siblings)) return null;
+    return { parent, current, replacement, content };
+  }
+
+  public canConvertBlock(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode): boolean {
+    return this.blockPlan(role, context) !== null;
+  }
+
+  public convertBlock(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode): boolean {
+    const plan = this.blockPlan(role, context);
+    if (!plan) {
+      this.emit('editError', 'This block format is not allowed in the current context.');
+      return false;
+    }
+    this.recordHistory(this.snapshot());
+    plan.content.uuid = plan.current.uuid;
+    plan.content.setChildNodes(plan.current.childNodes);
+    if (plan.content !== plan.replacement) plan.replacement.setChildNodes([plan.content]);
+    const siblings = [...plan.parent.childNodes];
+    siblings[plan.current.index] = plan.replacement;
+    plan.parent.setChildNodes(siblings);
+    this.emit('editError', null);
+    this.emit('changedFocus', plan.content);
+    this.emit('changedDocument', { id: plan.content.uuid, offset: 0 });
+    return true;
   }
 
   public getInsertableNames(parent: ComplexNode): string[] {
@@ -598,7 +809,14 @@ export class JigsawEditor extends EventEmitter {
 
     // create a complex document representation of the xml
     this.document = new ComplexDocument(xml, xsd);
-    this.nodeConfig = new NodeConfiguration(config as NodeConfig[]);
+    this.nodeConfig = new NodeConfiguration(config);
+    for (const role of this.nodeConfig.getMappedRoles()) {
+      const mapping = this.nodeConfig.getMapping(role)!;
+      if (!this.document.schema.elements.some((element) =>
+        element.name === mapping.name && element.namespaceURI === mapping.namespaceURI)) {
+        throw new Error(`Editor mapping '${role}' refers to an element not found in the schema.`);
+      }
+    }
 
     // enrich the xsl to output uuids
     this.enrichedXSL = await this.enrichStylesheet(xsl);
