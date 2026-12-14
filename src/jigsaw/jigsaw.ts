@@ -725,6 +725,8 @@ export class JigsawEditor extends EventEmitter {
       const length = isText(child) ? child.value.length : this.textValue(child).length;
       if (isText(child)) {
         const split = Math.max(0, Math.min(remaining, length));
+        if (split > 0 && split < length && /[\uD800-\uDBFF]/.test(child.value[split - 1]) &&
+            /[\uDC00-\uDFFF]/.test(child.value[split])) return null;
         if (split) left.push(new ComplexText(child.value.slice(0, split), node, 0));
         if (split < length) right.push(new ComplexText(child.value.slice(split), node, 0));
       } else if (remaining <= 0) {
@@ -752,7 +754,14 @@ export class JigsawEditor extends EventEmitter {
 
   private splitTextNode(node: ComplexNode, start: number, end: number): boolean {
     const parent = node.parentNode;
-    if (!parent || parent.mixed || !node.mixed || node.hasAttributes) return false;
+    if (!parent || parent.mixed || node.hasAttributes) return false;
+    const item = this.nodeConfig?.getMapping('listItem');
+    const isListItem = !!item && node.schema.name === item.name && node.namespaceURI === item.namespaceURI &&
+      (['bulletList', 'orderedList'] as const).some((role) => {
+        const list = this.nodeConfig?.getMapping(role);
+        return !!list && parent.schema.name === list.name && parent.namespaceURI === list.namespaceURI;
+      });
+    if (!node.mixed && !isListItem) return false;
     const tail = this.splitChildren(node, end);
     if (!tail) return false;
     const prefix = new ComplexNode(node.name, null, node.schema, 0, node.namespaceURI);
@@ -768,7 +777,10 @@ export class JigsawEditor extends EventEmitter {
     node.setChildNodes(head[0]);
     next.setChildNodes(tail[1]);
     parent.setChildNodes(children);
-    this.emit('changedDocument', { id: next.uuid, offset: 0 });
+    const focusTarget = (current: ComplexNode): ComplexNode | undefined =>
+      current.mixed || current.schema.type === SchemaType.String
+        ? current : current.elementChildNodes.map(focusTarget).find((child) => child !== undefined);
+    this.emit('changedDocument', { id: (focusTarget(next) ?? next).uuid, offset: 0 });
     return true;
   }
 

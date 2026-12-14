@@ -12,6 +12,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { createInsertableNode } from './document/insertable-nodes';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
+import { NodeConfiguration } from './node-config/node-configuration';
 
 const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="doc"><xs:complexType><xs:sequence>
@@ -702,6 +703,116 @@ describe('Jigsaw editor regressions', () => {
     expect(new XMLSerializer().serializeToString(doc.getXML())).toBe('<doc><p>one<b>t</b><b>wo</b>three</p></doc>');
     el.remove();
     next.remove();
+  });
+
+  it('falls back to splitting a mapped list item when its required nested paragraph cannot split', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:list" targetNamespace="urn:list">
+      <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="t:item" maxOccurs="2"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="t:p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p" type="t:text"/>
+      <xs:element name="b" type="t:text"/>
+      <xs:complexType name="text" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="t:b"/></xs:choice></xs:complexType>
+    </xs:schema>`;
+    const xml = '<t:list xmlns:t="urn:list" xml:lang="en"><t:item><t:p>one<t:b>two</t:b>three</t:p></t:item></t:list>';
+    const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
+      nodes: [], mappings: { bulletList: { name: 'list', namespaceURI: 'urn:list' }, listItem: { name: 'item', namespaceURI: 'urn:list' } },
+    }) });
+    const item = doc.root.firstElementChild;
+    const p = item.firstElementChild;
+    const container = document.createElement('ul');
+    container.innerHTML = `<li data-editor-node-id="${item.uuid}"><p data-editor-node-id="${p.uuid}">one<b data-editor-node-id="${p.firstElementChild.uuid}">two</b>three</p></li>`;
+    document.body.appendChild(container);
+    const bold = container.querySelector('b')!;
+    const range = document.createRange();
+    range.setStart(bold.firstChild!, 1);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    bold.addEventListener('keydown', editor.handleDomEvent.bind(editor), { once: true });
+    bold.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(
+      '<t:list xmlns:t="urn:list" xml:lang="en"><t:item><t:p>one<t:b>t</t:b></t:p></t:item><t:item><t:p><t:b>wo</t:b>three</t:p></t:item></t:list>');
+    expect(changed).toHaveBeenCalledWith({ name: 'changedDocument', data: { id: doc.root.elementChildNodes[1].firstElementChild.uuid, offset: 0 } });
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(xml);
+    editor.redo();
+    expect(editor.document.root.elementChildNodes).toHaveLength(2);
+    container.remove();
+  });
+
+  it.each([
+    { max: '1', attributes: '' },
+    { max: '2', attributes: ' xml:lang="en"' },
+  ])('does not split a list item when schema limits or attributes prevent it', ({ max, attributes }) => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="item" maxOccurs="${max}"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p"><xs:complexType mixed="true"/></xs:element>
+    </xs:schema>`;
+    const xml = `<list><item><p${attributes}>hello</p></item></list>`;
+    const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
+      nodes: [], mappings: { bulletList: { name: 'list' }, listItem: { name: 'item' } },
+    }) });
+    const item = doc.root.firstElementChild;
+    const p = item.firstElementChild;
+    const container = document.createElement('li');
+    container.setAttribute('data-editor-node-id', item.uuid);
+    container.innerHTML = `<p data-editor-node-id="${p.uuid}">hello</p>`;
+    document.body.appendChild(container);
+    const element = container.querySelector('p')!;
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 2);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    element.addEventListener('keydown', editor.handleDomEvent.bind(editor), { once: true });
+    element.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(xml);
+    expect(editor.canUndo).toBe(false);
+    container.remove();
+  });
+
+  it('splits the focused paragraph first when its list item permits another paragraph', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="item" maxOccurs="2"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="p" maxOccurs="2"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p"><xs:complexType mixed="true"/></xs:element>
+    </xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<list><item><p>hello</p></item></list>'), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
+      nodes: [], mappings: { bulletList: { name: 'list' }, listItem: { name: 'item' } },
+    }) });
+    const item = doc.root.firstElementChild;
+    const p = item.firstElementChild;
+    const container = document.createElement('li');
+    container.setAttribute('data-editor-node-id', item.uuid);
+    container.innerHTML = `<p data-editor-node-id="${p.uuid}">hello</p>`;
+    document.body.appendChild(container);
+    const element = container.querySelector('p')!;
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 2);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    element.addEventListener('keydown', editor.handleDomEvent.bind(editor), { once: true });
+    element.dispatchEvent(enter);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe('<list><item><p>he</p><p>llo</p></item></list>');
+    container.remove();
   });
 
   it('replaces a selected range when splitting mixed content', () => {

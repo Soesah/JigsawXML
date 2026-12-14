@@ -92,9 +92,11 @@ operation rechecks current schema constraints and is undoable.
 Mapped XSD string and mixed-content elements support text editing and
 plain-text paste. Enter splits a compatible mixed-content block; Backspace and
 Delete merge adjacent compatible blocks at their boundaries when the schema
-allows it. Undo and redo cover accepted text and structural edits, including
-keyboard shortcuts. The breadcrumb selects an element; the toolbar can insert
-a safely constructible child or remove a selected element where permitted.
+allows it. When a focused child cannot split, Enter also tries its ancestors;
+a mapped list item can split into two items if both halves satisfy the schema.
+Splitting attributed elements or incompatible required structures is rejected.
+Undo and redo cover accepted text and structural edits, including keyboard
+shortcuts.
 The toolbar's insertion menu lists actions for the focused node and its
 ancestors. Each breadcrumb opens the same actions without changing the current
 selection. Delete is offered only where the schema permits it. Insertion is
