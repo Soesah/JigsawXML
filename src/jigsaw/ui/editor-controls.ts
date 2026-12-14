@@ -5,7 +5,7 @@ import { countDocumentWords } from '../util/word-count';
 import { countBlockNodes } from '../util/block-node-count';
 import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
-import { button, helpToggle, node, positionMenu } from './control-dom';
+import { button, createIcon, helpToggle, node, positionMenu } from './control-dom';
 import './editor-toolbar';
 import { ToolbarAction } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
@@ -759,6 +759,18 @@ export class EditorControls {
       label.htmlFor = input.id;
       if (booleanInput) { label.classList.add('jigsaw-attribute-boolean'); label.prepend(input); }
       heading.append(label);
+      const configurationReadOnly = field.reason === 'This attribute is read-only in the editor configuration.';
+      if (configurationReadOnly) {
+        const description = this.label('This attribute is read-only in the editor configuration.',
+          'Dit attribuut is alleen-lezen in de editorconfiguratie.');
+        const indicator = node('span', undefined, 'jigsaw-attribute-readonly');
+        indicator.tabIndex = 0;
+        indicator.title = description;
+        indicator.setAttribute('role', 'img');
+        indicator.setAttribute('aria-label', description);
+        indicator.append(createIcon('lock'));
+        actions.append(indicator);
+      }
       if (!field.required && field.editable) {
         const checkbox = node('input');
         checkbox.className = 'jigsaw-attribute-presence';
@@ -805,7 +817,7 @@ export class EditorControls {
       if (helpContent) wrapper.append(helpContent);
       form.append(wrapper, extra);
       if (field.namespaceURI) form.append(node('small', field.namespaceURI));
-      if (field.reason) form.append(node('small', field.reason));
+      if (field.reason && !configurationReadOnly) form.append(node('small', field.reason));
       if (field.editable && input instanceof HTMLInputElement && input.type === 'text' && /[\r\n]/.test(field.value)) {
         form.append(node('small', this.label('Values containing line breaks cannot be edited here.',
           'Waarden met regeleinden kunnen hier niet worden bewerkt.')));

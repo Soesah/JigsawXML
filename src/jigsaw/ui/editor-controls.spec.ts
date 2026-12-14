@@ -100,6 +100,34 @@ it('localizes optional attribute presence descriptions', () => {
   controls.dispose();
 });
 
+it.each([
+  ['en', 'This attribute is read-only in the editor configuration.'],
+  ['nl', 'Dit attribuut is alleen-lezen in de editorconfiguratie.'],
+])('shows a focusable localized read-only icon in %s', (locale, explanation) => {
+  const { editor, controls, host, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'id', name: 'Identifier', readOnly: true, help: 'Help text.' },
+  ] }]);
+  if (locale === 'nl') {
+    host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+    const settings = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+    const language = settings.querySelectorAll('select')[1];
+    language.value = 'nl';
+    language.dispatchEvent(new Event('change'));
+    settings.close();
+  }
+  controls.openAttributes(documentModel.root);
+  const indicator = host.querySelector<HTMLElement>('.jigsaw-attribute-readonly')!;
+  expect(indicator.title).toBe(explanation);
+  expect(indicator.getAttribute('aria-label')).toBe(explanation);
+  expect(indicator.getAttribute('role')).toBe('img');
+  expect(indicator.parentElement?.querySelector('.jigsaw-help-toggle')).not.toBeNull();
+  expect(host.querySelector('.jigsaw-attribute-panel')!.textContent).not.toContain(explanation);
+  indicator.focus();
+  expect(document.activeElement).toBe(indicator);
+  controls.dispose();
+});
+
 it('adds absent numeric and boolean attributes with valid initial values and supports undo', () => {
   const { editor, controls, host } = setup();
   editor.document = new ComplexDocument(parseXMLDocument('<doc/>'),

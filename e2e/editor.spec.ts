@@ -1351,6 +1351,10 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(panel.getByRole('checkbox', { name: 'Presence of Secret' })).toHaveCount(0);
       await expect(panel.getByRole('checkbox', { name: 'Presence of Locked' })).toHaveCount(0);
       await expect(panel.getByRole('textbox', { name: 'Locked', exact: true })).toBeDisabled();
+      const readOnly = panel.getByRole('img', { name: 'This attribute is read-only in the editor configuration.' });
+      await expect(readOnly).toHaveAttribute('title', 'This attribute is read-only in the editor configuration.');
+      await readOnly.focus();
+      await expect(readOnly).toBeFocused();
       await panel.getByRole('textbox', { name: 'Note', exact: true }).fill('new');
       expect(await save(page)).toContain('secret="keep" locked="fixed" note="new"');
       await page.getByRole('button', { name: 'Undo', exact: true }).click();

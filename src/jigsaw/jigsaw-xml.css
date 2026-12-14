@@ -161,6 +161,9 @@ jigsaw-xml .jigsaw-attribute-field-heading[data-actions="2"] { padding-inline-en
 jigsaw-xml .jigsaw-attribute-field-actions { position: absolute; inset-inline-end: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; }
 jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding: 3px; }
 jigsaw-xml .jigsaw-attribute-field .jigsaw-help-toggle svg { width: 16px; height: 16px; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-attribute-readonly { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted-text); }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-attribute-readonly svg { width: 16px; height: 16px; }
+jigsaw-xml .jigsaw-attribute-field .jigsaw-attribute-readonly:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 jigsaw-xml .jigsaw-attribute-field .jigsaw-inline-help { margin: 4px 0 0; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence {
   appearance: none; -webkit-appearance: none; display: grid; place-items: center; flex: none;
