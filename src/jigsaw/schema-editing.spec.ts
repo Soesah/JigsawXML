@@ -1,0 +1,70 @@
+import { ComplexDocument } from './document/complex-document';
+import { attributeFields, attributeSignature } from './document/attribute-edit';
+import { JigsawEditor } from './jigsaw-editor';
+import { NodeConfiguration } from './node-config/node-configuration';
+import { DOMRenderer, DOMRendererHandlers } from './renderer/dom-renderer';
+import { parseXMLDocument } from './util/dom.util';
+
+const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="Limited"><xs:restriction base="xs:string">
+    <xs:minLength value="2"/><xs:maxLength value="4"/>
+  </xs:restriction></xs:simpleType>
+  <xs:element name="value"><xs:complexType><xs:simpleContent><xs:extension base="Limited">
+    <xs:attribute name="code"><xs:simpleType><xs:restriction base="xs:string">
+      <xs:maxLength value="2"/>
+    </xs:restriction></xs:simpleType></xs:attribute>
+  </xs:extension></xs:simpleContent></xs:complexType></xs:element>
+</xs:schema>`;
+
+it('rejects invalid supplied documents through ready before attempting XSLT', async () => {
+  const editor = new JigsawEditor({ xml: '<value>too long</value>', schema,
+    stylesheet: '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"/>', config: [] });
+  await expect(editor.ready).rejects.toThrow('length at most 4');
+});
+
+it('edits simpleContent with facets consistently through DOM input, attributes, replacement and history', () => {
+  const model = new ComplexDocument(parseXMLDocument('<value code="A">good</value>'), parseXMLDocument(schema));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document: model, subscribers: [] });
+  const handlers: DOMRendererHandlers = {
+    keydown: jest.fn(), input: event => editor.handleInput(event),
+    beforeInput: event => editor.handleBeforeInput(event), paste: jest.fn(),
+    compositionStart: jest.fn(), compositionEnd: jest.fn(), editAttribute: jest.fn(), attributeLabel: () => '',
+  };
+  const element = new DOMRenderer(model).render(
+    parseXMLDocument(`<span><?editor-id ${model.root.uuid}?>good</span>`).documentElement, handlers);
+  expect(element.getAttribute('contenteditable')).toBe('true');
+  element.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'long' }));
+  element.textContent = 'too long';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertText' }));
+  expect(model.getXML().documentElement.textContent).toBe('good');
+  expect(editor.canUndo).toBe(false);
+  expect(editor.replaceAllText('good', 'too long')).toBe(0);
+  expect(editor.canUndo).toBe(false);
+  const fields = attributeFields(model.root).filter(field => field.editable);
+  expect(fields).toHaveLength(1);
+  fields[0].value = 'bad';
+  expect(editor.editAttributes(model.root, fields, attributeSignature(model.root), null)).toContain('length');
+  fields[0].value = 'B2';
+  expect(editor.editAttributes(model.root, fields, attributeSignature(model.root), null)).toBeNull();
+  expect(editor.replaceAllText('good', 'best')).toBe(1);
+  expect(model.getXML().documentElement.outerHTML).toBe('<value code="B2">best</value>');
+  editor.undo(); editor.undo();
+  expect(model.getXML().documentElement.outerHTML).toBe('<value code="A">good</value>');
+  editor.redo(); editor.redo();
+  expect(model.getXML().documentElement.outerHTML).toBe('<value code="B2">best</value>');
+});
+
+it('does not offer insertions that cannot initialize a valid constrained value', () => {
+  const model = new ComplexDocument(parseXMLDocument('<doc/>'), parseXMLDocument(
+    `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="word" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string">
+          <xs:minLength value="2"/>
+        </xs:restriction></xs:simpleType></xs:element>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>`));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document: model, nodeConfig: new NodeConfiguration([]) });
+  expect(editor.getInsertableNames(model.root)).toEqual([]);
+});

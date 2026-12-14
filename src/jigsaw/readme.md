@@ -124,8 +124,8 @@ available for each ancestor in the insertion and breadcrumb menus. Declared
 `xs:string` and `xs:integer` attributes can be added or edited. Integers must use XSD
 integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
 and undeclared XML metadata are read-only. Attributes with fixed/default
-values, inline restrictions or other types are shown read-only. The editor
-does not validate other XSD facets or language tags. Attribute changes are
+values or other types are shown read-only; supported restrictions are checked
+for edited string/integer values. The editor does not validate language tags. Attribute changes are
 undoable, and opening the panel retains the document selection. Valid changes
 are applied immediately; invalid values stay in the panel until corrected.
 Values containing line breaks are read-only in the single-line input so they
@@ -178,14 +178,23 @@ The host is responsible for loading the XML, XSD, XSL and configuration
 contents. The enrichment stylesheet is bundled with the component and needs
 no host-provided URL.
 
-XSD support is partial: structural checks use the parser's supported element,
-sequence, choice, occurrence and substitution-group rules; they are not full
-XSD validation of values, facets, attributes or all schema constructs. Elements
+XSD support is partial. Initialization validates roots, declared attributes,
+required values, child order/occurrences and supported typed content before
+rendering. Structural checks use the parser's supported element, sequence, choice,
+occurrence and substitution-group rules. String/integer simple types support
+named or inline restrictions with enumeration, length/minLength/maxLength for
+strings and min/maxInclusive/min/maxExclusive for exact integers. The same
+supported value restrictions apply to DOM editing, find/replace and attributes;
+insertion is hidden when a valid initial value cannot be constructed. Elements
 may extend a named complex type via `complexContent/extension`, inheriting its
 mixed content, particles and attributes; extension particles follow the base
-particles. `complexContent/restriction`, `simpleContent`, attribute groups,
-wildcards and cyclic or external base types are not supported. Existing XML is
-not fully schema-validated on load; structural constraints govern editing.
+particles. `simpleContent/extension` supports string/integer bases and inherited
+attributes; `simpleContent/restriction` supports attribute-free complex bases.
+`complexContent/restriction`, attribute groups, wildcards, pattern and whitespace
+facets, other built-in types, identity constraints, fixed/default values,
+nillability and cyclic or external base types are not supported. Unsupported
+constraints fail initialization explicitly, rather than passing as unconstrained
+values. This is not full XSD validation.
 Elements are matched by namespace URI and local name, including qualified or unqualified
 local declarations; schema references to external namespaces are unsupported
 except XML-namespace attributes. Existing declared attributes and XML-namespace

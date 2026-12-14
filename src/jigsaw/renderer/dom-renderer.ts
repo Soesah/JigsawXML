@@ -100,7 +100,7 @@ export class DOMRenderer {
 
   private isContentEditable(id: string, element: Element): boolean {
     const model = this.model.root.getComplexNode(id);
-    if (!model || (!model.mixed && model.schema.type !== SchemaType.String)) return false;
+    if (!model || (!model.mixed && model.schema.valueType !== SchemaType.String)) return false;
     const matches = (current: ComplexNode, rendered: Element): boolean => {
       if (!current.supportsDOMTextEditing) return false;
       const modelElements = current.childNodes.filter(isElement);

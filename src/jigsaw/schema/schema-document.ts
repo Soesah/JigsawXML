@@ -2,14 +2,22 @@ import { SchemaElement } from './definition/schema-element';
 
 export class SchemaDocument {
   public elements: SchemaElement[] = [];
+  public validationIssues: string[] = [];
 
   public get rootElements(): SchemaElement[] {
     return this.elements.filter((el) => el.root);
   }
 
   public addElement(element: SchemaElement) {
-    if (!this.hasElement(element.name, element.namespaceURI)) {
+    const existing = this.elements.find((el) => el.name === element.name && el.namespaceURI === element.namespaceURI);
+    if (!existing) {
       this.elements = [...this.elements, element];
+    } else {
+      if (JSON.stringify([existing.type, existing.complexType, existing.simpleType, existing.attributes]) !==
+          JSON.stringify([element.type, element.complexType, element.simpleType, element.attributes])) {
+        this.validationIssues.push(`Conflicting declarations for element '${element.name}' are not supported`);
+      }
+      if (element.root) existing.root = true;
     }
   }
 
@@ -27,7 +35,4 @@ export class SchemaDocument {
     return this.getElement(name).complexType?.mixed === true;
   }
 
-  private hasElement(name: string, namespaceURI: string | null): boolean {
-    return !!this.elements.find((el) => el.name === name && el.namespaceURI === namespaceURI);
-  }
 }

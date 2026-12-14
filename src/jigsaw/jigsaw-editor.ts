@@ -23,6 +23,8 @@ import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-defin
 import { AttributeValue, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
 import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
+import { validateDocument } from './schema/schema-validation';
+import { validateSimpleValue } from './schema/definition/schema-simple-type';
 
 export interface JigsawDocuments {
   xml: string;
@@ -267,6 +269,18 @@ export class JigsawEditor extends EventEmitter {
       this.emit('editError', 'This edit would change unsupported document structure.');
       return;
     }
+    for (const update of updates) {
+      if (!update.node.schema.simpleType) continue;
+      const value = update.children.map((child) => typeof child === 'string' ? child : this.textValue(child)).join('');
+      const error = validateSimpleValue(value, update.node.schema.simpleType);
+      if (error) {
+        const selection = this.pendingInput?.selection ?? { id, offset: 0 };
+        this.pendingInput = null;
+        this.emit('changedDocument', selection);
+        this.emit('editError', `Element '${update.node.name}' ${error}.`);
+        return;
+      }
+    }
     const signature = (children: Array<string | ComplexNode>) => JSON.stringify(children.map((child) =>
       typeof child === 'string' ? ['text', child] : ['element', child.uuid]));
     const changed = updates.some((update) => signature(update.children) !== signature(
@@ -469,7 +483,7 @@ export class JigsawEditor extends EventEmitter {
       if (!selection.isCollapsed && start === 0 && end === this.textValue(node).length) {
         const children = [...parent.childNodes];
         children.splice(node.index, 1, ...node.childNodes);
-        if ((!parent.mixed && node.childNodes.some(isText) && parent.schema.type !== SchemaType.String) ||
+        if ((!parent.mixed && node.childNodes.some(isText) && parent.schema.valueType !== SchemaType.String) ||
             !parent.acceptsChildren(children)) return null;
         return { kind: 'unwrap', parent, children, start: before, end: before + end };
       }
@@ -507,7 +521,7 @@ export class JigsawEditor extends EventEmitter {
       if (selection.isCollapsed && !first && !last) return null;
       const children = [...parent.childNodes];
       children.splice(node.index, 1, ...fragments);
-      if ((!parent.mixed && fragments.some(isText) && parent.schema.type !== SchemaType.String) ||
+      if ((!parent.mixed && fragments.some(isText) && parent.schema.valueType !== SchemaType.String) ||
           !parent.acceptsChildren(children)) return null;
       const caretBoundary = selection.isCollapsed
         ? first ? { id: first.uuid, side: 'after' as const }
@@ -518,7 +532,7 @@ export class JigsawEditor extends EventEmitter {
 
     if (selection.isCollapsed || start >= end || !node.mixed) return null;
     const wrapper = createInsertableNode(this.document.schema, mapping.name, node, [], mapping.namespaceURI);
-    if (!wrapper || wrapper.childNodes.length || (!wrapper.mixed && wrapper.schema.type !== SchemaType.String) ||
+    if (!wrapper || wrapper.childNodes.length || (!wrapper.mixed && wrapper.schema.valueType !== SchemaType.String) ||
         !wrapper.acceptsChildren([])) return null;
     let position = 0;
     for (let index = 0; index < node.childNodes.length; index++) {
@@ -622,7 +636,7 @@ export class JigsawEditor extends EventEmitter {
       if (!replacement.acceptsChildren(replacement.childNodes)) return null;
       content = item;
     }
-    if (!content.mixed && content.schema.type !== SchemaType.String) return null;
+    if (!content.mixed && content.schema.valueType !== SchemaType.String) return null;
     content.childNodes = [...current.childNodes];
     if (!content.acceptsChildren(content.childNodes)) return null;
     const siblings = [...parent.childNodes];
@@ -744,7 +758,7 @@ export class JigsawEditor extends EventEmitter {
           if (isElement(node)) visit(node);
           return;
         }
-        if (!parent.mixed && parent.schema.type !== SchemaType.String) return;
+        if (!parent.mixed && parent.schema.valueType !== SchemaType.String) return;
         pattern.lastIndex = 0;
         let found: RegExpExecArray | null;
         while ((found = pattern.exec(node.value))) {
@@ -784,7 +798,7 @@ export class JigsawEditor extends EventEmitter {
       const context = this.textMatches?.get(match);
       if (!context || context.document !== this.document || context.root !== this.document.root ||
           this.document.root.getComplexNode(match.nodeId) !== context.parent ||
-          (!context.parent.mixed && context.parent.schema.type !== SchemaType.String) ||
+          (!context.parent.mixed && context.parent.schema.valueType !== SchemaType.String) ||
           context.parent.childNodes[match.textIndex] !== context.node ||
           context.node.parentNode !== context.parent || context.node.value !== context.value ||
           context.value.slice(match.start, match.end) !== match.text) return 0;
@@ -801,6 +815,14 @@ export class JigsawEditor extends EventEmitter {
         update.value = update.value.slice(0, match.start) + replacement + update.value.slice(match.end);
       });
     });
+    for (const node of updates.keys()) {
+      const parent = node.parentNode!;
+      if (!parent.schema.simpleType) continue;
+      const value = parent.childNodes.map((child) => isText(child)
+        ? updates.get(child)?.value ?? child.value : isElement(child) ? this.textValue(child) : '').join('');
+      const error = validateSimpleValue(value, parent.schema.simpleType);
+      if (error) { this.emit('editError', `Element '${parent.name}' ${error}.`); return 0; }
+    }
     this.recordHistory(this.snapshot());
     this.pendingInput = null;
     const command = new EditTextCommand();
@@ -965,7 +987,7 @@ export class JigsawEditor extends EventEmitter {
     next.setChildNodes(tail[1]);
     parent.setChildNodes(children);
     const focusTarget = (current: ComplexNode): ComplexNode | undefined =>
-      current.mixed || current.schema.type === SchemaType.String
+      current.mixed || current.schema.valueType === SchemaType.String
         ? current : current.elementChildNodes.map(focusTarget).find((child) => child !== undefined);
     this.emit('changedDocument', { id: (focusTarget(next) ?? next).uuid, offset: 0 });
     return true;
@@ -1048,10 +1070,10 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private async initialize(xml: Document, xsl: Document, xsd: Document, config: unknown) {
-    await ensureXsltProcessor();
-
     // create a complex document representation of the xml
     this.document = new ComplexDocument(xml, xsd);
+    validateDocument(xml, this.document.schema);
+    await ensureXsltProcessor();
     this.nodeConfig = new NodeConfiguration(config);
     for (const role of this.nodeConfig.getMappedRoles()) {
       const mapping = this.nodeConfig.getMapping(role)!;

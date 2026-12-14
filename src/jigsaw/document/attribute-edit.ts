@@ -2,6 +2,7 @@ import { ComplexAttribute } from './elements/complex-attribute';
 import { ComplexNode } from './elements/complex-node';
 import { SchemaAttribute } from '../schema/definition/schema-attribute';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
+import { validateSimpleValue } from '../schema/definition/schema-simple-type';
 
 const XML = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS = 'http://www.w3.org/2000/xmlns/';
@@ -92,6 +93,10 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[]):
     if (field.type === SchemaType.Number && !/^[ \t\r\n]*[+-]?[0-9]+[ \t\r\n]*$/.test(value.value)) {
       return { error: `Attribute '${field.qualifiedName}' must be an integer.` };
     }
+    const simpleType = node.schema.attributes.find((schema) =>
+      schema.name === field.name && schema.namespaceURI === field.namespaceURI)?.simpleType;
+    const error = simpleType && validateSimpleValue(value.value, simpleType);
+    if (error) return { error: `Attribute '${field.qualifiedName}' ${error}.` };
   }
 
   const bindings = new Map<string, string>([['xml', XML]]);

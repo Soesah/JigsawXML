@@ -1,0 +1,151 @@
+import { SchemaParser } from './parser/schema-parser';
+import { validateDocument } from './schema-validation';
+import { readFileSync } from 'node:fs';
+
+const xml = (source: string): Document => new DOMParser().parseFromString(source, 'application/xml');
+const schema = (body: string, extra = '') => xml(
+  `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" ${extra}>${body}</xs:schema>`,
+);
+const check = (xsd: Document, source: string) => validateDocument(xml(source), new SchemaParser().parse(xsd));
+
+describe('document schema validation', () => {
+  it('accepts the shipped recipe demo against its schema', () => {
+    const xsd = xml(readFileSync('public/recipe.xsd', 'utf8'));
+    const document = readFileSync('public/jigsaw-demo-recipe.xml', 'utf8');
+    expect(() => check(xsd, document)).not.toThrow();
+  });
+
+  const documentSchema = schema(`
+    <xs:element name="doc">
+      <xs:complexType>
+        <xs:sequence>
+          <xs:element name="title" type="xs:string"/>
+          <xs:choice minOccurs="1" maxOccurs="2">
+            <xs:element name="count" type="xs:integer"/>
+            <xs:element name="note" type="xs:string"/>
+          </xs:choice>
+        </xs:sequence>
+        <xs:attribute name="id" type="xs:integer" use="required"/>
+      </xs:complexType>
+    </xs:element>`);
+
+  it('accepts valid order, occurrences and metadata', () => {
+    expect(() => check(documentSchema, '<doc id="3" xml:lang="en"><title>A</title><count>+2</count><note>B</note></doc>')).not.toThrow();
+  });
+
+  it.each([
+    '<title/>',
+    '<doc><title>A</title><count>1</count></doc>',
+    '<doc id="x"><title>A</title><count>1</count></doc>',
+    '<doc id="1" extra="x"><title>A</title><count>1</count></doc>',
+    '<doc id="1"><count>1</count><title>A</title></doc>',
+    '<doc id="1"><title>A</title></doc>',
+    '<doc id="1"><title>A</title><count>1</count><count>2</count><count>3</count></doc>',
+    '<doc id="1"><title>A</title><other/></doc>',
+    '<doc id="1"><title>A</title><count>1.2</count></doc>',
+    '<doc id="1">unexpected<title>A</title><count>1</count></doc>',
+    '<doc id="1"><title><count>1</count></title><count>1</count></doc>',
+  ])('rejects invalid input %s', (source) => {
+    expect(() => check(documentSchema, source)).toThrow();
+  });
+
+  it('checks namespaces on roots, children and attributes', () => {
+    const namespaced = schema(`
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="child" type="xs:string"/>
+      </xs:sequence><xs:attribute name="a" type="xs:string" use="required"/></xs:complexType></xs:element>`,
+    'targetNamespace="urn:test" elementFormDefault="qualified" attributeFormDefault="qualified"');
+    expect(() => check(namespaced, '<t:doc xmlns:t="urn:test" t:a="x"><t:child/></t:doc>')).not.toThrow();
+    expect(() => check(namespaced, '<doc a="x"><child/></doc>')).toThrow();
+    expect(() => check(namespaced, '<t:doc xmlns:t="urn:test" a="x"><t:child/></t:doc>')).toThrow();
+    expect(() => check(namespaced, '<t:doc xmlns:t="urn:test" t:a="x"><child/></t:doc>')).toThrow();
+  });
+
+  it('handles empty and mixed complex content', () => {
+    const xsd = schema(`
+      <xs:element name="doc"><xs:complexType mixed="true"><xs:sequence>
+        <xs:element name="empty"><xs:complexType/></xs:element>
+      </xs:sequence></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc>before<empty/>after</doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc><empty>text</empty></doc>')).toThrow();
+  });
+
+  it('reports conflicting declarations instead of validating against the wrong local type', () => {
+    const xsd = schema(`
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="a"><xs:complexType><xs:sequence><xs:element name="item" type="xs:string"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="b"><xs:complexType><xs:sequence><xs:element name="item" type="xs:integer"/></xs:sequence></xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc><a><item>text</item></a><b><item>1</item></b></doc>')).toThrow(/conflicting/i);
+  });
+});
+
+describe('simple types', () => {
+  const facets = schema(`
+    <xs:simpleType name="Word"><xs:restriction base="xs:string">
+      <xs:minLength value="2"/><xs:maxLength value="3"/>
+      <xs:enumeration value="hi"/><xs:enumeration value="😀x"/>
+    </xs:restriction></xs:simpleType>
+    <xs:simpleType name="Bounded"><xs:restriction base="xs:integer">
+      <xs:minExclusive value="9007199254740992"/><xs:maxInclusive value="9007199254740994"/>
+    </xs:restriction></xs:simpleType>
+    <xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element name="word" type="Word"/>
+      <xs:element name="number" type="Bounded"/>
+    </xs:sequence><xs:attribute name="code" use="required"><xs:simpleType><xs:restriction base="xs:string">
+      <xs:length value="2"/>
+    </xs:restriction></xs:simpleType></xs:attribute></xs:complexType></xs:element>`);
+
+  it('validates named and inline element/attribute facets using exact integer arithmetic', () => {
+    expect(() => check(facets, '<doc code="ok"><word>😀x</word><number>9007199254740993</number></doc>')).not.toThrow();
+    for (const source of [
+      '<doc code="x"><word>hi</word><number>9007199254740993</number></doc>',
+      '<doc code="ok"><word>no</word><number>9007199254740993</number></doc>',
+      '<doc code="ok"><word>hi</word><number>9007199254740992</number></doc>',
+      '<doc code="ok"><word>hi</word><number>9007199254740995</number></doc>',
+    ]) expect(() => check(facets, source)).toThrow();
+  });
+
+  it('applies all restrictions in a derived type and compares numeric enumerations by value', () => {
+    const xsd = schema(`
+      <xs:simpleType name="Base"><xs:restriction base="xs:integer"><xs:minInclusive value="2"/><xs:maxExclusive value="5"/></xs:restriction></xs:simpleType>
+      <xs:simpleType name="Derived"><xs:restriction base="Base"><xs:enumeration value="+03"/></xs:restriction></xs:simpleType>
+      <xs:element name="value" type="Derived"/>`);
+    expect(() => check(xsd, '<value>3</value>')).not.toThrow();
+    expect(() => check(xsd, '<value>4</value>')).toThrow();
+    expect(() => check(xsd, '<value> 3</value>')).toThrow();
+  });
+
+  it('explicitly rejects unsupported facets and types', () => {
+    for (const xsd of [
+      schema('<xs:element name="x"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[a-z]+"/></xs:restriction></xs:simpleType></xs:element>'),
+      schema('<xs:element name="x" type="xs:boolean"/>'),
+      schema('<xs:element name="x" type="xs:string" nillable="true"/>'),
+      schema('<xs:element name="x" type="xs:string"/><xs:simpleType name="Unused"><xs:restriction base="xs:string"><xs:pattern value="x"/></xs:restriction></xs:simpleType>'),
+    ]) expect(() => check(xsd, '<x/>')).toThrow(/unsupported|not supported/i);
+  });
+});
+
+describe('simpleContent', () => {
+  it('validates text and required attributes in extensions', () => {
+    const xsd = schema(`
+      <xs:simpleType name="Quantity"><xs:restriction base="xs:integer"><xs:minInclusive value="1"/></xs:restriction></xs:simpleType>
+      <xs:complexType name="WithUnit"><xs:simpleContent><xs:extension base="Quantity">
+        <xs:attribute name="unit" type="xs:string" use="required"/>
+      </xs:extension></xs:simpleContent></xs:complexType>
+      <xs:element name="quantity" type="WithUnit"/>`);
+    expect(() => check(xsd, '<quantity unit="kg">2</quantity>')).not.toThrow();
+    expect(() => check(xsd, '<quantity unit="kg">0</quantity>')).toThrow();
+    expect(() => check(xsd, '<quantity>2</quantity>')).toThrow();
+    expect(() => check(xsd, '<quantity unit="kg"><nested/></quantity>')).toThrow();
+  });
+
+  it('validates restrictions of attribute-free simpleContent bases', () => {
+    const xsd = schema(`
+      <xs:complexType name="Base"><xs:simpleContent><xs:extension base="xs:string"/></xs:simpleContent></xs:complexType>
+      <xs:complexType name="Limited"><xs:simpleContent><xs:restriction base="Base"><xs:maxLength value="3"/></xs:restriction></xs:simpleContent></xs:complexType>
+      <xs:element name="value" type="Limited"/>`);
+    expect(() => check(xsd, '<value>abc</value>')).not.toThrow();
+    expect(() => check(xsd, '<value>abcd</value>')).toThrow();
+  });
+});

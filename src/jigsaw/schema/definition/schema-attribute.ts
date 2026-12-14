@@ -1,4 +1,5 @@
 import { SchemaType, SchemaAttributeUse } from './schema-definition';
+import { SchemaSimpleType } from './schema-simple-type';
 
 export class SchemaAttribute {
   public name: string;
@@ -6,6 +7,7 @@ export class SchemaAttribute {
   public use: SchemaAttributeUse;
   public namespaceURI: string | null;
   public unsupportedReason: string | null;
+  public simpleType?: SchemaSimpleType;
 
   constructor(name: string, type: SchemaType, use: SchemaAttributeUse, namespaceURI: string | null = null,
     unsupportedReason: string | null = null) {

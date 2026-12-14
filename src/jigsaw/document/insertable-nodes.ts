@@ -1,6 +1,7 @@
 import { ComplexNode } from './elements/complex-node';
 import { SchemaDocument } from '../schema/schema-document';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
+import { validateSimpleValue } from '../schema/definition/schema-simple-type';
 import {
   isSchemaElementOccurance,
   SchemaComplexTypeStructure,
@@ -17,13 +18,14 @@ export function createInsertableNode(
   const definition = schema.elements.find((element) => element.name === name && element.namespaceURI === namespaceURI);
   const key = `${namespaceURI ?? ''}|${name}`;
   if (!definition || ancestors.includes(key) || ancestors.length >= 32 ||
-      definition.type === SchemaType.Number ||
+      definition.valueType === SchemaType.Number ||
+      (definition.simpleType && validateSimpleValue('', definition.simpleType) !== null) ||
       definition.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required)) return null;
 
   const prefix = namespaceURI && namespaceURI === parent.namespaceURI && parent.name.includes(':')
     ? `${parent.name.split(':')[0]}:` : '';
   const node = new ComplexNode(`${prefix}${name}`, parent, definition, 0, namespaceURI);
-  if (definition.type === SchemaType.String) return node;
+  if (definition.valueType === SchemaType.String) return node;
   const type = definition.complexType;
   if (!type) return null;
   if (type.type === SchemaContentTypes.Empty) return node;

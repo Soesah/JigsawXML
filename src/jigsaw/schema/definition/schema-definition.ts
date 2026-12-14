@@ -1,4 +1,5 @@
 import { SchemaElement } from './schema-element';
+import { SchemaSimpleType } from './schema-simple-type';
 
 export enum SchemaType {
   String,
@@ -29,6 +30,7 @@ export interface SchemaElementDefinition {
   minOccurs: number;
   maxOccurs: number;
   complexNode?: Element;
+  simpleType?: SchemaSimpleType;
 }
 
 export interface SchemaAttributeDefinition {
@@ -38,6 +40,7 @@ export interface SchemaAttributeDefinition {
   isRef: boolean;
   use: SchemaAttributeUse;
   unsupportedReason: string | null;
+  simpleType?: SchemaSimpleType;
 }
 
 export interface AbstractElement {

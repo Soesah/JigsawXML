@@ -100,7 +100,11 @@ configuration, supported schema operations, CSP requirements and limitations.
 The [editor guide](src/jigsaw/readme.md) describes supported mappings and
 editing operations, namespace handling, browser fallback and deployment
 requirements. In particular, Jigsaw supports only part of XSD; it does not
-fully validate existing XML on load or validate all values and facets. XML
+implement the whole XSD standard. Initialization validates the supported subset,
+including child order/occurrences, required attributes and string/integer values.
+Supported value facets include enumeration, string length limits and integer
+bounds; `simpleContent` extensions and limited restrictions are supported. Other
+types, pattern facets, DTDs and external schema resources are explicitly rejected. XML
 comments, processing instructions and CDATA are retained on save and in history.
 Ambiguous DOM edits or formatting that could discard these nodes are protected;
 single-section CDATA text can be edited. Document types and entity declarations

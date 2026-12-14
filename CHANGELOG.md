@@ -6,6 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Validated XML on load against the supported XSD subset, added string/integer value facets and simpleContent, and reused value checks for edits.
+
 - Bundled the enrichment XSL stylesheet with the component, removing the host root-asset requirement.
 - Preserved XML comments, processing instructions and CDATA across serialization/history; protected ambiguous edits and rejected DTDs before parsing.
 - Added editor-scoped find, toolbar-focus, list and strikethrough shortcuts with keyboard help and composition/form-field guards.

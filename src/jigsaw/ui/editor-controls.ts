@@ -425,7 +425,8 @@ export class EditorControls {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     });
     this.dialogs.append(panel);
-    body.append(node('p', 'Only string and integer values are checked; full XSD validation is not available.'));
+    body.append(node('p', this.label('String/integer values and supported restrictions are checked; full XSD validation is not available.',
+      'Tekst, gehele getallen en ondersteunde beperkingen worden gecontroleerd; volledige XSD-validatie is niet beschikbaar.')));
     if (!fields.length) body.append(node('p', this.label('No attributes available.', 'Geen attributen beschikbaar.')));
     const form = node('form');
     const error = node('p');

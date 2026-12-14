@@ -15,6 +15,7 @@ import {
   SchemaComplexTypeStructure,
 } from '../definition/schema-complex-type';
 import { SchemaDocument } from '../schema-document';
+import { SchemaSimpleType, SchemaValueFacets, validateSimpleValue } from '../definition/schema-simple-type';
 
 const SCHEMA_NAMESPACE_URI = 'http://www.w3.org/2001/XMLSchema';
 
@@ -51,6 +52,7 @@ export class SchemaParser {
   private abstractElements: AbstractElement[] = [];
   private schema!: Document;
   private targetNamespace: string | null = null;
+  private activeTypes = new Set<Element>();
 
   private qname(el: Element, value: string): { name: string; namespaceURI: string | null } {
     const parts = value.split(':');
@@ -70,6 +72,20 @@ export class SchemaParser {
     return el.namespaceURI === SCHEMA_NAMESPACE_URI ? `xs:${el.localName}` : '';
   }
 
+  private occurrence(el: Element): { min: number; max: number } {
+    const minValue = el.getAttribute('minOccurs') ?? '1';
+    const maxValue = el.getAttribute('maxOccurs') ?? '1';
+    if (!/^[0-9]+$/.test(minValue) || (maxValue !== 'unbounded' && !/^[0-9]+$/.test(maxValue))) {
+      throw new Error('Invalid schema occurrence');
+    }
+    const min = Number(minValue);
+    const max = maxValue === 'unbounded' ? Infinity : Number(maxValue);
+    if (!Number.isSafeInteger(min) || (max !== Infinity && !Number.isSafeInteger(max)) || min > max || min > 10000) {
+      throw new Error('Invalid or unsupported schema occurrence');
+    }
+    return { min, max };
+  }
+
   constructor() {
     this.document = new SchemaDocument();
   }
@@ -77,8 +93,34 @@ export class SchemaParser {
   public parse(schema: Document): SchemaDocument {
     this.document = new SchemaDocument();
     this.abstractElements = [];
+    this.activeTypes.clear();
     this.schema = schema;
     this.targetNamespace = schema.documentElement.getAttribute('targetNamespace') || null;
+    if (this.schemaTag(schema.documentElement) !== 'xs:schema') throw new Error('Expected an XML Schema document');
+    this.getChildElements(schema.documentElement).forEach((child) => {
+      if (!['xs:annotation', 'xs:element', 'xs:attribute', 'xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child))) {
+        this.document.validationIssues.push(`Unsupported schema declaration '${child.nodeName}'`);
+      }
+    });
+    const unsupported = new Set(['include', 'import', 'redefine', 'override', 'key', 'keyref', 'unique',
+      'any', 'anyAttribute', 'group', 'attributeGroup', 'all', 'list', 'union', 'pattern',
+      'whiteSpace', 'totalDigits', 'fractionDigits', 'assert', 'assertion', 'alternative', 'openContent']);
+    const unsupportedAttributes = ['block', 'blockDefault', 'final', 'finalDefault', 'defaultAttributes',
+      'defaultAttributesApply', 'xpathDefaultNamespace', 'inheritable'];
+    const inspect = (node: Element): void => {
+      if (this.schemaTag(node) === 'xs:annotation') return;
+      if (node.namespaceURI === SCHEMA_NAMESPACE_URI && unsupported.has(node.localName)) {
+        this.document.validationIssues.push(`Unsupported schema constraint '${node.nodeName}'`);
+      }
+      if (node.namespaceURI === SCHEMA_NAMESPACE_URI && unsupportedAttributes.some((name) => node.hasAttribute(name))) {
+        this.document.validationIssues.push(`Unsupported schema constraint on '${node.nodeName}'`);
+      }
+      if (this.schemaTag(node) === 'xs:complexType' && ['true', '1'].includes(node.getAttribute('abstract') ?? '')) {
+        this.document.validationIssues.push('Abstract complex types are not supported');
+      }
+      this.getChildElements(node).forEach(inspect);
+    };
+    inspect(schema.documentElement);
     // collect abstract elements from substitution grouped elements
     this.abstractElements = this.parseAbstractElements();
     this.parseElements(true);
@@ -96,7 +138,7 @@ export class SchemaParser {
       SchemaElements.Element,
     ).filter(
       (el) =>
-        !el.getAttribute(SchemaAttributes.Abstract) &&
+        !['true', '1'].includes(el.getAttribute(SchemaAttributes.Abstract) ?? '') &&
         !el.getAttribute(SchemaAttributes.SubstitutionGroup),
     );
 
@@ -109,10 +151,18 @@ export class SchemaParser {
   private parseElement(el: Element, root: boolean = false): SchemaElement {
     const def = this.parseElementDefinition(el);
     const element = new SchemaElement(def.name, def.type, def.namespaceURI);
+    element.simpleType = def.simpleType;
     if (element.type === SchemaType.Complex && def.complexNode) {
-      const { content, attributes } = this.parseTypeDefinition(def.complexNode, []);
-      element.setAttributes(attributes);
-      element.setComplexType(content);
+      if (this.activeTypes.has(def.complexNode)) throw new Error('Recursive complex types are not supported');
+      this.activeTypes.add(def.complexNode);
+      try {
+        const { content, attributes, simpleType } = this.parseTypeDefinition(def.complexNode, []);
+        element.setAttributes(attributes);
+        element.setComplexType(content);
+        element.simpleType = simpleType;
+      } finally {
+        this.activeTypes.delete(def.complexNode);
+      }
     }
 
     element.setRoot(root);
@@ -122,9 +172,47 @@ export class SchemaParser {
   private parseTypeDefinition(type: Element, ancestors: Element[]): {
     content: SchemaComplexType;
     attributes: SchemaAttribute[];
+    simpleType?: SchemaSimpleType;
   } {
     if (ancestors.includes(type)) throw new Error('Circular complex type extension is not supported');
     const children = this.getChildElements(type).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+    const simpleContent = children.find((child) => this.schemaTag(child) === 'xs:simpleContent');
+    if (simpleContent) {
+      if (children.length !== 1) throw new Error('Unsupported content alongside simpleContent');
+      const actions = this.getChildElements(simpleContent).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+      if (actions.length !== 1 || !['xs:extension', 'xs:restriction'].includes(this.schemaTag(actions[0]))) {
+        throw new Error('Unsupported simpleContent derivation');
+      }
+      const action = actions[0];
+      const base = action.getAttribute('base');
+      if (!base) throw new Error('simpleContent requires a base type');
+      const resolved = this.qname(action, base);
+      const namedComplex = resolved.namespaceURI === this.targetNamespace
+        ? this.findNamedType('xs:complexType', resolved.name) : undefined;
+      const inherited = namedComplex ? this.parseTypeDefinition(namedComplex, [...ancestors, type]) : undefined;
+      if (inherited && !inherited.simpleType) throw new Error('simpleContent base must have simple content');
+      const baseSimple = inherited?.simpleType ?? this.resolveSimpleType(action, base, [...ancestors, type]);
+      const restriction = this.schemaTag(action) === 'xs:restriction';
+      if (restriction && !inherited) throw new Error('simpleContent restriction requires a complex base type');
+      if (restriction && inherited?.attributes.length) {
+        throw new Error('simpleContent restriction of inherited attributes is not supported');
+      }
+      const parts = this.getChildElements(action).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+      const facetNames = ['xs:enumeration', 'xs:length', 'xs:minLength', 'xs:maxLength',
+        'xs:minInclusive', 'xs:maxInclusive', 'xs:minExclusive', 'xs:maxExclusive'];
+      const unsupported = parts.find((child) => this.schemaTag(child) !== 'xs:attribute' &&
+        !(restriction && facetNames.includes(this.schemaTag(child))));
+      if (unsupported) throw new Error(`Unsupported simpleContent content '${unsupported.nodeName}'`);
+      const simpleType = restriction ? this.restrictSimpleType(baseSimple, parts.filter((p) => this.schemaTag(p) !== 'xs:attribute')) : baseSimple;
+      const attributes = [...(inherited?.attributes ?? []), ...this.parseAttributes(action)];
+      const keys = new Set<string>();
+      attributes.forEach((attribute) => {
+        const key = `${attribute.namespaceURI ?? ''}|${attribute.name}`;
+        if (keys.has(key)) throw new Error(`Duplicate inherited attribute '${attribute.name}'`);
+        keys.add(key);
+      });
+      return { content: this.parseComplexType(null), attributes, simpleType };
+    }
     const complexContent = children.find((child) => this.schemaTag(child) === 'xs:complexContent');
     if (complexContent) {
       if (children.length !== 1) throw new Error('Unsupported content alongside complexContent');
@@ -141,6 +229,7 @@ export class SchemaParser {
       }
       const baseType = this.getNamedComplexType('extension', baseName.name);
       const inherited = this.parseTypeDefinition(baseType, [...ancestors, type]);
+      if (inherited.simpleType) throw new Error('complexContent extension of simple content is not supported');
       const parts = this.getChildElements(extension).filter((child) => this.schemaTag(child) !== 'xs:annotation');
       const unsupported = parts.find((child) =>
         !['xs:sequence', 'xs:choice', 'xs:attribute'].includes(this.schemaTag(child)));
@@ -187,19 +276,7 @@ export class SchemaParser {
     };
 
     if (structureEl) {
-      const min = parseInt(
-        structureEl.getAttribute(SchemaAttributes.Min) || SchemaConstants.One,
-        10,
-      );
-      const max =
-        structureEl.getAttribute(SchemaAttributes.Max) ===
-        SchemaConstants.Unbounded
-          ? Infinity
-          : parseInt(
-              structureEl.getAttribute(SchemaAttributes.Max) ||
-                SchemaConstants.One,
-              10,
-            );
+      const { min, max } = this.occurrence(structureEl);
       content.min = min;
       content.max = max;
 
@@ -290,7 +367,9 @@ export class SchemaParser {
 
     return attributeEls.map((el) => {
       const def = this.parseAttributeDefinition(el);
-      return new SchemaAttribute(def.name, def.type, def.use, def.namespaceURI, def.unsupportedReason);
+      const attribute = new SchemaAttribute(def.name, def.type, def.use, def.namespaceURI, def.unsupportedReason);
+      attribute.simpleType = def.simpleType;
+      return attribute;
     });
   }
 
@@ -300,21 +379,15 @@ export class SchemaParser {
     const ref = el.getAttribute(SchemaAttributes.Reference);
     const type = el.getAttribute(SchemaAttributes.Type) || '';
     const resolvedType = type ? this.qname(el, type) : null;
-    const minOccurs = el.getAttribute(SchemaAttributes.Min)
-      ? parseInt(`${el.getAttribute(SchemaAttributes.Min)}`, 10)
-      : 1;
-    const maxOccurs =
-      el.getAttribute(SchemaAttributes.Max) === SchemaConstants.Unbounded
-        ? Infinity
-        : parseInt(
-            el.getAttribute(SchemaAttributes.Max) || SchemaConstants.One,
-            10,
-          );
-    const abstract = el.getAttribute(SchemaAttributes.Abstract) ? true : false;
-    const complexType =
-      (el.firstElementChild &&
-        this.schemaTag(el.firstElementChild) === SchemaElements.ComplexType) ||
-      false;
+    const { min: minOccurs, max: maxOccurs } = this.occurrence(el);
+    const abstract = ['true', '1'].includes(el.getAttribute(SchemaAttributes.Abstract) ?? '');
+    const definitions = this.getChildElements(el).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+    const inline = definitions.find((child) => ['xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child)));
+    if (definitions.some((child) => child !== inline)) this.document.validationIssues.push(`Unsupported declaration on element '${name}'`);
+    if (['default', 'fixed', 'nillable'].some((attr) => el.hasAttribute(attr))) {
+      this.document.validationIssues.push(`Default, fixed or nillable element '${name}' is not supported`);
+    }
+    const complexType = !!inline && this.schemaTag(inline) === 'xs:complexType';
 
     const resolvedName = ref ? this.qname(el, ref) :
       { name: name || '', namespaceURI: this.declarationNamespace(el, 'element') };
@@ -336,8 +409,17 @@ export class SchemaParser {
       maxOccurs,
     };
 
-    if (complexType && el.firstElementChild) {
-      def.complexNode = el.firstElementChild;
+    const namedSimple = resolvedType?.namespaceURI === this.targetNamespace && resolvedType
+      ? this.findNamedType('xs:simpleType', resolvedType.name) : undefined;
+    if (inline && this.schemaTag(inline) === 'xs:simpleType') {
+      def.simpleType = this.parseSimpleType(inline, []);
+      def.type = def.simpleType.type;
+    } else if (namedSimple || resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI) {
+      def.simpleType = this.resolveSimpleType(el, type, []);
+      def.type = def.simpleType.type;
+    }
+    if (complexType && inline) {
+      def.complexNode = inline;
     } else if (
       def.type === SchemaType.Complex &&
       !complexType &&
@@ -352,16 +434,7 @@ export class SchemaParser {
   }
 
   private getNamedComplexType(name: string, type: string): Element {
-    let el;
-    // assuming named complex types are root children
-    this.getChildElements(this.schema.documentElement).forEach(
-      (child: Element) => {
-        if (this.schemaTag(child) === SchemaElements.ComplexType &&
-            child.getAttribute(SchemaAttributes.Name) === type) {
-          el = child;
-        }
-      },
-    );
+    const el = this.findNamedType(SchemaElements.ComplexType, type);
 
     if (!el) {
       throw new Error(
@@ -370,6 +443,68 @@ export class SchemaParser {
     }
 
     return el;
+  }
+
+  private findNamedType(kind: string, name: string): Element | undefined {
+    return this.getChildElements(this.schema.documentElement, kind).find((child) => child.getAttribute('name') === name);
+  }
+
+  private resolveSimpleType(context: Element, value: string, ancestors: Element[]): SchemaSimpleType {
+    const name = this.qname(context, value);
+    if (name.namespaceURI === SCHEMA_NAMESPACE_URI) {
+      if (name.name === 'string') return { type: SchemaType.String, restrictions: [] };
+      if (name.name === 'integer') return { type: SchemaType.Number, restrictions: [] };
+      throw new Error(`Unsupported simple type '${value}'`);
+    }
+    if (name.namespaceURI !== this.targetNamespace) throw new Error(`External simple type '${value}' is not supported`);
+    const type = this.findNamedType('xs:simpleType', name.name);
+    if (!type) throw new Error(`Simple type '${value}' not found`);
+    return this.parseSimpleType(type, ancestors);
+  }
+
+  private parseSimpleType(node: Element, ancestors: Element[]): SchemaSimpleType {
+    if (ancestors.includes(node)) throw new Error('Circular simple type restriction is not supported');
+    const children = this.getChildElements(node).filter((child) => this.schemaTag(child) !== 'xs:annotation');
+    if (children.length !== 1 || this.schemaTag(children[0]) !== 'xs:restriction') {
+      throw new Error('Only simpleType restriction is supported');
+    }
+    const restriction = children[0];
+    const base = restriction.getAttribute('base');
+    if (!base) throw new Error('Simple type restriction requires a base type');
+    return this.restrictSimpleType(this.resolveSimpleType(restriction, base, [...ancestors, node]),
+      this.getChildElements(restriction).filter((child) => this.schemaTag(child) !== 'xs:annotation'));
+  }
+
+  private restrictSimpleType(base: SchemaSimpleType, parts: Element[]): SchemaSimpleType {
+    const facets: SchemaValueFacets = {};
+    for (const part of parts) {
+      const tag = this.schemaTag(part);
+      const name = tag.slice(3) as keyof SchemaValueFacets;
+      const value = part.getAttribute('value');
+      if (!['enumeration', 'length', 'minLength', 'maxLength', 'minInclusive', 'maxInclusive', 'minExclusive', 'maxExclusive'].includes(name)) {
+        throw new Error(`Unsupported simple type facet '${part.nodeName}'`);
+      }
+      if (value === null || (part.hasAttribute('fixed') && !['false', '0'].includes(part.getAttribute('fixed')!))) {
+        throw new Error(`Unsupported or missing value for facet '${part.nodeName}'`);
+      }
+      if (name === 'enumeration') {
+        if (validateSimpleValue(value, base)) throw new Error(`Invalid enumeration facet '${value}'`);
+        (facets.enumeration ??= []).push(value);
+      } else if (name === 'length' || name === 'minLength' || name === 'maxLength') {
+        if (base.type !== SchemaType.String || !/^[0-9]+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+          throw new Error(`Unsupported or invalid ${name} facet '${value}'`);
+        }
+        if (facets[name] !== undefined) throw new Error(`Duplicate ${name} facet`);
+        facets[name] = Number(value);
+      } else {
+        if (base.type !== SchemaType.Number || !/^[ \t\r\n]*[+-]?[0-9]+[ \t\r\n]*$/.test(value)) {
+          throw new Error(`Unsupported or invalid ${name} facet '${value}'`);
+        }
+        if (facets[name] !== undefined) throw new Error(`Duplicate ${name} facet`);
+        facets[name] = value;
+      }
+    }
+    return { type: base.type, restrictions: [...base.restrictions, facets] };
   }
 
   private parseAttributeDefinition(el: Element): SchemaAttributeDefinition {
@@ -397,16 +532,30 @@ export class SchemaParser {
     }
     const resolvedType = type ? this.qname(typeContext, type) : null;
     const xmlLang = resolvedName.namespaceURI === 'http://www.w3.org/XML/1998/namespace' && resolvedName.name === 'lang';
-    const parsedType = xmlLang && !type ? SchemaType.String :
+    let parsedType = (xmlLang || !type) && !type ? SchemaType.String :
       parseType(resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI ? `xs:${resolvedType.name}` : type, false, false);
-    const restricted = [el, typeContext].some((declaration) =>
-      declaration.hasAttribute('fixed') || declaration.hasAttribute('default') ||
-      this.getChildElements(declaration).some((child) => this.schemaTag(child) === 'xs:simpleType'));
+    const inline = this.getChildElements(typeContext).find((child) => this.schemaTag(child) === 'xs:simpleType');
+    if (this.getChildElements(typeContext).some((child) =>
+      child !== inline && this.schemaTag(child) !== 'xs:annotation')) {
+      this.document.validationIssues.push(`Unsupported declaration on attribute '${resolvedName.name}'`);
+    }
+    let simpleType: SchemaSimpleType | undefined;
+    if (inline) simpleType = this.parseSimpleType(inline, []);
+    else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI && ['string', 'integer'].includes(resolvedType.name) ||
+      resolvedType?.namespaceURI === this.targetNamespace && this.findNamedType('xs:simpleType', resolvedType.name))) {
+      simpleType = this.resolveSimpleType(typeContext, type, []);
+    } else if (!type) simpleType = { type: SchemaType.String, restrictions: [] };
+    if (simpleType) parsedType = simpleType.type;
+    const fixedOrDefault = [el, typeContext].some((declaration) =>
+      declaration.hasAttribute('fixed') || declaration.hasAttribute('default'));
+    if (fixedOrDefault) this.document.validationIssues.push(`Fixed/default attribute '${resolvedName.name}' is not supported`);
+    const restricted = fixedOrDefault;
 
     return {
       name: resolvedName.name,
       namespaceURI: resolvedName.namespaceURI,
       type: parsedType,
+      simpleType,
       unsupportedReason: restricted || parsedType === SchemaType.Complex
         ? 'Fixed/default values or this attribute type are not supported for editing.' : null,
       isRef: !!ref,
@@ -422,7 +571,7 @@ export class SchemaParser {
     const groups = rootElements
       .filter(
         (el) =>
-          el.getAttribute(SchemaAttributes.Abstract) === SchemaConstants.True,
+          ['true', '1'].includes(el.getAttribute(SchemaAttributes.Abstract) ?? ''),
       )
       .map((el) => ({ name: el.getAttribute('name') || '', elements: [] as SchemaElement[] }));
     this.abstractElements = groups;

@@ -8,6 +8,7 @@ import { ComplexProcessingInstruction } from './complex-processing-instruction';
 import { UUIDUtil } from '../../util/uuid.util';
 import { SchemaElement } from '../../schema/definition/schema-element';
 import { SchemaType } from '../../schema/definition/schema-definition';
+import { validateSimpleValue } from '../../schema/definition/schema-simple-type';
 import {
   isSchemaElementOccurance,
   SchemaContentTypes,
@@ -104,7 +105,8 @@ export class ComplexNode extends ComplexNodeBase {
   public canRemoveChild(child: ComplexNodes): boolean {
     if (isText(child)) {
       // a text node can be removed from a string typed element
-      return this.schema.type === SchemaType.String;
+      return this.schema.valueType === SchemaType.String &&
+        this.acceptsChildren(this.childNodes.filter((node) => node !== child));
     } else if (isComment(child)) {
       return false;
     } else if (isElement(child)) {
@@ -123,6 +125,10 @@ export class ComplexNode extends ComplexNodeBase {
 
   public acceptsChildren(children: ComplexNodes[]): boolean {
     const names = children.filter(isElement).map((child) => child.schema);
+    if (this.schema.simpleType) {
+      return !names.length && validateSimpleValue(children.filter(isText).map((child) => child.value).join(''),
+        this.schema.simpleType) === null;
+    }
     const type = this.schema.complexType;
     if (!type || type.type === SchemaContentTypes.Empty) return names.length === 0;
     const match = (item: SchemaComplexTypeStructure, start: number): Set<number> => {

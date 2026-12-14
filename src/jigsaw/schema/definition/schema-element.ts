@@ -1,5 +1,6 @@
 import { SchemaAttribute } from './schema-attribute';
 import { SchemaType } from './schema-definition';
+import { SchemaSimpleType } from './schema-simple-type';
 import {
   SchemaComplexType,
   isSchemaElementOccurance,
@@ -13,6 +14,7 @@ export class SchemaElement {
   public attributes: SchemaAttribute[] = [];
   public root: boolean = false;
   public namespaceURI: string | null;
+  public simpleType?: SchemaSimpleType;
 
   constructor(name: string, type: SchemaType, namespaceURI: string | null = null) {
     this.name = name;
@@ -22,6 +24,10 @@ export class SchemaElement {
 
   get isComplexType(): boolean {
     return this.type === SchemaType.Complex;
+  }
+
+  get valueType(): SchemaType {
+    return this.simpleType?.type ?? this.type;
   }
 
   public setAttributes(attributes: SchemaAttribute[]) {
