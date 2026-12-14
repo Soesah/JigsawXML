@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<recipe id="1" slug="tomato-soup" servings="4" preparation_time="30" category_id="1" xml:lang="en">
+  <title>Tomato soup</title>
+  <description>
+    <paragraph>A simple soup with <strong>fresh tomatoes</strong> and herbs.</paragraph>
+    <paragraph>Serve with crusty bread.</paragraph>
+  </description>
+  <ingredients>
+    <ingredient><name>Tomatoes</name><amount>1 kg</amount></ingredient>
+    <ingredient><name>Onion</name><amount>1</amount></ingredient>
+    <ingredient><name>Vegetable stock</name><amount>500 ml</amount></ingredient>
+  </ingredients>
+  <preparation>
+    <step>Chop the onion and tomatoes.</step>
+    <step>Simmer with the stock for 20 minutes.</step>
+    <step>Blend until smooth and season to taste.</step>
+  </preparation>
+  <notes>
+    <note><paragraph>Add basil before serving.</paragraph><author id="1">Recipe tester</author></note>
+  </notes>
+</recipe>

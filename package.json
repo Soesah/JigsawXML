@@ -1,0 +1,47 @@
+{
+  "name": "jigsaw-xml-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser-based, schema-aware XML editor for Vue",
+  "author": "Carl Giesberts <carl@front-crafter.nl>",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/lib/jigsaw.js",
+  "module": "./dist/lib/jigsaw.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/types/index.d.ts", "import": "./dist/lib/jigsaw.js" },
+    "./style.css": "./dist/lib/jigsaw.css"
+  },
+  "files": ["dist/lib", "dist/types", "README.md"],
+  "scripts": {
+    "serve": "vite --host 127.0.0.1",
+    "build": "npm run build:demo && npm run build:lib && npm run build:types",
+    "build:demo": "vite build",
+    "build:lib": "vite build --config vite.lib.config.mts",
+    "build:types": "vue-tsc -p tsconfig.build.json --declaration --emitDeclarationOnly --outDir dist/types",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "jest --runInBand"
+  },
+  "dependencies": {
+    "vue": "^3.5.46",
+    "vuex": "^4.1.0",
+    "xslt-polyfill": "1.0.39"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "@vue/compiler-sfc": "^3.5.46",
+    "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2",
+    "less": "^4.9.1",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0",
+    "vue-tsc": "^3.3.14"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

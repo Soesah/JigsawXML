@@ -6,7 +6,7 @@ The XML model, not the transformed HTML, is the source of truth.
 
 ## Usage
 
-Install the Jigsaw plugin with a Vuex store as in `src/main.ts`, then provide
+Install the Jigsaw plugin with a Vuex store as in `src/jigsaw/demo/main.ts`, then provide
 URLs for the XML, stylesheet, schema and node-label configuration:
 
 ```vue
@@ -22,6 +22,15 @@ URLs for the XML, stylesheet, schema and node-label configuration:
 The `save` event carries the serialized XML string. The host is responsible
 for persistence. Loading failures and rejected edits are displayed in the
 editor. Only one editor should be mounted per Vuex store.
+
+## Recipe test page
+
+Run `npm run serve` (or `yarn serve`) and open
+<http://localhost:8484/jigsaw-demo.html>. This
+standalone page loads `public/jigsaw-demo-recipe.xml`, `recipe.xsd`, `recipe.xsl`
+and `config.json` through Vite; it does not require the Go server or login.
+The toolbar's Save button displays the serialized XML below the editor rather
+than persisting it. Reloading restores the sample.
 
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and rendered heading outline, and settings for
@@ -47,8 +56,9 @@ Each node entry can include an optional plain-text `help` string, for example
 `{ "node": "step", "name": "Step", "help": "Describe one preparation step." }`.
 The logo menu's Editor help dialog lists configured instructions. This works
 with both the original array and the `nodes` array in the object form.
-The same menu provides document information, settings and an About dialog
-showing the host application's version and project link.
+The same menu provides document information, settings and an About dialog.
+It shows the Jigsaw package version and, when the host passes a `project-url`
+prop containing an HTTP(S) URL, a project link.
 
 Node entries may also specify attribute labels:
 `{ "node": "recipe", "name": "Recipe", "attributes": [{ "attribute": "id", "name": "Recipe ID" }] }`.
@@ -86,10 +96,10 @@ the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
 `public/config.json` and `public/recipe.xsd` provide a working example.
 
-Inline controls wrap a nonempty selection within one XML text node, or unwrap a
-fully selected existing mapped element without attributes. Selections across
-elements, partial unwrapping, caret-only formatting, and unwrapping elements
-with attributes are rejected rather than losing XML. Block controls convert a
+Inline controls wrap a nonempty selection within one XML text node, or unwrap
+supported selections within existing mapped elements without attributes.
+Unsafe selections and unwrapping elements with attributes are rejected rather
+than losing XML. Block controls convert a
 compatible selected block or wrap it as one list item when the schema permits;
 they do not convert or unwrap existing lists. Conversion is disabled for
 elements with attributes or when required content cannot be preserved. Every
@@ -113,8 +123,7 @@ mapped formatting controls for inline text.
 
 The Attributes toolbar button edits the focused element; the same action is
 available for each ancestor in the insertion and breadcrumb menus. Declared
-`xs:string` and `xs:integer` attributes can be added or edited. Existing
-attributes cannot be removed, and integers must use XSD
+`xs:string` and `xs:integer` attributes can be added or edited. Integers must use XSD
 integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
 and undeclared XML metadata are read-only. Attributes with fixed/default
 values, inline restrictions or other types are shown read-only. The editor
@@ -162,15 +171,13 @@ and enrichment stylesheets are self-contained.
 
 The fallback requires the polyfill script to be permitted by `script-src` and
 WebAssembly compilation to be allowed (for example, `'wasm-unsafe-eval'` in
-Chrome's `script-src`). The repository's App Engine and Go server configuration
-does not set a Content Security Policy; deployment proxies may set their own.
+Chrome's `script-src`). The host and deployment proxy control the CSP.
 The fallback script is loaded only when needed and is approximately 1.46 MB
 (525 KB gzipped). Initialization and transform failures are displayed in the
 editor. Reload the page after correcting a failed polyfill initialization.
 The host must also serve the XML, XSD, XSL, config and
-`/editor-xsl-transform.xsl` URLs. The current Go static routes do not expose
-the root-level editor assets from `dist`; unrecognized paths serve the app
-shell instead.
+`/editor-xsl-transform.xsl` URLs; the host must route these to the assets rather
+than returning an application shell.
 
 XSD support is partial: structural checks use the parser's supported element,
 sequence, choice, occurrence and substitution-group rules; they are not full

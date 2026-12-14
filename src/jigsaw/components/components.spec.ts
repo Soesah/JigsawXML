@@ -238,7 +238,7 @@ describe('Jigsaw components', () => {
     const settings = { theme: jest.fn(), spellcheck: jest.fn(), showWordCount: jest.fn(), locale: jest.fn() };
     const host = document.createElement('div');
     const app = createApp(component, {
-      showWordCount: true, saveStatus: 'saving',
+      showWordCount: true, saveStatus: 'saving', projectUrl: 'https://example.com/jigsaw',
       'onUpdate:theme': settings.theme, 'onUpdate:spellcheck': settings.spellcheck,
       'onUpdate:showWordCount': settings.showWordCount, 'onUpdate:locale': settings.locale,
     });
@@ -251,7 +251,7 @@ describe('Jigsaw components', () => {
     expect(host.querySelector('.brand-menu')?.textContent).toContain('Document information');
     expect(host.querySelector('.brand-menu')?.textContent).toContain('About');
     expect(host.querySelector('dialog[aria-label="About Jigsaw"]')?.textContent).toContain('Application version test-version');
-    expect(host.querySelector('dialog[aria-label="About Jigsaw"] a')?.getAttribute('href')).toBe('https://github.com/Soesah/moms.lostmarbles.nl');
+    expect(host.querySelector('dialog[aria-label="About Jigsaw"] a')?.getAttribute('href')).toBe('https://example.com/jigsaw');
     const selects = host.querySelectorAll('dialog select');
     (selects[0] as HTMLSelectElement).value = 'dark';
     selects[0].dispatchEvent(new Event('change'));

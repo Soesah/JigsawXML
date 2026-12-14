@@ -315,9 +315,9 @@ describe('Jigsaw editor regressions', () => {
     });
   });
 
-  it('initializes a real recipe note from the recipe collection', () => {
+  it('initializes a recipe note with an inherited author attribute', () => {
     const schema = readFileSync(join(process.cwd(), 'public/recipe.xsd'), 'utf8');
-    const recipes = parseXMLDocument(readFileSync(join(process.cwd(), 'recipes.xml'), 'utf8'));
+    const recipes = parseXMLDocument(readFileSync(join(process.cwd(), 'public/jigsaw-demo-recipe.xml'), 'utf8'));
     const note = recipes.querySelector('note:has(author[id])');
     expect(note).not.toBeNull();
     const recipe = parseXMLDocument('<recipe id="21" slug="example" servings="4" preparation_time="40" category_id="9"><title>Example</title><notes/></recipe>');
@@ -329,6 +329,7 @@ describe('Jigsaw editor regressions', () => {
     expect(author.mixed).toBe(true);
     expect(author.acceptsChildren(author.childNodes)).toBe(true);
     const sourceRecipe = note!.closest('recipe')!;
+    sourceRecipe.setAttribute('creation_date', '2020-01-01');
     expect(() => new ComplexDocument(
       parseXMLDocument(new XMLSerializer().serializeToString(sourceRecipe)),
       parseXMLDocument(schema),

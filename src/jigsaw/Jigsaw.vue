@@ -33,6 +33,10 @@ const { xml, stylesheet, schema, config } = defineProps({
     type: String as () => 'saving' | 'saved' | 'error' | null,
     default: null,
   },
+  projectUrl: {
+    type: String,
+    default: '',
+  },
 });
 const emit = defineEmits<{ save: [xml: string] }>();
 
@@ -150,7 +154,8 @@ onUnmounted(() => {
   <div class="jigsaw-shell" :data-color-scheme="theme === 'system' ? (dark ? 'dark' : 'light') : theme"
     v-if="ready" @keydown.capture="handleShortcut">
     <JigsawToolbar v-model:theme="theme" v-model:spellcheck="spellcheck" v-model:locale="locale"
-      v-model:show-word-count="showWordCount" :save-status="saveStatus" :content-revision="contentRevision" @attributes="openAttributes" />
+      v-model:show-word-count="showWordCount" :save-status="saveStatus" :project-url="projectUrl"
+      :content-revision="contentRevision" @attributes="openAttributes" />
     <div v-if="editError" class="jigsaw-error" role="alert">{{ editError }}</div>
     <div ref="content" class="jigsaw-content" :spellcheck="spellcheck" :lang="documentLanguage || undefined"
       @input.capture="contentRevision++" @contextmenu="openPointerMenu" @mousedown.capture="preserveContextSelection"

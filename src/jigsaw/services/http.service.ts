@@ -1,4 +1,4 @@
-import ajax from '../../services/ajax';
+import ajax from './ajax';
 import { parseXMLDocument } from '../util/dom.util';
 
 export class HTTPService {

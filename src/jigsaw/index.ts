@@ -1,10 +1,10 @@
-import Vue from 'vue';
+import { App } from 'vue';
 import Jigsaw from './Jigsaw.vue';
 import { Store } from 'vuex';
 import { jigsawStore } from './store';
 
 export default {
-  install(vue: any, { store }: { store: Store<any> }) {
+  install(vue: App, { store }: { store: Store<any> }) {
     vue.component('jigsaw', Jigsaw);
 
     if (!store) {

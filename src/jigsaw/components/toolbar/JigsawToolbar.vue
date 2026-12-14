@@ -18,6 +18,7 @@ const props = withDefaults(defineProps<{
   locale?: 'en' | 'nl';
   contentRevision?: number;
   saveStatus?: 'saving' | 'saved' | 'error' | null;
+  projectUrl?: string;
 }>(), { theme: 'system', spellcheck: true, showWordCount: false, locale: 'en', contentRevision: 0, saveStatus: null });
 const emit = defineEmits<{
   'update:theme': [value: 'system' | 'light' | 'dark'];
@@ -61,6 +62,7 @@ const messages = {
     bulletList: 'Opsomming', orderedList: 'Genummerde lijst' },
 };
 const t = computed(() => messages[props.locale]);
+const safeProjectUrl = computed(() => /^https?:\/\//i.test(props.projectUrl ?? '') ? props.projectUrl : null);
 const store = useStore();
 const state = computed<JigsawState>(() => store.state.jigsaw);
 const editor = computed(() => state.value.editor);
@@ -293,7 +295,7 @@ const replaceAll = () => {
         <div><h3>{{ t.aboutTitle }}</h3><span class="about-version">{{ t.appVersion }} {{ version }}</span></div>
       </div>
       <p>{{ t.createdBy }}</p>
-      <a href="https://github.com/Soesah/moms.lostmarbles.nl" target="_blank" rel="noopener noreferrer">{{ t.github }}</a>
+      <a v-if="safeProjectUrl" :href="safeProjectUrl" target="_blank" rel="noopener noreferrer">{{ t.github }}</a>
     </div>
   </dialog>
   <dialog ref="findDialog" :aria-label="t.find">
