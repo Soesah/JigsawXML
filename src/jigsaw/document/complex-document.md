@@ -8,8 +8,8 @@ this model, rather than the browser's editable HTML, is emitted on save.
 
 ## Rendering and edits
 
-1. Jigsaw transforms the host stylesheet with
-   `/editor-xsl-transform.xsl`. The enriched stylesheet emits `editor-id`
+1. Jigsaw transforms the host stylesheet with its bundled enrichment
+   stylesheet. The enriched stylesheet emits `editor-id`
    processing instructions containing model node IDs into its output.
 2. The model is serialized with temporary namespaced IDs for the transform.
    The DOM renderer reads the output instructions and associates rendered

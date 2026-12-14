@@ -6,6 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Bundled the enrichment XSL stylesheet with the component, removing the host root-asset requirement.
+
 - Added the `<jigsaw-xml>` custom element with document-content properties and
   bubbling save/error events. The demo uses the component directly.
 - Rendered XSLT output into the element's light DOM with instance-scoped

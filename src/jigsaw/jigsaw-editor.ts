@@ -20,6 +20,7 @@ import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { AttributeValue, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
+import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
 
 export interface JigsawDocuments {
   xml: string;
@@ -1057,7 +1058,7 @@ export class JigsawEditor extends EventEmitter {
       Array.from(element.children).forEach(checkPrefix);
     };
     checkPrefix(xsl.documentElement);
-    const exsl = await this.http.getDocument('/editor-xsl-transform.xsl');
+    const exsl = parseXMLDocument(editorStylesheet);
     const result = transformDocument(exsl, xsl, 'enrich the XSL stylesheet');
     if (result.documentElement.namespaceURI !== 'http://www.w3.org/1999/XSL/Transform' ||
         !['stylesheet', 'transform'].includes(result.documentElement.localName)) {

@@ -11,8 +11,6 @@ const polyfillAsset = (): Plugin => {
     buildStart() {
       reference = this.emitFile({ type: 'asset', name: 'xslt-polyfill.min.js',
         source: readFileSync(file('./node_modules/xslt-polyfill/xslt-polyfill.min.js')) });
-      this.emitFile({ type: 'asset', fileName: 'editor-xsl-transform.xsl',
-        source: readFileSync(file('./public/editor-xsl-transform.xsl')) });
       this.emitFile({ type: 'asset', fileName: 'LICENSES/xslt-polyfill-LICENSE',
         source: readFileSync(file('./third-party/xslt-polyfill-LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'LICENSES/JigsawMD-LICENSE',

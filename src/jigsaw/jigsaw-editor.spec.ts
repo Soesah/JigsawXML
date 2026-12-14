@@ -1091,8 +1091,10 @@ describe('Jigsaw editor regressions', () => {
       });
       await editor.ready;
       expect(editor.document.getXML().documentElement.textContent).toBe('hello');
-      expect(getDocument).toHaveBeenCalledTimes(1);
-      expect(getDocument).toHaveBeenCalledWith('/editor-xsl-transform.xsl');
+      expect(getDocument).not.toHaveBeenCalled();
+      const helper = jest.mocked(xslt.transformDocument).mock.calls[0][0];
+      expect(helper.documentElement.localName).toBe('stylesheet');
+      expect(helper.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'template').length).toBeGreaterThan(0);
       expect(getJSON).not.toHaveBeenCalled();
     } finally {
       jest.restoreAllMocks();

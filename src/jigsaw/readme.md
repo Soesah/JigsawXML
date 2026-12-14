@@ -167,8 +167,8 @@ The fallback script is loaded only when needed and is approximately 1.46 MB
 (525 KB gzipped). Initialization and transform failures are displayed in the
 editor. Reload the page after correcting a failed polyfill initialization.
 The host is responsible for loading the XML, XSD, XSL and configuration
-contents, and must serve `/editor-xsl-transform.xsl` as an asset rather than
-returning an application shell.
+contents. The enrichment stylesheet is bundled with the component and needs
+no host-provided URL.
 
 XSD support is partial: structural checks use the parser's supported element,
 sequence, choice, occurrence and substitution-group rules; they are not full

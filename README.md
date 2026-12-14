@@ -89,9 +89,8 @@ document selection and ordinary host stylesheets also apply to XSL output.
 Editor chrome styles are scoped to `jigsaw-xml`; hosts should scope their
 presentation CSS to `jigsaw-xml .jigsaw-content` to style transformed output.
 
-The host serves
-`public/editor-xsl-transform.xsl` (also copied to `dist/lib`) at
-`/editor-xsl-transform.xsl`. The browser must be allowed
+The enrichment stylesheet is bundled into the component; no root-level helper
+asset is needed. The browser must be allowed
 to fetch the supplied files and, when needed, load the XSLT polyfill and
 compile WebAssembly. See [the editor guide](src/jigsaw/readme.md) for
 configuration, supported schema operations, CSP requirements and limitations.
