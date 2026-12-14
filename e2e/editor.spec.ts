@@ -569,12 +569,15 @@ for (const processor of ['fallback', 'native'] as const) {
       const before = await Promise.all([servingsInput.boundingBox(), timeInput.boundingBox(), categoryInput.boundingBox()]);
       expect(before[0]!.width).toBeCloseTo(before[1]!.width, 1);
       expect(before[2]!.width).toBeCloseTo(before[1]!.width, 1);
+      const servingsLabel = await panel.locator('label').filter({ hasText: 'Servings' }).boundingBox();
+      expect(servingsLabel!.y - (before[2]!.y + before[2]!.height)).toBeGreaterThanOrEqual(10);
       const gap = async (control: Locator) => {
         const field = control.locator('xpath=ancestor::div[contains(@class, "jigsaw-attribute-field")][1]');
         const label = await field.locator('label').boundingBox();
         return (await control.boundingBox())!.y - (label!.y + label!.height);
       };
       expect(await gap(servingsInput)).toBeCloseTo(await gap(timeInput), 1);
+      expect(await gap(servingsInput)).toBeCloseTo(4, 1);
       await servingsToggle.focus();
       await servingsToggle.press('Enter');
       await expect(servingsToggle).toHaveAttribute('aria-expanded', 'true');
@@ -582,6 +585,8 @@ for (const processor of ['fallback', 'native'] as const) {
       const helpBox = await panel.getByText('Enter the number of people this recipe serves.').boundingBox();
       const inputBox = await servingsInput.boundingBox();
       expect(helpBox!.y - (inputBox!.y + inputBox!.height)).toBeGreaterThanOrEqual(8);
+      const timeLabel = await panel.locator('label').filter({ hasText: 'Preparation time' }).boundingBox();
+      expect(timeLabel!.y - (helpBox!.y + helpBox!.height)).toBeGreaterThanOrEqual(10);
       expect(await gap(servingsInput)).toBeCloseTo(await gap(timeInput), 1);
       await categoryToggle.click();
       await expect(panel.getByText('Choose the category that best describes this recipe.')).toBeVisible();
@@ -1179,6 +1184,41 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('<step duration="8">Chop the onion');
       expect(await save(page)).toContain('slug="updated-soup"');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('styles disabled text and choices clearly in light, dark and forced colors', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="root"><xs:complexType>
+          <xs:attribute name="id" type="xs:string" use="required"/>
+          <xs:attribute name="note" type="xs:string"/><xs:attribute name="mode" type="xs:string"/>
+        </xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+        <xsl:template match="root"><div>Document</div></xsl:template></xsl:stylesheet>`;
+      const config = [{ node: 'root', name: 'Root', attributes: [
+        { attribute: 'id', name: 'ID' }, { attribute: 'note', name: 'Note' },
+        { attribute: 'mode', name: 'Mode', values: [{ name: 'On', value: 'on' }] },
+      ] }];
+      await page.emulateMedia({ colorScheme: 'light' });
+      await mount(page, { schema, stylesheet, config, xml: '<root id="one"/>' });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const text = panel.getByRole('textbox', { name: 'Note', exact: true });
+      const select = panel.getByRole('combobox', { name: 'Mode', exact: true });
+      const enabled = panel.getByRole('textbox', { name: 'ID', exact: true });
+      await expect(text).toBeDisabled();
+      await expect(select).toBeDisabled();
+      await expect(text).toHaveCSS('background-color', 'rgb(234, 238, 240)');
+      await expect(select).toHaveCSS('background-color', 'rgb(234, 238, 240)');
+      expect(await enabled.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgb(234, 238, 240)');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(text).toHaveCSS('background-color', 'rgb(48, 54, 61)');
+      await expect(select).toHaveCSS('background-color', 'rgb(48, 54, 61)');
+      await page.emulateMedia({ forcedColors: 'active' });
+      for (const control of [text, select]) {
+        await expect(control).toHaveCSS('opacity', '1');
+        const colors = await control.evaluate(el => ({ color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor }));
+        expect(colors.color).not.toBe(colors.background);
+      }
     });
 
     test('edits boolean attributes without conflating absence and false', async ({ localPage: page }) => {
