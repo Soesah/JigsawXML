@@ -39,7 +39,7 @@ export class EditorToolbar extends HTMLElement {
     const menuActions = node('div', undefined, 'jigsaw-menu-actions');
     for (const [en, nl, type] of [
       ['Settings', 'Instellingen', 'settings'], ['Editor help', 'Bewerkingshulp', 'help'],
-      ['Document information', 'Documentinformatie', 'info'], ['About', 'Over', 'about'],
+      ['Document info', 'Documentinformatie', 'info'], ['About', 'Over', 'about'],
     ] as const) {
       menuActions.append(button(this.label(en, nl), () => { menu.open = false; this.action({ type }); }, false, type, true));
     }

@@ -504,10 +504,14 @@ export class EditorControls {
   private openSettings(): void {
     this.rememberSelection();
     const { dialog, body } = this.dialog(this.label('Settings', 'Instellingen'));
+    const form = node('form', undefined, 'jigsaw-dialog-form');
+    form.addEventListener('submit', (event) => event.preventDefault());
     const themeLabel = node('label', this.label('Appearance', 'Weergave'));
     const theme = node('select');
-    for (const value of ['system', 'light', 'dark'] as const) {
-      const option = node('option', value); option.value = value; theme.append(option);
+    for (const [value, en, nl] of [
+      ['system', 'System', 'Systeem'], ['light', 'Light', 'Licht'], ['dark', 'Dark', 'Donker'],
+    ] as const) {
+      const option = node('option', this.label(en, nl)); option.value = value; theme.append(option);
     }
     theme.value = this.theme;
     theme.addEventListener('change', () => { this.theme = theme.value as typeof this.theme; this.applyTheme(); });
@@ -521,19 +525,21 @@ export class EditorControls {
     language.addEventListener('change', () => { this.locale = language.value as 'en' | 'nl'; this.build(); });
     languageLabel.append(language);
     const checkbox = (text: string, checked: boolean, update: (value: boolean) => void) => {
-      const label = node('label'); const input = node('input');
+      const label = node('label', undefined, 'jigsaw-checkbox-label'); const input = node('input');
       input.type = 'checkbox'; input.checked = checked;
       input.addEventListener('change', () => update(input.checked));
-      label.append(input, document.createTextNode(` ${text}`)); return label;
+      label.append(input, node('span', text)); return label;
     };
-    body.append(themeLabel, languageLabel,
-      checkbox(this.label('Spellcheck', 'Spellingcontrole'), this.spellcheck, (value) => {
+    form.append(themeLabel, languageLabel,
+      checkbox(this.label('Enable spellcheck', 'Spellingcontrole inschakelen'), this.spellcheck, (value) => {
         this.spellcheck = value; if (this.content) this.content.spellcheck = value;
       }),
       checkbox(this.label('Show word count', 'Aantal woorden tonen'), this.showWords, (value) => {
         this.showWords = value; this.update();
       }));
+    body.append(form);
     dialog.showModal();
+    theme.focus();
   }
 
   private openHelp(): void {
@@ -548,7 +554,7 @@ export class EditorControls {
 
   private openInfo(): void {
     this.rememberSelection();
-    const { dialog, body } = this.dialog(this.label('Document information', 'Documentinformatie'));
+    const { dialog, body } = this.dialog(this.label('Document info', 'Documentinformatie'));
     const count = countDocumentWords(this.editor.document.root, this.locale);
     body.append(node('p', `${this.label('Words', 'Woorden')}: ${count.words.toLocaleString(this.locale)}${count.approximate ? ' ≈' : ''}`),
       node('h4', this.label('Heading outline', 'Koppenoverzicht')));
@@ -591,13 +597,14 @@ export class EditorControls {
   private openFind(): void {
     this.rememberSelection();
     const { dialog, body } = this.dialog(this.label('Find and replace', 'Zoeken en vervangen'));
-    const form = node('form');
+    const form = node('form', undefined, 'jigsaw-dialog-form');
     const findLabel = node('label', this.label('Find text', 'Zoek tekst'));
     const find = node('input'); find.type = 'text'; findLabel.append(find);
     const replaceLabel = node('label', this.label('Replace with', 'Vervang door'));
     const replacement = node('input'); replacement.type = 'text'; replaceLabel.append(replacement);
-    const caseLabel = node('label'); const caseSensitive = node('input'); caseSensitive.type = 'checkbox';
-    caseLabel.append(caseSensitive, document.createTextNode(this.label(' Match case', ' Hoofdlettergevoelig')));
+    const caseLabel = node('label', undefined, 'jigsaw-checkbox-label');
+    const caseSensitive = node('input'); caseSensitive.type = 'checkbox';
+    caseLabel.append(caseSensitive, node('span', this.label('Match case', 'Hoofdlettergevoelig')));
     const status = node('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     const preview = node('div', undefined, 'jigsaw-match-preview');
     let index = 0;
@@ -619,6 +626,7 @@ export class EditorControls {
     find.addEventListener('input', () => { index = 0; refresh(); });
     caseSensitive.addEventListener('change', () => { index = 0; refresh(); });
     const next = this.button(this.label('Find next', 'Volgende zoeken'), () => { const found = matches(); if (found.length) index = (index + 1) % found.length; refresh(); });
+    next.className = 'jigsaw-primary';
     const replace = this.button(this.label('Replace', 'Vervangen'), () => {
       const match = matches()[index]; if (match) this.editor.replaceText(match, replacement.value); index = 0; refresh();
     });
@@ -626,7 +634,9 @@ export class EditorControls {
       this.editor.replaceAllText(find.value, replacement.value, { caseSensitive: caseSensitive.checked }); index = 0; refresh();
     });
     form.addEventListener('submit', (event) => { event.preventDefault(); next.click(); });
-    form.append(findLabel, replaceLabel, caseLabel, node('p', 'Search is limited to individual XML text nodes.'), status, preview, next, replace, all);
+    const buttons = node('div', undefined, 'jigsaw-dialog-buttons');
+    buttons.append(next, replace, all);
+    form.append(findLabel, replaceLabel, caseLabel, node('p', 'Search is limited to individual XML text nodes.'), status, preview, buttons);
     body.append(form); refresh(); dialog.showModal(); find.focus();
   }
 }

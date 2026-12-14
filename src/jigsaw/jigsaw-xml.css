@@ -163,12 +163,44 @@ jigsaw-xml .jigsaw-about-content a { color: var(--accent); overflow-wrap: anywhe
 jigsaw-xml .jigsaw-about-content a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 jigsaw-xml dialog form, jigsaw-xml dialog label { display: grid; gap: 6px; }
 jigsaw-xml dialog form { margin-top: 10px; }
+jigsaw-xml dialog .jigsaw-dialog-form { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+jigsaw-xml dialog .jigsaw-dialog-form > label { margin: 0; font-weight: normal; gap: 4px; }
+jigsaw-xml dialog .jigsaw-dialog-form > .jigsaw-checkbox-label { display: flex; align-items: center; gap: 8px; }
+jigsaw-xml dialog .jigsaw-dialog-form > :not(.jigsaw-checkbox-label) + .jigsaw-checkbox-label { margin-block-start: 4px; }
+jigsaw-xml dialog .jigsaw-dialog-form p { margin: 0; }
+jigsaw-xml dialog .jigsaw-dialog-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+jigsaw-xml dialog .jigsaw-dialog-buttons button {
+  flex: 1 1 8rem; min-width: min(100%, 8rem); overflow-wrap: anywhere; border-color: var(--border);
+}
 jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select, jigsaw-xml .jigsaw-toolbar select {
   box-sizing: border-box; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px;
   color: var(--input-foreground); background: var(--input-background); color-scheme: light;
 }
 jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select { width: 100%; }
+jigsaw-xml dialog input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box;
+  inline-size: 1.5em; block-size: 1.5em; margin-block: 0; margin-left: 0; vertical-align: -.25em;
+  border: 1.5px solid var(--input-border); border-radius: 4px; background: var(--background) center / 100% 100% no-repeat;
+  color: var(--confirm); cursor: pointer;
+}
+jigsaw-xml dialog input[type="checkbox"]:checked {
+  border-color: var(--confirm); background-color: var(--confirm);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+jigsaw-xml dialog input[type="checkbox"]:disabled { opacity: .6; cursor: default; }
+jigsaw-xml dialog select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-inline-end: 2.25em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%2324292f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-size: 1.25em; background-position: right .6em center;
+}
+jigsaw-xml dialog select:dir(rtl), jigsaw-xml[dir="rtl"] dialog select { background-position: left .6em center; }
+jigsaw-xml dialog select:hover:not(:disabled) { border-color: var(--confirm); }
+jigsaw-xml dialog select:disabled { opacity: .6; cursor: default; }
+@media (forced-colors: active) {
+  jigsaw-xml dialog input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; border: revert; background: revert; }
+  jigsaw-xml dialog select { appearance: auto; -webkit-appearance: auto; background-image: none; }
+}
 jigsaw-xml .jigsaw-toolbar select { max-width: 100%; padding: 4px 8px; }
-jigsaw-xml dialog button[type="submit"] { color: white; background: var(--confirm); border-color: var(--confirm); }
-jigsaw-xml dialog button[type="submit"]:hover { background: var(--confirm-hover); }
+jigsaw-xml dialog :is(button[type="submit"], .jigsaw-primary) { color: white; background: var(--confirm); border-color: var(--confirm); }
+jigsaw-xml dialog :is(button[type="submit"], .jigsaw-primary):hover { background: var(--confirm-hover); }
 jigsaw-xml .jigsaw-match-preview:not(:empty) { padding: 8px; border: 1px solid var(--border-subtle); border-radius: 5px; overflow-wrap: anywhere; }

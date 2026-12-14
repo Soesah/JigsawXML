@@ -68,7 +68,7 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
 it('shows icons alongside the logo menu labels', () => {
   const { controls, host } = setup();
   const items = Array.from(host.querySelectorAll('.jigsaw-brand-menu .jigsaw-menu-actions button'));
-  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Editor help', 'Document information', 'About']);
+  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Editor help', 'Document info', 'About']);
   expect(items.every((item) => item.querySelector('svg[aria-hidden="true"]'))).toBe(true);
   controls.dispose();
 });
@@ -119,6 +119,55 @@ it('updates theme, spellcheck and host-provided save status', () => {
   spellcheck.checked = false;
   spellcheck.dispatchEvent(new Event('change'));
   expect(content.spellcheck).toBe(false);
+  controls.dispose();
+});
+
+it('keeps Settings checkboxes in labeled rows and applies their values immediately', () => {
+  const { controls, host, content } = setup();
+  host.querySelector<HTMLButtonElement>('.jigsaw-brand-menu [aria-label="Settings"]')!.click();
+  const dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(document.activeElement).toBe(dialog.querySelector('select'));
+  const rows = Array.from(dialog.querySelectorAll<HTMLLabelElement>('.jigsaw-checkbox-label'));
+  expect(rows).toHaveLength(2);
+  expect(rows.every((label) => label.querySelector('span') && label.querySelector('input[type=checkbox]'))).toBe(true);
+  rows[0].querySelector('input')!.click();
+  expect(content.spellcheck).toBe(false);
+  rows[1].querySelector('input')!.click();
+  expect(host.querySelector('.jigsaw-status')?.textContent).toContain('Words: 1');
+  controls.dispose();
+});
+
+it('keeps Find checkboxes and grouped actions functional', () => {
+  const { controls, editor, host } = setup();
+  host.querySelector<HTMLButtonElement>('[aria-label="Find and replace"]')!.click();
+  const dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const [find, replacement] = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type=text]'));
+  expect(document.activeElement).toBe(find);
+  find.value = 'HELLO'; find.dispatchEvent(new Event('input'));
+  expect(dialog.querySelector('[role=status]')?.textContent).toContain('1 matches');
+  const checkbox = dialog.querySelector<HTMLInputElement>('.jigsaw-checkbox-label input')!;
+  expect(checkbox.parentElement?.querySelector('span')?.textContent).toBe('Match case');
+  checkbox.click();
+  expect(dialog.querySelector('[role=status]')?.textContent).toContain('0 matches');
+  checkbox.click();
+  replacement.value = 'World';
+  const actions = Array.from(dialog.querySelectorAll<HTMLButtonElement>('.jigsaw-dialog-buttons button'));
+  expect(actions.map((button) => button.textContent)).toEqual(['Find next', 'Replace', 'Replace all']);
+  actions[2].click();
+  expect(new XMLSerializer().serializeToString(editor.document.getXML())).toContain('<p>World</p>');
+  controls.dispose();
+});
+
+it('uses Document info consistently in the menu and dialog while retaining Dutch labels', () => {
+  const { controls, editor, host } = setup();
+  editor.xhtml = parseXMLDocument('<article><h2>Title</h2></article>');
+  host.querySelector<HTMLButtonElement>('[aria-label="Document info"]')!.click();
+  expect(host.querySelector('dialog[open]')?.getAttribute('aria-label')).toBe('Document info');
+  host.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Close"]')!.click();
+  host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+  const language = host.querySelectorAll<HTMLSelectElement>('dialog[open] select')[1];
+  language.value = 'nl'; language.dispatchEvent(new Event('change'));
+  expect(host.querySelector('[aria-label="Documentinformatie"]')).not.toBeNull();
   controls.dispose();
 });
 

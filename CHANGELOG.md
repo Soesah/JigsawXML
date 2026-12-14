@@ -21,6 +21,7 @@ Dates are commit dates, not release dates.
 - Displayed blocked edits as severity-aware, two-second notifications inside the editor.
 - Matched the JigsawMD About dialog's branding, version badge and accessible close control.
 - Kept recipe Cook text separate from its presentation prefix and made empty inline editing targets caret-placeable without XML filler.
+- Aligned Settings and Find/Replace forms, checkbox rows and action buttons with JigsawMD, and shortened the menu/dialog label to Document info.
 
 ## 2026-12-14 — Standalone editor and demo
 
