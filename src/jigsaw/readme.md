@@ -36,8 +36,24 @@ Formatting controls and attribute editing are not implemented.
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,
 duplicate mappings and transformations that change the text are not editable.
-The browser must support `XSLTProcessor` and the XSLT features used by the
-supplied stylesheets.
+Jigsaw uses the browser's native `XSLTProcessor` when available. Otherwise it
+loads `xslt-polyfill` and waits for its WebAssembly engine before starting the
+editor. The fallback is a stopgap for XSLT 1.0, not full XSLT support. In
+Chrome testing, external `xsl:include`, `xsl:import` and `document()` resources
+failed with the fallback; use self-contained stylesheets. The included recipe
+and enrichment stylesheets are self-contained.
+
+The fallback requires the polyfill script to be permitted by `script-src` and
+WebAssembly compilation to be allowed (for example, `'wasm-unsafe-eval'` in
+Chrome's `script-src`). The repository's App Engine and Go server configuration
+does not set a Content Security Policy; deployment proxies may set their own.
+The fallback script is loaded only when needed and is approximately 1.46 MB
+(525 KB gzipped). Initialization and transform failures are displayed in the
+editor. Reload the page after correcting a failed polyfill initialization.
+The host must also serve the XML, XSD, XSL, config and
+`/editor-xsl-transform.xsl` URLs. The current Go static routes do not expose
+the root-level editor assets from `dist`; unrecognized paths serve the app
+shell instead.
 
 XSD support is partial: structural checks use the parser's supported element,
 sequence, choice, occurrence and substitution-group rules; they are not full

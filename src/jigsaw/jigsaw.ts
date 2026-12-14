@@ -15,6 +15,7 @@ import { ComplexText } from './document/elements/complex-text';
 import { isElement, isText } from './document/elements/complex-node-base';
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
+import { ensureXsltProcessor, transformDocument } from './util/xslt';
 
 interface EditorSnapshot {
   root: ComplexNode;
@@ -52,11 +53,7 @@ export class JigsawEditor extends EventEmitter {
 
   public getXHTML(): Document {
     if (this.enrichedXSL && this.document) {
-      const processor = new XSLTProcessor();
-
-      processor.importStylesheet(this.enrichedXSL);
-      this.xhtml = processor.transformToDocument(this.document.getXML(true));
-
+      this.xhtml = transformDocument(this.enrichedXSL, this.document.getXML(true), 'render the XML document');
       return this.xhtml;
     } else {
       throw new Error('Error transforming XHTML');
@@ -479,6 +476,7 @@ export class JigsawEditor extends EventEmitter {
     const xsl = await this.http.getDocument(stylesheet);
     const xsd = await this.http.getDocument(schema);
     const config = await this.http.getJSON(configfile);
+    await ensureXsltProcessor();
 
     // create a complex document representation of the xml
     this.document = new ComplexDocument(xml, xsd);
@@ -486,9 +484,7 @@ export class JigsawEditor extends EventEmitter {
 
     // enrich the xsl to output uuids
     this.enrichedXSL = await this.enrichStylesheet(xsl);
-    if (!this.enrichedXSL) {
-      throw new Error('Error enriching XSL');
-    }
+    this.getXHTML();
 
     this.emit('initialized');
   }
@@ -503,10 +499,11 @@ export class JigsawEditor extends EventEmitter {
     };
     checkPrefix(xsl.documentElement);
     const exsl = await this.http.getDocument('/editor-xsl-transform.xsl');
-    const p = new XSLTProcessor();
-    p.importStylesheet(exsl);
-    const result = p.transformToDocument(xsl);
-    if (!result) throw new Error('Failed to enrich the XSL stylesheet.');
+    const result = transformDocument(exsl, xsl, 'enrich the XSL stylesheet');
+    if (result.documentElement.namespaceURI !== 'http://www.w3.org/1999/XSL/Transform' ||
+        !['stylesheet', 'transform'].includes(result.documentElement.localName)) {
+      throw new Error('Failed to enrich the XSL stylesheet: the result is not an XSL stylesheet.');
+    }
     return result;
   }
 }

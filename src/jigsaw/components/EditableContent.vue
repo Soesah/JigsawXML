@@ -1,5 +1,5 @@
 <script lang="ts">
-import { cloneVNode, defineComponent, nextTick } from 'vue';
+import { cloneVNode, defineComponent, h, nextTick } from 'vue';
 import { JigsawState } from '../store';
 import { mapState } from 'vuex';
 import { JigsawEditor } from '../jigsaw';
@@ -23,20 +23,25 @@ export default defineComponent({
   },
   render() {
     void this.revision;
-    const renderer = this.editor.getRenderer();
-    const xhtml = this.editor.getXHTML();
-    return cloneVNode(
-      renderer.nodeToVNode(xhtml.documentElement,
-        this.editor.handleDomEvent.bind(this.editor),
-        this.editor.handleInput.bind(this.editor),
-        this.editor.handlePaste.bind(this.editor),
-        {
-          beforeInput: this.editor.handleBeforeInput.bind(this.editor),
-          compositionStart: this.editor.handleCompositionStart.bind(this.editor),
-          compositionEnd: this.editor.handleCompositionEnd.bind(this.editor),
-        }),
-      { key: this.revision },
-    );
+    try {
+      const renderer = this.editor.getRenderer();
+      const xhtml = this.editor.getXHTML();
+      return cloneVNode(
+        renderer.nodeToVNode(xhtml.documentElement,
+          this.editor.handleDomEvent.bind(this.editor),
+          this.editor.handleInput.bind(this.editor),
+          this.editor.handlePaste.bind(this.editor),
+          {
+            beforeInput: this.editor.handleBeforeInput.bind(this.editor),
+            compositionStart: this.editor.handleCompositionStart.bind(this.editor),
+            compositionEnd: this.editor.handleCompositionEnd.bind(this.editor),
+          }),
+        { key: this.revision },
+      );
+    } catch (reason) {
+      console.error('Jigsaw rendering failed', reason);
+      return h('div', { role: 'alert' }, `Editor rendering failed: ${reason instanceof Error ? reason.message : String(reason)}`);
+    }
   },
   methods: {
     onSelectionChange(event: Event) {

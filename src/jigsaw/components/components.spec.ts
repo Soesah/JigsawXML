@@ -93,6 +93,26 @@ describe('Jigsaw components', () => {
     app.unmount();
   });
 
+  it('displays a subsequent render failure without discarding the editor', () => {
+    const component = loadComponent('EditableContent.vue', {});
+    const editor = {
+      getRenderer: () => ({}),
+      getXHTML: () => { throw new Error('transform failed'); },
+      on: jest.fn(), off: jest.fn(),
+    };
+    const store = createStore({ modules: { jigsaw: {
+      ...jigsawStore, state: { editor, selection: null, context: null },
+    } } });
+    const host = document.createElement('div');
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const app = createApp(component);
+    app.use(store).mount(host);
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('transform failed');
+    expect(editor.on).toHaveBeenCalledWith('changedDocument', expect.any(Function));
+    app.unmount();
+    log.mockRestore();
+  });
+
   it('exposes supported toolbar actions and saves through the editor', async () => {
     const component = loadComponent('toolbar/JigsawToolbar.vue', {});
     const context = { name: 'doc', canBeRemoved: () => false };
