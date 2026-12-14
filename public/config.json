@@ -17,6 +17,7 @@
     "node": "recipe",
     "name": "Recipe",
     "attributes": [
+      { "attribute": "published", "name": "Published", "help": "Mark the recipe as published when it is ready to share." },
       { "attribute": "category_id", "name": "Category", "help": "Choose the category that best describes this recipe.", "values": [
         { "name": "Soup", "value": 1 },
         { "name": "Main course", "value": 2 },
@@ -26,8 +27,7 @@
       { "attribute": "preparation_time", "name": "Preparation time" },
       { "attribute": "id", "name": "Recipe ID", "hidden": true },
       { "attribute": "slug", "name": "URL name", "readOnly": true },
-      { "attribute": "lang", "name": "Language", "namespaceURI": "http://www.w3.org/XML/1998/namespace" },
-      { "attribute": "published", "name": "Published", "help": "Mark the recipe as published when it is ready to share." }
+      { "attribute": "lang", "name": "Language", "namespaceURI": "http://www.w3.org/XML/1998/namespace" }
     ]
   },
   {
