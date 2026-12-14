@@ -114,7 +114,7 @@ onUnmounted(() => {
       @input.capture="contentRevision++">
       <EditableContent />
     </div>
-    <JigsawNodeToolbar />
+    <JigsawNodeToolbar :locale="locale" />
   </div>
   <div v-else-if="error" role="alert">Editor initialization failed: {{ error }}</div>
 </template>

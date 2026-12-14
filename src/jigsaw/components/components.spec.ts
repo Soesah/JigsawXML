@@ -89,6 +89,7 @@ describe('Jigsaw components', () => {
   it('reads the namespaced toolbar context and handles a missing editor', async () => {
     const component = loadComponent('toolbar/JigsawNodeToolbar.vue', {
       '../../store': require('../store'),
+      './JigsawContextActions.vue': defineComponent({ template: '<span />' }),
     });
     const store = createStore({ modules: { jigsaw: { ...jigsawStore, state: { editor: null, selection: null, context: null } } } });
     const host = document.createElement('div');
@@ -98,6 +99,7 @@ describe('Jigsaw components', () => {
     store.commit('jigsaw/SetEditor', {
       getPath: () => [{ name: 'root' }],
       nodeConfig: { getNodePrettyName: (name: string) => `Pretty ${name}` },
+      off: jest.fn(),
     });
     await nextTick();
     expect(host.textContent).toContain('Pretty root');
@@ -134,14 +136,15 @@ describe('Jigsaw components', () => {
       '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
       '../../assets/front-crafter.svg': 'logo.svg',
+      './JigsawContextActions.vue': loadComponent('toolbar/JigsawContextActions.vue', {}),
     });
-    const context = { name: 'doc', canBeRemoved: () => false };
+    const context = { name: 'doc', uuid: 'doc', canBeRemoved: () => false, getPath: () => [context] };
     const editor = {
       document: { root: context },
       nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined, getNodeHelp: () => [] },
       getInsertableNames: () => ['p'],
       findText: () => [],
-      insertChild: jest.fn(), save: jest.fn(), undo: jest.fn(), redo: jest.fn(),
+      insertChild: jest.fn(() => true), emit: jest.fn(), save: jest.fn(), undo: jest.fn(), redo: jest.fn(),
       on: jest.fn(), off: jest.fn(), canUndo: false, canRedo: false,
     };
     const store = createStore({ modules: { jigsaw: {
@@ -154,11 +157,9 @@ describe('Jigsaw components', () => {
     expect(button('Undo').disabled).toBe(true);
     host.querySelector<HTMLButtonElement>('button.save')!.click();
     expect(editor.save).toHaveBeenCalledTimes(1);
-    const select = host.querySelector('select')!;
-    select.value = 'p';
-    select.dispatchEvent(new Event('change'));
-    await nextTick();
-    button('Add').click();
+    const add = [...host.querySelectorAll<HTMLButtonElement>('.insert-popup button')]
+      .find((item) => item.textContent?.includes('Add: p'))!;
+    add.click();
     expect(editor.insertChild).toHaveBeenCalledWith(context, 'p');
     app.unmount();
   });
@@ -170,8 +171,9 @@ describe('Jigsaw components', () => {
       '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
       '../../assets/front-crafter.svg': 'logo.svg',
+      './JigsawContextActions.vue': defineComponent({ template: '<span />' }),
     });
-    const context = { name: 'doc', canBeRemoved: () => false };
+    const context = { name: 'doc', uuid: 'doc', canBeRemoved: () => false, getPath: () => [context] };
     const editor = {
       document: { root: context }, nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined, getNodeHelp: () => [{ node: 'doc', name: 'Document', help: '<plain text>' }] },
       getInsertableNames: () => [], findText: () => [], on: jest.fn(), off: jest.fn(),

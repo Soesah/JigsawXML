@@ -95,7 +95,11 @@ Delete merge adjacent compatible blocks at their boundaries when the schema
 allows it. Undo and redo cover accepted text and structural edits, including
 keyboard shortcuts. The breadcrumb selects an element; the toolbar can insert
 a safely constructible child or remove a selected element where permitted.
-Attribute editing is not implemented.
+The toolbar's insertion menu lists actions for the focused node and its
+ancestors. Each breadcrumb opens the same actions without changing the current
+selection. Delete is offered only where the schema permits it. Insertion is
+limited to unambiguously constructible children of non-mixed elements; use
+mapped formatting controls for inline text. Attribute editing is not implemented.
 
 XSL output must map each editable XML element to one rendered element, with
 the same text and directly mapped element children. Generated wrappers,

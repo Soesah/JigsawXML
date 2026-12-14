@@ -6,6 +6,7 @@ import { countDocumentWords } from '../../util/word-count';
 import { isText } from '../../document/elements/complex-node-base';
 import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../../node-config/node-configuration';
 import JigsawIcon from './JigsawIcon.vue';
+import JigsawContextActions from './JigsawContextActions.vue';
 import logo from '../../assets/front-crafter.svg';
 
 const props = withDefaults(defineProps<{
@@ -23,7 +24,7 @@ const emit = defineEmits<{
   'update:locale': [value: 'en' | 'nl'];
 }>();
 const messages = {
-  en: { tools: 'Editor tools', menu: 'Editor menu', help: 'Editor help', noHelp: 'No node instructions configured.', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
+  en: { tools: 'Editor tools', menu: 'Editor menu', help: 'Editor help', noHelp: 'No node instructions configured.', insert: 'Insert or delete', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
     selectElement: 'Select an element', add: 'Add', remove: 'Remove selected', settings: 'Settings',
     info: 'Document information', appearance: 'Appearance', system: 'System', light: 'Light', dark: 'Dark',
     language: 'Language', spellcheck: 'Spellcheck', liveCount: 'Show word count', close: 'Close',
@@ -37,7 +38,7 @@ const messages = {
     heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', heading4: 'Heading 4',
     heading5: 'Heading 5', heading6: 'Heading 6', blockquote: 'Block quote', codeBlock: 'Code block',
     bulletList: 'Bulleted list', orderedList: 'Numbered list' },
-  nl: { tools: 'Bewerkingshulpmiddelen', menu: 'Bewerkingsmenu', help: 'Bewerkingshulp', noHelp: 'Geen instructies voor elementen ingesteld.', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
+  nl: { tools: 'Bewerkingshulpmiddelen', menu: 'Bewerkingsmenu', help: 'Bewerkingshulp', noHelp: 'Geen instructies voor elementen ingesteld.', insert: 'Toevoegen of verwijderen', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
     addTo: 'Toevoegen aan', selectElement: 'Selecteer een element', add: 'Toevoegen',
     remove: 'Verwijder selectie', settings: 'Instellingen', info: 'Documentinformatie',
     appearance: 'Weergave', system: 'Systeem', light: 'Licht', dark: 'Donker', language: 'Taal',
@@ -79,8 +80,8 @@ const canBlock = (role: BlockRole | 'bulletList' | 'orderedList') => {
   void revision.value;
   return !!editor.value && !!context.value && editor.value.canConvertBlock(role, context.value);
 };
-const selected = ref('');
 const brandMenu = ref<HTMLDetailsElement | null>(null);
+const insertMenu = ref<HTMLDetailsElement | null>(null);
 const settingsDialog = ref<HTMLDialogElement | null>(null);
 const infoDialog = ref<HTMLDialogElement | null>(null);
 const helpDialog = ref<HTMLDialogElement | null>(null);
@@ -99,6 +100,14 @@ const closeBrandMenu = () => {
   brandMenu.value.open = false;
   brandMenu.value.querySelector('summary')?.focus();
 };
+const closeInsertOutside = (event: PointerEvent) => {
+  if (!insertMenu.value?.contains(event.target as Node | null) && insertMenu.value) insertMenu.value.open = false;
+};
+const closeInsertMenu = () => {
+  if (!insertMenu.value?.open) return;
+  insertMenu.value.open = false;
+  insertMenu.value.querySelector('summary')?.focus();
+};
 const query = ref('');
 const replacement = ref('');
 const caseSensitive = ref(false);
@@ -106,13 +115,9 @@ const currentMatch = ref(0);
 const findStatus = ref('');
 const update = () => { void nextTick(() => { revision.value++; }); };
 const updateSelection = () => { selectionRevision.value++; };
-const insertable = computed(() => {
-  void revision.value;
-  return editor.value && context.value ? editor.value.getInsertableNames(context.value) : [];
-});
+const path = computed(() => context.value?.getPath() ?? []);
 const canUndo = computed(() => { void revision.value; return editor.value?.canUndo ?? false; });
 const canRedo = computed(() => { void revision.value; return editor.value?.canRedo ?? false; });
-const canRemove = computed(() => { void revision.value; return context.value?.canBeRemoved() ?? false; });
 const count = computed(() => {
   void revision.value;
   void props.contentRevision;
@@ -149,23 +154,18 @@ watch([query, caseSensitive], () => { currentMatch.value = 0; findStatus.value =
 watch(matches, (found) => {
   if (currentMatch.value >= found.length) currentMatch.value = 0;
 });
-watch(context, () => { selected.value = ''; });
 onMounted(() => {
+  document.addEventListener('pointerdown', closeInsertOutside);
   editor.value?.on('changedHistory', update);
   editor.value?.on('changedDocument', update);
   editor.value?.on('changedSelection', updateSelection);
 });
 onUnmounted(() => {
+  document.removeEventListener('pointerdown', closeInsertOutside);
   editor.value?.off('changedHistory', update);
   editor.value?.off('changedDocument', update);
   editor.value?.off('changedSelection', updateSelection);
 });
-const insert = () => {
-  if (editor.value && context.value && selected.value) {
-    editor.value.insertChild(context.value, selected.value);
-    selected.value = '';
-  }
-};
 const changeBlock = (event: Event) => {
   const select = event.target as HTMLSelectElement;
   if (select.value && context.value) editor.value?.convertBlock(select.value as BlockRole, context.value);
@@ -224,17 +224,18 @@ const replaceAll = () => {
       <button type="button" :aria-label="t.redo" :title="t.redo" :disabled="!canRedo" @click="editor?.redo()"><JigsawIcon name="redo" /></button>
     </div>
     <div class="toolbar-group">
-      <label class="insert-label">{{ t.addTo }} {{ context?.name }}
-        <select v-model="selected" :disabled="insertable.length === 0">
-          <option value="">{{ t.selectElement }}</option>
-          <option v-for="name in insertable" :key="name" :value="name">
-            {{ editor?.nodeConfig.getNodePrettyName(name) ?? name }}
-          </option>
-        </select>
-      </label>
-      <button type="button" :aria-label="t.add" :title="t.add" :disabled="!selected || !insertable.includes(selected)" @click="insert"><JigsawIcon name="insert" /></button>
-      <button type="button" :aria-label="t.remove" :title="t.remove" :disabled="!canRemove"
-        @click="context && editor?.removeNode(context)"><JigsawIcon name="remove" /></button>
+      <details ref="insertMenu" class="insert-menu" @mousedown.prevent
+        @focusout="!insertMenu?.contains(($event as FocusEvent).relatedTarget as Node | null) && (insertMenu!.open = false)"
+        @keydown.esc.stop.prevent="closeInsertMenu">
+        <summary :title="t.insert"><JigsawIcon name="insert" /> {{ t.insert }}</summary>
+        <div class="insert-popup">
+          <section v-for="item in path" :key="item.uuid">
+            <strong>{{ editor?.nodeConfig.getNodePrettyName(item.name) }}</strong>
+            <JigsawContextActions v-if="editor" :editor="editor" :node="item" :revision="revision" :locale="locale"
+              @done="insertMenu!.open = false" />
+          </section>
+        </div>
+      </details>
     </div>
     <div class="toolbar-group">
       <button type="button" :aria-label="t.find" :title="t.find" @click="findDialog?.showModal()"><JigsawIcon name="search" /></button>
@@ -306,6 +307,15 @@ const replaceAll = () => {
   min-width: min(190px, calc(100vw - 1rem)); padding: 4px; border: 1px solid var(--border-subtle);
   border-radius: 6px; background: var(--background); box-shadow: 0 4px 12px rgb(0 0 0 / 30%); }
 .toolbar .brand-menu button { display: flex; justify-content: flex-start; gap: 8px; width: 100%; text-align: start; }
+.insert-menu { position: relative; }
+.insert-menu summary { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 5px; cursor: pointer; list-style: none; }
+.insert-menu summary::-webkit-details-marker { display: none; }
+.insert-menu summary:hover { background: var(--hover); }
+.insert-menu summary:focus-visible { outline: 2px solid var(--accent); }
+.insert-popup { position: absolute; z-index: 10; top: 100%; inset-inline-start: 0; min-width: 190px;
+  max-height: min(60vh, 32rem); overflow: auto; padding: 4px; border: 1px solid var(--border-subtle);
+  border-radius: 6px; background: var(--background); box-shadow: 0 4px 12px rgb(0 0 0 / 30%); }
+.insert-popup strong { display: block; padding: 6px 8px 2px; color: var(--muted-text); }
 dt { font-weight: 600; } dd { margin: 0 0 1em; white-space: pre-wrap; }
 button, select, input { font: inherit; }
 button { min-height: 32px; border: 1px solid transparent; border-radius: 5px; padding: 4px 8px; color: inherit; background: transparent; cursor: pointer; }
