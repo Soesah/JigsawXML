@@ -66,6 +66,30 @@ it('coalesces document properties and dispatches a typed save event', async () =
   expect(editor.save).toHaveBeenCalledTimes(1);
 });
 
+it('bubbles public save and error events through an enclosing shadow root', async () => {
+  const wrapper = document.createElement('div');
+  const shadow = wrapper.attachShadow({ mode: 'open' });
+  const element = document.createElement('jigsaw-xml');
+  const ready = new Promise<void>((resolve) => element.addEventListener('ready', () => resolve(), { once: true }));
+  const saved = jest.fn();
+  const failed = jest.fn();
+  wrapper.addEventListener('save', saved);
+  wrapper.addEventListener('error', failed);
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  shadow.append(element);
+  document.body.append(wrapper);
+  await ready;
+  const editor = Editor.mock.results[0].value;
+  editor.on.mock.calls.find(([name]: [string]) => name === 'save')[1]({ data: '<doc/>' });
+  editor.on.mock.calls.find(([name]: [string]) => name === 'editError')[1]({ data: 'invalid edit' });
+  expect(saved).toHaveBeenCalledWith(expect.objectContaining({
+    detail: { xml: '<doc/>' }, bubbles: true, composed: true,
+  }));
+  expect(failed).toHaveBeenCalledWith(expect.objectContaining({
+    detail: { message: 'invalid edit', error: 'invalid edit', phase: 'edit' }, bubbles: true, composed: true,
+  }));
+});
+
 it('reports initialization errors and does not signal readiness', async () => {
   const failure = new Error('bad stylesheet');
   Editor.mockImplementationOnce(() => ({ ready: Promise.reject(failure) }) as JigsawEditor);

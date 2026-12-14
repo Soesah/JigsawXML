@@ -1,24 +1,19 @@
 import { JigsawEditor, EditorSelection } from '../jigsaw';
 import { ComplexNode } from '../document/elements/complex-node';
 import { AttributeField, attributeFields, attributeSignature } from '../document/attribute-edit';
-import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../node-config/node-configuration';
 import { countDocumentWords } from '../util/word-count';
 import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
-import logo from '../assets/front-crafter.svg';
-
-function node<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag);
-  if (text !== undefined) element.textContent = text;
-  if (className) element.className = className;
-  return element;
-}
+import { button, node, positionMenu } from './control-dom';
+import './editor-toolbar';
+import { ToolbarAction } from './editor-toolbar';
+import { appendContextActions, ContextAction } from './editor-breadcrumbs';
 
 export class EditorControls {
   readonly element = node('div', undefined, 'jigsaw-controls');
-  readonly breadcrumbs = node('nav', undefined, 'jigsaw-breadcrumbs');
+  readonly breadcrumbs = node('jigsaw-editor-breadcrumbs');
   readonly dialogs = node('div', undefined, 'jigsaw-dialogs');
-  private readonly toolbar = node('nav', undefined, 'jigsaw-toolbar');
+  private readonly toolbar = node('jigsaw-editor-toolbar');
   private readonly status = node('div', undefined, 'jigsaw-status');
   private readonly error = node('div', undefined, 'jigsaw-edit-error');
   private content: HTMLElement | null = null;
@@ -61,15 +56,37 @@ export class EditorControls {
     if (this.popup && !this.popup.contains(event.target as Node)) this.closePopup();
   };
   private resizeHandler = () => {
-    this.element.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach((menu) => this.positionMenu(menu));
-    this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach((menu) => this.positionMenu(menu));
+    this.element.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
+    this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
+  };
+  private toolbarAction = (event: Event) => {
+    event.stopPropagation();
+    const action = (event as CustomEvent<ToolbarAction>).detail;
+    const context = this.context ?? this.editor.document.root;
+    switch (action.type) {
+      case 'settings': this.openSettings(); break;
+      case 'help': this.openHelp(); break;
+      case 'info': this.openInfo(); break;
+      case 'about': this.openAbout(); break;
+      case 'undo': this.editor.undo(); break;
+      case 'redo': this.editor.redo(); break;
+      case 'attributes': this.openAttributes(context); break;
+      case 'find': this.openFind(); break;
+      case 'save': this.editor.save(); break;
+      case 'inline': this.editor.applyInline(action.role); break;
+      case 'block': this.editor.convertBlock(action.role, context); break;
+    }
+  };
+  private breadcrumbAction = (event: Event) => {
+    event.stopPropagation();
+    this.performContextAction((event as CustomEvent<ContextAction>).detail);
   };
 
   constructor(private readonly editor: JigsawEditor) {
-    this.toolbar.setAttribute('aria-label', 'Editor tools');
-    this.breadcrumbs.setAttribute('aria-label', 'Document context');
     this.error.setAttribute('role', 'alert');
     this.status.setAttribute('role', 'status');
+    this.toolbar.addEventListener('jigsaw-toolbar-action', this.toolbarAction);
+    this.breadcrumbs.addEventListener('jigsaw-context-action', this.breadcrumbAction);
     this.element.append(this.toolbar, this.status, this.error);
     this.build();
   }
@@ -110,22 +127,10 @@ export class EditorControls {
 
   update(): void {
     const context = this.context ?? this.editor.document.root;
-    this.toolbar.querySelectorAll<HTMLButtonElement>('[data-inline]').forEach((button) => {
-      const role = button.dataset.inline as InlineRole;
-      button.disabled = !this.editor.canApplyInline(role);
-      button.setAttribute('aria-pressed', String(this.editor.isInlineActive(role)));
-    });
-    const undo = this.toolbar.querySelector<HTMLButtonElement>('[data-action="undo"]');
-    const redo = this.toolbar.querySelector<HTMLButtonElement>('[data-action="redo"]');
-    if (undo) undo.disabled = !this.editor.canUndo;
-    if (redo) redo.disabled = !this.editor.canRedo;
-    this.toolbar.querySelectorAll<HTMLOptionElement>('[data-block]').forEach((option) => {
-      option.disabled = !this.editor.canConvertBlock(option.value as BlockRole | 'bulletList' | 'orderedList', context);
-    });
-    this.toolbar.querySelectorAll<HTMLButtonElement>('[data-list]').forEach((button) => {
-      button.disabled = !this.editor.canConvertBlock(button.dataset.list as 'bulletList' | 'orderedList', context);
-    });
-    if (!this.breadcrumbs.contains(document.activeElement)) this.buildBreadcrumbs(context);
+    this.toolbar.update(this.editor, context);
+    const root = this.breadcrumbs.getRootNode();
+    const activeElement = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    if (!this.breadcrumbs.contains(activeElement)) this.breadcrumbs.render(this.editor, context, this.locale);
     this.updateStatus();
   }
 
@@ -148,184 +153,30 @@ export class EditorControls {
 
   private label(english: string, dutch: string): string { return this.locale === 'nl' ? dutch : english; }
 
-  private roleLabel(role: string): string {
-    const labels: Record<string, [string, string]> = {
-      bold: ['Bold', 'Vet'], italic: ['Italic', 'Cursief'], underline: ['Underline', 'Onderstrepen'],
-      strikethrough: ['Strikethrough', 'Doorhalen'], code: ['Inline code', 'Inline code'],
-      superscript: ['Superscript', 'Superscript'], subscript: ['Subscript', 'Subscript'],
-      paragraph: ['Paragraph', 'Alinea'], blockquote: ['Block quote', 'Citaat'],
-      codeBlock: ['Code block', 'Codeblok'], bulletList: ['Bulleted list', 'Opsomming'],
-      orderedList: ['Numbered list', 'Genummerde lijst'],
-    };
-    const heading = /^heading([1-6])$/.exec(role);
-    if (heading) return `${this.label('Heading', 'Kop')} ${heading[1]}`;
-    const pair = labels[role];
-    return pair ? this.label(pair[0], pair[1]) : role;
-  }
-
   private button(label: string, action: () => void, preserveSelection = false, icon?: string): HTMLButtonElement {
-    const button = node('button', label);
-    button.type = 'button';
-    button.title = label;
-    if (icon) {
-      button.setAttribute('aria-label', label);
-      button.replaceChildren(this.icon(icon));
-      if (icon === 'save') button.append(document.createTextNode(` ${label}`));
-    }
-    if (preserveSelection) button.addEventListener('mousedown', (event) => event.preventDefault());
-    button.addEventListener('click', action);
-    return button;
-  }
-
-  private icon(name: string): SVGSVGElement {
-    const paths: Record<string, string> = {
-      save: 'M5 3h12l3 3v15H4V3zm3 0v6h8V3M8 21v-7h8v7',
-      undo: 'M9 8 5 12l4 4M5 12h8c4 0 6 2 6 5',
-      redo: 'm15 8 4 4-4 4m4-4h-8c-4 0-6 2-6 5',
-      attributes: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
-      search: 'M16 16l4 4M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
-      bold: 'M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z',
-      italic: 'M10 4h8M6 20h8M14 4l-4 16',
-      underline: 'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',
-      strikethrough: 'M5 12h14M16 7c-.8-2-2.4-3-4.5-3-2.5 0-4 1.3-4 3.2 0 1.3.8 2.2 2.4 2.8M8 17c.7 2 2.4 3 4.7 3 2.3 0 3.8-1.2 3.8-3 0-1.2-.8-2-2.3-2.6',
-      code: 'm8 7-5 5 5 5m8-10 5 5-5 5m-2-12-4 14',
-      superscript: 'm4 10 8 10M12 10 4 20m11-14c0-2 4-2 4 0 0 1-1 2-4 5h4',
-      subscript: 'm4 4 8 10M12 4 4 14m3 4c0-2 4-2 4 0 0 1-1 2-4 5h4',
-      bulletList: 'M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1',
-      orderedList: 'M10 6h10M10 12h10M10 18h10M3 5l1-1v4m-1 0h2M3 11c0-1 2-1 2 0s-2 2-2 3h2m-2 2h2l-1 1c2 0 2 2-1 2',
-    };
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '1.8');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('focusable', 'false');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', paths[name]);
-    svg.append(path);
-    return svg;
+    return button(label, action, preserveSelection, icon);
   }
 
   private build(): void {
-    this.toolbar.replaceChildren();
-    this.toolbar.setAttribute('aria-label', this.label('Editor tools', 'Bewerkingshulpmiddelen'));
-    const menu = node('details', undefined, 'jigsaw-menu jigsaw-brand-menu');
-    const summary = node('summary');
-    summary.setAttribute('aria-label', this.label('Editor menu', 'Bewerkingsmenu'));
-    summary.title = this.label('Editor menu', 'Bewerkingsmenu');
-    const brand = node('img'); brand.src = logo; brand.alt = ''; brand.width = 28; brand.height = 28;
-    summary.append(brand); menu.append(summary);
-    const menuActions = node('div', undefined, 'jigsaw-menu-actions');
-    menuActions.append(
-      this.button(this.label('Settings', 'Instellingen'), () => { menu.open = false; this.openSettings(); }),
-      this.button(this.label('Editor help', 'Bewerkingshulp'), () => { menu.open = false; this.openHelp(); }),
-      this.button(this.label('Document information', 'Documentinformatie'), () => { menu.open = false; this.openInfo(); }),
-      this.button(this.label('About', 'Over'), () => { menu.open = false; this.openAbout(); }),
-    );
-    menu.append(menuActions);
-    menu.addEventListener('toggle', () => { if (menu.open) this.positionMenu(menu); });
-    this.toolbar.append(menu);
-    const formatting = node('div', undefined, 'jigsaw-toolbar-group');
-    for (const role of inlineRoles) {
-      if (!this.editor.nodeConfig.getMapping(role)) continue;
-      const button = this.button(this.roleLabel(role), () => this.editor.applyInline(role), true, role);
-      button.dataset.inline = role;
-      formatting.append(button);
-    }
-    if (formatting.childElementCount) this.toolbar.append(formatting);
-    const blocks = node('div', undefined, 'jigsaw-toolbar-group');
-    const availableBlocks = blockRoles.filter((role) => this.editor.nodeConfig.getMapping(role));
-    if (availableBlocks.length) {
-      const select = node('select');
-      select.setAttribute('aria-label', this.label('Block style', 'Blokstijl'));
-      const placeholder = node('option', this.label('Block style', 'Blokstijl'));
-      placeholder.value = '';
-      select.append(placeholder);
-      for (const role of availableBlocks) {
-        const option = node('option', this.roleLabel(role));
-        option.value = role;
-        option.dataset.block = role;
-        select.append(option);
-      }
-      select.addEventListener('change', () => {
-        if (select.value) this.editor.convertBlock(select.value as BlockRole, this.context ?? this.editor.document.root);
-        select.value = '';
-      });
-      blocks.append(select);
-    }
-    for (const role of ['bulletList', 'orderedList'] as const) {
-      if (!this.editor.nodeConfig.getMapping(role) || !this.editor.nodeConfig.getMapping('listItem')) continue;
-      const button = this.button(this.roleLabel(role), () => this.editor.convertBlock(role, this.context ?? this.editor.document.root), true, role);
-      button.dataset.list = role;
-      blocks.append(button);
-    }
-    if (blocks.childElementCount) this.toolbar.append(blocks);
-    const history = node('div', undefined, 'jigsaw-toolbar-group');
-    const undo = this.button(this.label('Undo', 'Ongedaan maken'), () => this.editor.undo(), false, 'undo');
-    undo.dataset.action = 'undo';
-    const redo = this.button(this.label('Redo', 'Opnieuw'), () => this.editor.redo(), false, 'redo');
-    redo.dataset.action = 'redo';
-    history.append(undo, redo); this.toolbar.append(history);
-    const tools = node('div', undefined, 'jigsaw-toolbar-group');
-    tools.append(
-      this.button(this.label('Attributes', 'Attributen'), () => this.openAttributes(this.context ?? this.editor.document.root), true, 'attributes'),
-      this.button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.openFind(), false, 'search'));
-    this.toolbar.append(tools);
-    const save = this.button(this.label('Save', 'Opslaan'), () => this.editor.save(), false, 'save');
-    save.className = 'jigsaw-save';
-    this.toolbar.append(save);
+    this.toolbar.render(this.editor, this.locale);
     this.update();
   }
 
-  private buildBreadcrumbs(context: ComplexNode): void {
-    this.breadcrumbs.replaceChildren();
-    context.getPath().forEach((item, index, path) => {
-      if (index) this.breadcrumbs.append(node('span', ' / '));
-      const details = node('details', undefined, 'jigsaw-menu');
-      const summary = node('summary', this.editor.nodeConfig.getNodePrettyName(item.name));
-      if (index === path.length - 1) summary.setAttribute('aria-current', 'location');
-      const actions = node('div', undefined, 'jigsaw-menu-actions');
-      this.contextActions(actions, item, () => { details.open = false; });
-      details.append(summary, actions);
-      details.addEventListener('toggle', () => { if (details.open) this.positionMenu(details); });
-      this.breadcrumbs.append(details);
-    });
-  }
-
-  private positionMenu(menu: HTMLDetailsElement): void {
-    const actions = menu.querySelector<HTMLElement>('.jigsaw-menu-actions');
-    if (!actions) return;
-    actions.style.insetInlineStart = '0px';
-    const bounds = actions.getBoundingClientRect();
-    const offset = Math.min(0, window.innerWidth - 8 - bounds.right);
-    const adjusted = Math.max(offset, 8 - bounds.left);
-    actions.style.insetInlineStart = `${getComputedStyle(menu).direction === 'rtl' ? -adjusted : adjusted}px`;
+  private performContextAction(action: ContextAction): void {
+    if (action.type === 'attributes') this.openAttributes(action.target);
+    else if (action.type === 'insert') {
+      if (!this.editor.insertChild(action.target, action.name)) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
+    } else if (!this.editor.removeNode(action.target)) {
+      this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
+    }
   }
 
   private contextActions(container: HTMLElement, target: ComplexNode, done: () => void, role?: string): void {
-    const add = (label: string, action: () => void) => {
-      const button = this.button(label, () => {
-        if (role) this.restoreSelection();
-        action();
-        done();
-      }, true);
-      if (role) button.setAttribute('role', role);
-      container.append(button);
-    };
-    add(this.label('Attributes', 'Attributen'), () => this.openAttributes(target));
-    for (const name of this.editor.getInsertableNames(target)) {
-      add(`${this.label('Add:', 'Voeg toe:')} ${this.editor.nodeConfig.getNodePrettyName(name)}`, () => {
-        if (!this.editor.insertChild(target, name)) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
-      });
-    }
-    if (target.canBeRemoved()) {
-      add(`${this.label('Delete', 'Verwijder')} ${this.editor.nodeConfig.getNodePrettyName(target.name)}`, () => {
-        if (!this.editor.removeNode(target)) this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
-      });
-    }
+    appendContextActions(container, this.editor, target, this.locale, (action) => {
+      if (role) this.restoreSelection();
+      this.performContextAction(action);
+      done();
+    }, role);
   }
 
   private openContextMenu(event: MouseEvent): void {

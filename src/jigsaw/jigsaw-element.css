@@ -14,6 +14,7 @@ jigsaw-xml[data-color-scheme="dark"] {
   --accent: #7fd24f; --muted-text: #b1bac4; --error: #ffaba8;
   color-scheme: dark;
 }
+jigsaw-xml :is(jigsaw-editor-toolbar, jigsaw-editor-breadcrumbs) { display: block; }
 jigsaw-xml :is(.jigsaw-controls, .jigsaw-breadcrumbs, .jigsaw-dialogs) * { box-sizing: border-box; }
 jigsaw-xml .jigsaw-toolbar, jigsaw-xml .jigsaw-breadcrumbs {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px;

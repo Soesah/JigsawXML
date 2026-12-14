@@ -1,0 +1,129 @@
+import { JigsawEditor } from '../jigsaw';
+import { ComplexNode } from '../document/elements/complex-node';
+import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../node-config/node-configuration';
+import { button, node, positionMenu } from './control-dom';
+import logo from '../assets/front-crafter.svg';
+
+type Locale = 'en' | 'nl';
+export type ToolbarAction =
+  | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' }
+  | { type: 'inline'; role: InlineRole }
+  | { type: 'block'; role: BlockRole | 'bulletList' | 'orderedList' };
+
+export class EditorToolbar extends HTMLElement {
+  private readonly toolbar = node('nav', undefined, 'jigsaw-toolbar');
+  private locale: Locale = 'en';
+
+  render(editor: JigsawEditor, locale: Locale): void {
+    this.locale = locale;
+    this.toolbar.replaceChildren();
+    this.toolbar.setAttribute('aria-label', this.label('Editor tools', 'Bewerkingshulpmiddelen'));
+    const menu = node('details', undefined, 'jigsaw-menu jigsaw-brand-menu');
+    const summary = node('summary');
+    summary.setAttribute('aria-label', this.label('Editor menu', 'Bewerkingsmenu'));
+    summary.title = this.label('Editor menu', 'Bewerkingsmenu');
+    const brand = node('img'); brand.src = logo; brand.alt = ''; brand.width = 28; brand.height = 28;
+    summary.append(brand); menu.append(summary);
+    const menuActions = node('div', undefined, 'jigsaw-menu-actions');
+    for (const [en, nl, type] of [
+      ['Settings', 'Instellingen', 'settings'], ['Editor help', 'Bewerkingshulp', 'help'],
+      ['Document information', 'Documentinformatie', 'info'], ['About', 'Over', 'about'],
+    ] as const) {
+      menuActions.append(button(this.label(en, nl), () => { menu.open = false; this.action({ type }); }));
+    }
+    menu.append(menuActions);
+    menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
+    this.toolbar.append(menu);
+    const formatting = node('div', undefined, 'jigsaw-toolbar-group');
+    for (const role of inlineRoles) {
+      if (!editor.nodeConfig.getMapping(role)) continue;
+      const control = button(this.roleLabel(role), () => this.action({ type: 'inline', role }), true, role);
+      control.dataset.inline = role;
+      formatting.append(control);
+    }
+    if (formatting.childElementCount) this.toolbar.append(formatting);
+    const blocks = node('div', undefined, 'jigsaw-toolbar-group');
+    const availableBlocks = blockRoles.filter((role) => editor.nodeConfig.getMapping(role));
+    if (availableBlocks.length) {
+      const select = node('select');
+      select.setAttribute('aria-label', this.label('Block style', 'Blokstijl'));
+      const placeholder = node('option', this.label('Block style', 'Blokstijl'));
+      placeholder.value = '';
+      select.append(placeholder);
+      for (const role of availableBlocks) {
+        const option = node('option', this.roleLabel(role));
+        option.value = role; option.dataset.block = role; select.append(option);
+      }
+      select.addEventListener('change', () => {
+        if (select.value) this.action({ type: 'block', role: select.value as BlockRole });
+        select.value = '';
+      });
+      blocks.append(select);
+    }
+    for (const role of ['bulletList', 'orderedList'] as const) {
+      if (!editor.nodeConfig.getMapping(role) || !editor.nodeConfig.getMapping('listItem')) continue;
+      const control = button(this.roleLabel(role), () => this.action({ type: 'block', role }), true, role);
+      control.dataset.list = role; blocks.append(control);
+    }
+    if (blocks.childElementCount) this.toolbar.append(blocks);
+    const history = node('div', undefined, 'jigsaw-toolbar-group');
+    const undo = button(this.label('Undo', 'Ongedaan maken'), () => this.action({ type: 'undo' }), false, 'undo');
+    undo.dataset.action = 'undo';
+    const redo = button(this.label('Redo', 'Opnieuw'), () => this.action({ type: 'redo' }), false, 'redo');
+    redo.dataset.action = 'redo';
+    history.append(undo, redo); this.toolbar.append(history);
+    const tools = node('div', undefined, 'jigsaw-toolbar-group');
+    tools.append(
+      button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes'),
+      button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.action({ type: 'find' }), false, 'search'));
+    this.toolbar.append(tools);
+    const save = button(this.label('Save', 'Opslaan'), () => this.action({ type: 'save' }), false, 'save');
+    save.className = 'jigsaw-save';
+    this.toolbar.append(save);
+    this.replaceChildren(this.toolbar);
+  }
+
+  update(editor: JigsawEditor, context: ComplexNode): void {
+    this.toolbar.querySelectorAll<HTMLButtonElement>('[data-inline]').forEach((control) => {
+      const role = control.dataset.inline as InlineRole;
+      control.disabled = !editor.canApplyInline(role);
+      control.setAttribute('aria-pressed', String(editor.isInlineActive(role)));
+    });
+    const undo = this.toolbar.querySelector<HTMLButtonElement>('[data-action="undo"]');
+    const redo = this.toolbar.querySelector<HTMLButtonElement>('[data-action="redo"]');
+    if (undo) undo.disabled = !editor.canUndo;
+    if (redo) redo.disabled = !editor.canRedo;
+    this.toolbar.querySelectorAll<HTMLOptionElement>('[data-block]').forEach((option) => {
+      option.disabled = !editor.canConvertBlock(option.value as BlockRole, context);
+    });
+    this.toolbar.querySelectorAll<HTMLButtonElement>('[data-list]').forEach((control) => {
+      control.disabled = !editor.canConvertBlock(control.dataset.list as 'bulletList' | 'orderedList', context);
+    });
+  }
+
+  private action(detail: ToolbarAction): void {
+    this.dispatchEvent(new CustomEvent<ToolbarAction>('jigsaw-toolbar-action', { detail, bubbles: true, composed: true }));
+  }
+
+  private label(english: string, dutch: string): string { return this.locale === 'nl' ? dutch : english; }
+  private roleLabel(role: string): string {
+    const labels: Record<string, [string, string]> = {
+      bold: ['Bold', 'Vet'], italic: ['Italic', 'Cursief'], underline: ['Underline', 'Onderstrepen'],
+      strikethrough: ['Strikethrough', 'Doorhalen'], code: ['Inline code', 'Inline code'],
+      superscript: ['Superscript', 'Superscript'], subscript: ['Subscript', 'Subscript'],
+      paragraph: ['Paragraph', 'Alinea'], blockquote: ['Block quote', 'Citaat'],
+      codeBlock: ['Code block', 'Codeblok'], bulletList: ['Bulleted list', 'Opsomming'],
+      orderedList: ['Numbered list', 'Genummerde lijst'],
+    };
+    const heading = /^heading([1-6])$/.exec(role);
+    if (heading) return `${this.label('Heading', 'Kop')} ${heading[1]}`;
+    const pair = labels[role];
+    return pair ? this.label(pair[0], pair[1]) : role;
+  }
+}
+
+if (!customElements.get('jigsaw-editor-toolbar')) customElements.define('jigsaw-editor-toolbar', EditorToolbar);
+
+declare global {
+  interface HTMLElementTagNameMap { 'jigsaw-editor-toolbar': EditorToolbar }
+}

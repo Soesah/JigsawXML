@@ -12,6 +12,7 @@ Dates are commit dates, not release dates.
   selection restoration and without a Vue or Vuex runtime dependency.
 - Aligned the component's toolbar, dialogs and palettes with JigsawMD.
 - Removed the obsolete framework-specific components, state store and build tooling.
+- Split the toolbar and breadcrumbs into native, light-DOM control components.
 
 ## 2026-12-14 — Standalone editor and demo
 

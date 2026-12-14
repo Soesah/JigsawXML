@@ -132,3 +132,60 @@ it.each(['.jigsaw-brand-menu', '.jigsaw-breadcrumbs details'])(
     controls.dispose();
   },
 );
+
+it('emits composed toolbar and breadcrumb actions from native controls', () => {
+  const { controls, editor, documentModel } = setup();
+  const wrapper = document.createElement('div');
+  const shadow = wrapper.attachShadow({ mode: 'open' });
+  const toolbar = document.createElement('jigsaw-editor-toolbar');
+  const breadcrumbs = document.createElement('jigsaw-editor-breadcrumbs');
+  toolbar.render(editor, 'en');
+  breadcrumbs.render(editor, documentModel.root, 'en');
+  shadow.append(toolbar, breadcrumbs);
+  document.body.append(wrapper);
+  const toolbarAction = jest.fn();
+  const contextAction = jest.fn();
+  wrapper.addEventListener('jigsaw-toolbar-action', toolbarAction);
+  wrapper.addEventListener('jigsaw-context-action', contextAction);
+  toolbar.querySelector<HTMLButtonElement>('[aria-label="Save"]')!.click();
+  Array.from(breadcrumbs.querySelectorAll<HTMLButtonElement>('button'))
+    .find((control) => control.textContent === 'Add: p')!.click();
+  expect(toolbarAction).toHaveBeenCalledWith(expect.objectContaining({
+    detail: { type: 'save' }, bubbles: true, composed: true,
+  }));
+  expect(contextAction).toHaveBeenCalledWith(expect.objectContaining({
+    detail: { type: 'insert', target: documentModel.root, name: 'p' }, bubbles: true, composed: true,
+  }));
+  controls.dispose();
+});
+
+it('preserves a focused breadcrumb when the editor is inside a shadow root', () => {
+  const { controls, host } = setup();
+  const wrapper = document.createElement('div');
+  const shadow = wrapper.attachShadow({ mode: 'open' });
+  shadow.append(host);
+  document.body.append(wrapper);
+  const summary = controls.breadcrumbs.querySelector<HTMLElement>('summary')!;
+  summary.focus();
+  expect(shadow.activeElement).toBe(summary);
+  controls.update();
+  expect(controls.breadcrumbs.querySelector('summary')).toBe(summary);
+  controls.dispose();
+});
+
+it('routes toolbar formatting actions to the editor with the current context', () => {
+  const { controls, editor, host, documentModel } = setup();
+  editor.applyInline = jest.fn();
+  editor.convertBlock = jest.fn();
+  const toolbar = host.querySelector('jigsaw-editor-toolbar')!;
+  toolbar.dispatchEvent(new CustomEvent('jigsaw-toolbar-action', {
+    detail: { type: 'inline', role: 'bold' }, bubbles: true, composed: true,
+  }));
+  controls.setContext(documentModel.root.firstElementChild);
+  toolbar.dispatchEvent(new CustomEvent('jigsaw-toolbar-action', {
+    detail: { type: 'block', role: 'paragraph' }, bubbles: true, composed: true,
+  }));
+  expect(editor.applyInline).toHaveBeenCalledWith('bold');
+  expect(editor.convertBlock).toHaveBeenCalledWith('paragraph', documentModel.root.firstElementChild);
+  controls.dispose();
+});

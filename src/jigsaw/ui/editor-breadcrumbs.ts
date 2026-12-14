@@ -1,0 +1,54 @@
+import { JigsawEditor } from '../jigsaw';
+import { ComplexNode } from '../document/elements/complex-node';
+import { button, node, positionMenu } from './control-dom';
+
+export type ContextAction =
+  | { type: 'attributes' | 'delete'; target: ComplexNode }
+  | { type: 'insert'; target: ComplexNode; name: string };
+
+export function appendContextActions(container: HTMLElement, editor: JigsawEditor, target: ComplexNode,
+  locale: 'en' | 'nl', onAction: (action: ContextAction) => void, role?: string): void {
+  const label = (english: string, dutch: string) => locale === 'nl' ? dutch : english;
+  const add = (text: string, action: ContextAction) => {
+    const control = button(text, () => onAction(action), true);
+    if (role) control.setAttribute('role', role);
+    container.append(control);
+  };
+  add(label('Attributes', 'Attributen'), { type: 'attributes', target });
+  for (const name of editor.getInsertableNames(target)) {
+    add(`${label('Add:', 'Voeg toe:')} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });
+  }
+  if (target.canBeRemoved()) {
+    add(`${label('Delete', 'Verwijder')} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target });
+  }
+}
+
+export class EditorBreadcrumbs extends HTMLElement {
+  private readonly nav = node('nav', undefined, 'jigsaw-breadcrumbs');
+
+  render(editor: JigsawEditor, context: ComplexNode, locale: 'en' | 'nl'): void {
+    this.nav.setAttribute('aria-label', 'Document context');
+    this.nav.replaceChildren();
+    context.getPath().forEach((item, index, path) => {
+      if (index) this.nav.append(node('span', ' / '));
+      const details = node('details', undefined, 'jigsaw-menu');
+      const summary = node('summary', editor.nodeConfig.getNodePrettyName(item.name));
+      if (index === path.length - 1) summary.setAttribute('aria-current', 'location');
+      const actions = node('div', undefined, 'jigsaw-menu-actions');
+      appendContextActions(actions, editor, item, locale, (detail) => {
+        this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', { detail, bubbles: true, composed: true }));
+        details.open = false;
+      });
+      details.append(summary, actions);
+      details.addEventListener('toggle', () => { if (details.open) positionMenu(details); });
+      this.nav.append(details);
+    });
+    if (!this.contains(this.nav)) this.append(this.nav);
+  }
+}
+
+if (!customElements.get('jigsaw-editor-breadcrumbs')) customElements.define('jigsaw-editor-breadcrumbs', EditorBreadcrumbs);
+
+declare global {
+  interface HTMLElementTagNameMap { 'jigsaw-editor-breadcrumbs': EditorBreadcrumbs }
+}
