@@ -32,7 +32,7 @@ TypeScript code, and `npm run build` builds the demo into `dist/demo` and
 the component into `dist/lib`. Declarations are generated in `dist/types`.
 Include `dist/lib/jigsaw.css` as well as importing the component. The editor loads
 `xslt-polyfill` only when native XSLT is unavailable.
-The shipped component runtime does not require Vue or Vuex.
+Neither the component nor its build tooling requires a UI framework.
 
 ## Integrate
 

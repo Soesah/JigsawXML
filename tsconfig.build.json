@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": "./src/jigsaw" },
-  "include": ["src/jigsaw/**/*.ts", "src/jigsaw/**/*.vue"],
+  "include": ["src/jigsaw/**/*.ts"],
   "exclude": ["src/jigsaw/**/*.spec.ts", "src/jigsaw/demo/**"]
 }

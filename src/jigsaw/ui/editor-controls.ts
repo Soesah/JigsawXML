@@ -60,6 +60,10 @@ export class EditorControls {
   private outsideHandler = (event: PointerEvent) => {
     if (this.popup && !this.popup.contains(event.target as Node)) this.closePopup();
   };
+  private resizeHandler = () => {
+    this.element.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach((menu) => this.positionMenu(menu));
+    this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach((menu) => this.positionMenu(menu));
+  };
 
   constructor(private readonly editor: JigsawEditor) {
     this.toolbar.setAttribute('aria-label', 'Editor tools');
@@ -78,6 +82,7 @@ export class EditorControls {
     content.addEventListener('input', this.inputHandler, true);
     content.parentElement?.addEventListener('keydown', this.keyHandler, true);
     document.addEventListener('pointerdown', this.outsideHandler);
+    window.addEventListener('resize', this.resizeHandler);
     this.colorPreference = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this.colorPreference?.addEventListener('change', this.colorListener);
     this.applyTheme();
@@ -89,6 +94,7 @@ export class EditorControls {
     this.content?.removeEventListener('input', this.inputHandler, true);
     this.content?.parentElement?.removeEventListener('keydown', this.keyHandler, true);
     document.removeEventListener('pointerdown', this.outsideHandler);
+    window.removeEventListener('resize', this.resizeHandler);
     this.colorPreference?.removeEventListener('change', this.colorListener);
     this.closePopup();
   }
@@ -220,6 +226,7 @@ export class EditorControls {
       this.button(this.label('About', 'Over'), () => { menu.open = false; this.openAbout(); }),
     );
     menu.append(menuActions);
+    menu.addEventListener('toggle', () => { if (menu.open) this.positionMenu(menu); });
     this.toolbar.append(menu);
     const formatting = node('div', undefined, 'jigsaw-toolbar-group');
     for (const role of inlineRoles) {
@@ -283,8 +290,19 @@ export class EditorControls {
       const actions = node('div', undefined, 'jigsaw-menu-actions');
       this.contextActions(actions, item, () => { details.open = false; });
       details.append(summary, actions);
+      details.addEventListener('toggle', () => { if (details.open) this.positionMenu(details); });
       this.breadcrumbs.append(details);
     });
+  }
+
+  private positionMenu(menu: HTMLDetailsElement): void {
+    const actions = menu.querySelector<HTMLElement>('.jigsaw-menu-actions');
+    if (!actions) return;
+    actions.style.insetInlineStart = '0px';
+    const bounds = actions.getBoundingClientRect();
+    const offset = Math.min(0, window.innerWidth - 8 - bounds.right);
+    const adjusted = Math.max(offset, 8 - bounds.left);
+    actions.style.insetInlineStart = `${getComputedStyle(menu).direction === 'rtl' ? -adjusted : adjusted}px`;
   }
 
   private contextActions(container: HTMLElement, target: ComplexNode, done: () => void, role?: string): void {

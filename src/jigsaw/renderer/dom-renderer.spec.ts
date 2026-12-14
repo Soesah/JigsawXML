@@ -1,6 +1,7 @@
 import { ComplexDocument } from '../document/complex-document';
 import { parseXMLDocument } from '../util/dom.util';
 import { DOMRenderer, DOMRendererHandlers } from './dom-renderer';
+import { ComplexNode } from '../document/elements/complex-node';
 
 const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="doc"><xs:complexType><xs:sequence>
@@ -65,4 +66,44 @@ it('opens a supported mapped attribute with mouse and keyboard', () => {
   attribute.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
   expect(handlers.editAttribute).toHaveBeenCalledTimes(2);
   expect(handlers.editAttribute).toHaveBeenCalledWith(root, expect.objectContaining({ name: 'id', value: 'one' }));
+});
+
+it('allows an empty string element but rejects duplicated mappings', () => {
+  const { handlers } = setup();
+  const model = new ComplexDocument(parseXMLDocument('<doc id="one"><p>Hello <b>world</b></p></doc>'),
+    parseXMLDocument(schema.replace('</xs:schema>', '<xs:element name="plain" type="xs:string"/></xs:schema>')));
+  const plain = new ComplexNode('plain', model.root, model.schema.getElement('plain'), 1);
+  model.root.setChildNodes([...model.root.childNodes, plain]);
+  const p = model.root.firstElementChild;
+  const b = p.firstElementChild;
+  const transformed = parseXMLDocument(`<main>
+    <p><?editor-id ${p.uuid}?>Hello <strong><?editor-id ${b.uuid}?>world</strong></p>
+    <p><?editor-id ${p.uuid}?>Hello <strong><?editor-id ${b.uuid}?>world</strong></p>
+    <span><?editor-id ${plain.uuid}?></span></main>`);
+  const output = new DOMRenderer(model).render(transformed.documentElement, handlers);
+  expect(Array.from(output.querySelectorAll('p')).map((element) => element.getAttribute('contenteditable')))
+    .toEqual(['false', 'false']);
+  expect(output.querySelector('span')?.getAttribute('contenteditable')).toBe('true');
+});
+
+it('does not expose fixed or unknown attributes as interactive controls', () => {
+  const { handlers } = setup();
+  const attrSchema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType>
+      <xs:attribute name="servings" type="xs:string" use="required"/>
+      <xs:attribute name="fixed" type="xs:string" fixed="yes"/>
+    </xs:complexType></xs:element>
+  </xs:schema>`;
+  const model = new ComplexDocument(parseXMLDocument('<doc servings="4" fixed="yes"/>'), parseXMLDocument(attrSchema));
+  const transformed = parseXMLDocument(`<main><?editor-id ${model.root.uuid}?>
+    <span data-jigsaw-edit-attribute="servings">4</span>
+    <span data-jigsaw-edit-attribute="fixed">yes</span>
+    <span data-jigsaw-edit-attribute="missing">no</span></main>`);
+  const output = new DOMRenderer(model).render(transformed.documentElement, handlers);
+  const [valid, fixed, missing] = Array.from(output.querySelectorAll('span'));
+  expect(valid.getAttribute('role')).toBe('button');
+  expect(fixed.hasAttribute('role')).toBe(false);
+  expect(missing.hasAttribute('role')).toBe(false);
+  valid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(handlers.editAttribute).toHaveBeenCalledWith(model.root, expect.objectContaining({ name: 'servings', value: '4' }));
 });

@@ -1,5 +1,4 @@
 import { defineConfig, Plugin } from 'vite';
-import vue from '@vitejs/plugin-vue';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
@@ -29,13 +28,11 @@ const polyfillAsset = (): Plugin => {
 };
 
 export default defineConfig({
-  plugins: [vue(), polyfillAsset()],
+  plugins: [polyfillAsset()],
   base: './',
   publicDir: false,
-  resolve: { alias: { '@': file('./src') } },
   build: {
     outDir: 'dist/lib',
     lib: { entry: file('./src/jigsaw/index.ts'), formats: ['es'], fileName: 'jigsaw' },
-    rollupOptions: { external: ['vue', 'vuex'] },
   },
 });

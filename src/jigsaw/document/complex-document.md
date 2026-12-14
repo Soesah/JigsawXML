@@ -1,6 +1,6 @@
 # Document model and rendering
 
-Jigsaw loads XML, XSD, XSL and node configuration from the host's URLs.
+The host provides XML, XSD, XSL and node configuration to Jigsaw.
 `ComplexDocument` parses the supported schema and builds a tree of
 `ComplexNode` elements, text and attributes. Nodes retain their schema,
 parent, child order, names and namespace information. XML serialized from
@@ -12,7 +12,7 @@ this model, rather than the browser's editable HTML, is emitted on save.
    `/editor-xsl-transform.xsl`. The enriched stylesheet emits `editor-id`
    processing instructions containing model node IDs into its output.
 2. The model is serialized with temporary namespaced IDs for the transform.
-   The Vue renderer reads the output instructions and associates rendered
+   The DOM renderer reads the output instructions and associates rendered
    elements with model nodes using `data-editor-node-id`.
 3. Only uniquely mapped string or mixed-content elements whose rendered text
    and direct mapped children match the model become editable. Accepted text

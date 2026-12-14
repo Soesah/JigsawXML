@@ -1,10 +1,8 @@
 /// <reference types="node" />
-import { createApp, h, nextTick, reactive } from 'vue';
 import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
 import { ComplexText } from './document/elements/complex-text';
 import { JigsawEditor } from './jigsaw';
-import { VNodeRenderer } from './renderer/vnode-renderer';
 import { HTTPService } from './services/http.service';
 import { parseXMLDocument } from './util/dom.util';
 import { schemaDocument1 } from './schema/parser/schema-parser.unit';
@@ -254,13 +252,14 @@ describe('Jigsaw editor regressions', () => {
       expect(editor.document.getXML().documentElement.textContent).toBe('😀\n\t');
     });
 
-    it.each([false, true])('accepts reactive current contexts but rejects stale proxies (reactive editor: %p)', (reactiveEditor) => {
+    it.each([false, true])('accepts proxied current contexts but rejects stale proxies (proxied editor: %p)', (proxiedEditor) => {
       const rawEditor = editorFor(model('<doc><p>one</p></doc>'));
-      const editor = reactiveEditor ? reactive(rawEditor) as JigsawEditor : rawEditor;
-      const root = reactive(editor.document.root);
+      const proxy = <T extends object>(value: T): T => new Proxy(value, {});
+      const editor = proxiedEditor ? proxy(rawEditor) : rawEditor;
+      const root = proxy(editor.document.root);
       expect(editor.getInsertableNames(root)).toContain('p');
       expect(editor.insertChild(root, 'p')).toBe(true);
-      const child = reactive(editor.document.root.elementChildNodes[1]);
+      const child = proxy(editor.document.root.elementChildNodes[1]);
       expect(editor.removeNode(child)).toBe(true);
       expect(editor.getInsertableNames(child)).toEqual([]);
       expect(editor.insertChild(child, 'b')).toBe(false);
@@ -278,9 +277,9 @@ describe('Jigsaw editor regressions', () => {
       expect(editor.canRedo).toBe(true);
       expect(changed).not.toHaveBeenCalled();
       expect(history).not.toHaveBeenCalled();
-      expect(editor.removeNode(reactive(editor.document.root.elementChildNodes[1]))).toBe(true);
-      expect(editor.getInsertableNames(reactive(editor.document.root))).toContain('p');
-      expect(editor.insertChild(reactive(editor.document.root), 'p')).toBe(true);
+      expect(editor.removeNode(proxy(editor.document.root.elementChildNodes[1]))).toBe(true);
+      expect(editor.getInsertableNames(proxy(editor.document.root))).toContain('p');
+      expect(editor.insertChild(proxy(editor.document.root), 'p')).toBe(true);
     });
 
     it('rejects stale structural contexts after undo and detached nodes without recording history', () => {
@@ -536,76 +535,6 @@ describe('Jigsaw editor regressions', () => {
     expect(doc.root.firstElementChild.name).toBe('p:p');
     expect(doc.root.firstElementChild.namespaceURI).toBe('urn:test');
     el.remove();
-  });
-
-  it('renders Vue 3 attributes and listeners only for mixed content', async () => {
-    const doc = model('<doc><p>Hello</p></doc>');
-    const id = doc.root.firstElementChild.uuid;
-    const rootId = doc.root.uuid;
-    const transformed = parseXMLDocument(`<main class="wrapper"><?editor-id ${rootId}?><p title="hello"><?editor-id ${id}?>Hello</p></main>`);
-    const keydown = jest.fn();
-    const input = jest.fn();
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const app = createApp({ render: () => new VNodeRenderer(doc).nodeToVNode(transformed.documentElement, keydown, input) });
-    app.mount(host);
-    await nextTick();
-    const p = host.querySelector('p')!;
-    expect(host.querySelector('main')?.getAttribute('contenteditable')).toBe('false');
-    expect(p.getAttribute('data-editor-node-id')).toBe(id);
-    expect(p.getAttribute('contenteditable')).toBe('true');
-    expect(p.getAttribute('title')).toBe('hello');
-    p.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true }));
-    p.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(keydown).toHaveBeenCalledTimes(1);
-    expect(input).toHaveBeenCalledTimes(1);
-    app.unmount();
-    host.remove();
-  });
-
-  it('only makes uniquely mapped simple text and mixed content editable', async () => {
-    const doc = model('<doc><p>one</p></doc>');
-    const plain = new ComplexNode('plain', doc.root, doc.schema.getElement('plain'), 1);
-    doc.root.setChildNodes([...doc.root.childNodes, plain]);
-    const p = doc.root.firstElementChild;
-    const transformed = parseXMLDocument(`<main>
-      <p><?editor-id ${p.uuid}?>one</p><p><?editor-id ${p.uuid}?>one</p>
-      <span><?editor-id ${plain.uuid}?></span></main>`);
-    const host = document.createElement('div');
-    const app = createApp({ render: () => new VNodeRenderer(doc).nodeToVNode(transformed.documentElement, jest.fn(), jest.fn()) });
-    app.mount(host);
-    expect(Array.from(host.querySelectorAll('p')).map((element) => element.getAttribute('contenteditable')))
-      .toEqual(['false', 'false']);
-    expect(host.querySelector('span')?.getAttribute('contenteditable')).toBe('true');
-    app.unmount();
-  });
-
-  it('opens only supported rendered attributes on their mapped XML element', () => {
-    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
-      <xs:element name="doc"><xs:complexType>
-        <xs:attribute name="servings" type="xs:string" use="required"/>
-        <xs:attribute name="fixed" type="xs:string" fixed="yes"/>
-      </xs:complexType></xs:element>
-    </xs:schema>`;
-    const doc = new ComplexDocument(parseXMLDocument('<doc servings="4" fixed="yes"/>'), parseXMLDocument(schema));
-    const transformed = parseXMLDocument(`<main><?editor-id ${doc.root.uuid}?>
-      <span data-jigsaw-edit-attribute="servings">4</span>
-      <span data-jigsaw-edit-attribute="fixed">yes</span>
-      <span data-jigsaw-edit-attribute="missing">no</span></main>`);
-    const edit = jest.fn();
-    const host = document.createElement('div');
-    const app = createApp({ render: () => new VNodeRenderer(doc).nodeToVNode(
-      transformed.documentElement, jest.fn(), jest.fn(), undefined,
-      { beforeInput: jest.fn(), compositionStart: jest.fn(), compositionEnd: jest.fn(), editAttribute: edit },
-    ) });
-    app.mount(host);
-    const [valid, fixed, missing] = Array.from(host.querySelectorAll('span'));
-    expect(valid.getAttribute('role')).toBe('button');
-    expect(fixed.hasAttribute('role')).toBe(false);
-    expect(missing.hasAttribute('role')).toBe(false);
-    valid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    expect(edit).toHaveBeenCalledWith(doc.root, expect.objectContaining({ name: 'servings', value: '4' }));
-    app.unmount();
   });
 
   it('pastes plain text into a mapped editable element', () => {
