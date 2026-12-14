@@ -6,6 +6,7 @@ import { countDocumentWords } from '../../util/word-count';
 import { isText } from '../../document/elements/complex-node-base';
 import { blockRoles, inlineRoles, BlockRole, InlineRole } from '../../node-config/node-configuration';
 import JigsawIcon from './JigsawIcon.vue';
+import logo from '../../assets/front-crafter.svg';
 
 const props = withDefaults(defineProps<{
   theme?: 'system' | 'light' | 'dark';
@@ -22,7 +23,7 @@ const emit = defineEmits<{
   'update:locale': [value: 'en' | 'nl'];
 }>();
 const messages = {
-  en: { tools: 'Editor tools', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
+  en: { tools: 'Editor tools', menu: 'Editor menu', help: 'Editor help', noHelp: 'No node instructions configured.', save: 'Save', undo: 'Undo', redo: 'Redo', addTo: 'Add to',
     selectElement: 'Select an element', add: 'Add', remove: 'Remove selected', settings: 'Settings',
     info: 'Document information', appearance: 'Appearance', system: 'System', light: 'Light', dark: 'Dark',
     language: 'Language', spellcheck: 'Spellcheck', liveCount: 'Show word count', close: 'Close',
@@ -36,7 +37,7 @@ const messages = {
     heading1: 'Heading 1', heading2: 'Heading 2', heading3: 'Heading 3', heading4: 'Heading 4',
     heading5: 'Heading 5', heading6: 'Heading 6', blockquote: 'Block quote', codeBlock: 'Code block',
     bulletList: 'Bulleted list', orderedList: 'Numbered list' },
-  nl: { tools: 'Bewerkingshulpmiddelen', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
+  nl: { tools: 'Bewerkingshulpmiddelen', menu: 'Bewerkingsmenu', help: 'Bewerkingshulp', noHelp: 'Geen instructies voor elementen ingesteld.', save: 'Opslaan', undo: 'Ongedaan maken', redo: 'Opnieuw',
     addTo: 'Toevoegen aan', selectElement: 'Selecteer een element', add: 'Toevoegen',
     remove: 'Verwijder selectie', settings: 'Instellingen', info: 'Documentinformatie',
     appearance: 'Weergave', system: 'Systeem', light: 'Licht', dark: 'Donker', language: 'Taal',
@@ -79,9 +80,25 @@ const canBlock = (role: BlockRole | 'bulletList' | 'orderedList') => {
   return !!editor.value && !!context.value && editor.value.canConvertBlock(role, context.value);
 };
 const selected = ref('');
+const brandMenu = ref<HTMLDetailsElement | null>(null);
 const settingsDialog = ref<HTMLDialogElement | null>(null);
 const infoDialog = ref<HTMLDialogElement | null>(null);
+const helpDialog = ref<HTMLDialogElement | null>(null);
 const findDialog = ref<HTMLDialogElement | null>(null);
+const openBrandDialog = (dialog: HTMLDialogElement | null) => {
+  if (brandMenu.value) brandMenu.value.open = false;
+  dialog?.showModal();
+};
+const closeBrandOnBlur = (event: FocusEvent) => {
+  if (!brandMenu.value?.contains(event.relatedTarget as Node | null)) {
+    if (brandMenu.value) brandMenu.value.open = false;
+  }
+};
+const closeBrandMenu = () => {
+  if (!brandMenu.value?.open) return;
+  brandMenu.value.open = false;
+  brandMenu.value.querySelector('summary')?.focus();
+};
 const query = ref('');
 const replacement = ref('');
 const caseSensitive = ref(false);
@@ -178,6 +195,15 @@ const replaceAll = () => {
 </script>
 <template>
   <nav class="toolbar" :aria-label="t.tools">
+    <details ref="brandMenu" class="brand-wrap" @focusout="closeBrandOnBlur"
+      @keydown.esc.stop.prevent="closeBrandMenu">
+      <summary :aria-label="t.menu" :title="t.menu"><img :src="logo" alt="" width="28" height="28"></summary>
+      <div class="brand-menu">
+        <button type="button" @click="openBrandDialog(settingsDialog)"><JigsawIcon name="settings" />{{ t.settings }}</button>
+        <button type="button" @click="openBrandDialog(helpDialog)"><JigsawIcon name="help" />{{ t.help }}</button>
+        <button type="button" @click="openBrandDialog(infoDialog)"><JigsawIcon name="info" />{{ t.info }}</button>
+      </div>
+    </details>
     <div v-if="mappedInline.length" class="toolbar-group">
       <button v-for="role in mappedInline" :key="role" type="button" :aria-label="t[role]" :title="t[role]"
         :aria-pressed="inlineActive(role)" :disabled="!canInline(role)" @mousedown.prevent
@@ -212,8 +238,6 @@ const replaceAll = () => {
     </div>
     <div class="toolbar-group">
       <button type="button" :aria-label="t.find" :title="t.find" @click="findDialog?.showModal()"><JigsawIcon name="search" /></button>
-      <button type="button" :aria-label="t.info" :title="t.info" @click="infoDialog?.showModal()"><JigsawIcon name="info" /></button>
-      <button type="button" :aria-label="t.settings" :title="t.settings" @click="settingsDialog?.showModal()"><JigsawIcon name="settings" /></button>
     </div>
     <button class="save" type="button" :title="t.save" @click="editor?.save()"><JigsawIcon name="save" /> {{ t.save }}</button>
   </nav>
@@ -244,6 +268,13 @@ const replaceAll = () => {
     <p v-if="!headings.length">{{ t.noHeadings }}</p>
     <ol v-else><li v-for="(heading, index) in headings" :key="index"><b>{{ heading.level }}</b> {{ heading.text || t.untitled }}</li></ol>
   </dialog>
+  <dialog ref="helpDialog" :aria-label="t.help">
+    <div class="dialog-header"><h3>{{ t.help }}</h3><button type="button" :aria-label="t.close" @click="helpDialog?.close()">×</button></div>
+    <p v-if="!editor?.nodeConfig.getNodeHelp().length">{{ t.noHelp }}</p>
+    <dl v-else><template v-for="node in editor?.nodeConfig.getNodeHelp()" :key="node.node">
+      <dt>{{ node.name }}</dt><dd>{{ node.help }}</dd>
+    </template></dl>
+  </dialog>
   <dialog ref="findDialog" :aria-label="t.find">
     <div class="dialog-header"><h3>{{ t.find }}</h3><button type="button" :aria-label="t.close" @click="findDialog?.close()">×</button></div>
     <form @submit.prevent="findNext">
@@ -266,6 +297,16 @@ const replaceAll = () => {
   border-bottom: 1px solid var(--border-subtle); background: var(--surface); }
 .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
 .toolbar-group + .toolbar-group { border-inline-start: 1px solid var(--border-subtle); margin-inline-start: 4px; padding-inline-start: 6px; }
+.brand-wrap { position: relative; margin-inline-end: 6px; }
+.brand-wrap summary { display: flex; padding: 2px; border-radius: 5px; cursor: pointer; list-style: none; }
+.brand-wrap summary::-webkit-details-marker { display: none; }
+.brand-wrap summary:hover { background: var(--hover); }
+.brand-wrap summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.brand-menu { position: absolute; z-index: 10; top: 100%; inset-inline-start: 0;
+  min-width: min(190px, calc(100vw - 1rem)); padding: 4px; border: 1px solid var(--border-subtle);
+  border-radius: 6px; background: var(--background); box-shadow: 0 4px 12px rgb(0 0 0 / 30%); }
+.toolbar .brand-menu button { display: flex; justify-content: flex-start; gap: 8px; width: 100%; text-align: start; }
+dt { font-weight: 600; } dd { margin: 0 0 1em; white-space: pre-wrap; }
 button, select, input { font: inherit; }
 button { min-height: 32px; border: 1px solid transparent; border-radius: 5px; padding: 4px 8px; color: inherit; background: transparent; cursor: pointer; }
 .toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }

@@ -36,11 +36,13 @@
   },
   {
     "node": "description",
-    "name": "Description"
+    "name": "Description",
+    "help": "Introduce the recipe using paragraphs or lists."
   },
   {
     "node": "ingredients",
-    "name": "Ingredients"
+    "name": "Ingredients",
+    "help": "Add an ingredient for each item needed by the recipe."
   },
   {
     "node": "ingredient",
@@ -64,7 +66,8 @@
   },
   {
     "node": "step",
-    "name": "Step"
+    "name": "Step",
+    "help": "Describe one preparation step."
   },
   {
     "node": "notes",
@@ -88,7 +91,8 @@
   },
   {
     "node": "paragraph",
-    "name": "Paragraph"
+    "name": "Paragraph",
+    "help": "Write text and use the formatting controls where appropriate."
   },
   {
     "node": "list",

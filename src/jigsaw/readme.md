@@ -43,6 +43,11 @@ integration is supplied.
 
 ## Mapping text-editor controls
 
+Each node entry can include an optional plain-text `help` string, for example
+`{ "node": "step", "name": "Step", "help": "Describe one preparation step." }`.
+The logo menu's Editor help dialog lists configured instructions. This works
+with both the original array and the `nodes` array in the object form.
+
 The `config` URL can still contain the original array of node labels. To opt in
 to text-editor controls, use an object containing that array as `nodes` and a
 `mappings` object. Each mapping names an XSD element by **local name** and,

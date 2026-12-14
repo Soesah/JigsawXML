@@ -133,11 +133,12 @@ describe('Jigsaw components', () => {
       '../../document/elements/complex-node-base': require('../document/elements/complex-node-base'),
       '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
+      '../../assets/front-crafter.svg': 'logo.svg',
     });
     const context = { name: 'doc', canBeRemoved: () => false };
     const editor = {
       document: { root: context },
-      nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined },
+      nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined, getNodeHelp: () => [] },
       getInsertableNames: () => ['p'],
       findText: () => [],
       insertChild: jest.fn(), save: jest.fn(), undo: jest.fn(), redo: jest.fn(),
@@ -168,10 +169,11 @@ describe('Jigsaw components', () => {
       '../../document/elements/complex-node-base': require('../document/elements/complex-node-base'),
       '../../node-config/node-configuration': require('../node-config/node-configuration'),
       './JigsawIcon.vue': defineComponent({ template: '<span />' }),
+      '../../assets/front-crafter.svg': 'logo.svg',
     });
     const context = { name: 'doc', canBeRemoved: () => false };
     const editor = {
-      document: { root: context }, nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined },
+      document: { root: context }, nodeConfig: { getNodePrettyName: (name: string) => name, getMapping: () => undefined, getNodeHelp: () => [{ node: 'doc', name: 'Document', help: '<plain text>' }] },
       getInsertableNames: () => [], findText: () => [], on: jest.fn(), off: jest.fn(),
       canUndo: false, canRedo: false,
     };
@@ -188,6 +190,10 @@ describe('Jigsaw components', () => {
     app.use(store).mount(host);
     expect(host.querySelector('.live-count')?.textContent).toContain('12');
     expect(host.querySelector('.save-status')?.textContent).toBe('Saving');
+    expect(host.querySelector('dialog[aria-label="Editor help"]')?.textContent).toContain('<plain text>');
+    expect(host.querySelector('dialog[aria-label="Editor help"] b')).toBeNull();
+    expect(host.querySelector('.brand-menu')?.textContent).toContain('Settings');
+    expect(host.querySelector('.brand-menu')?.textContent).toContain('Document information');
     const selects = host.querySelectorAll('dialog select');
     (selects[0] as HTMLSelectElement).value = 'dark';
     selects[0].dispatchEvent(new Event('change'));

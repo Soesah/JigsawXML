@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ name: 'save' | 'undo' | 'redo' | 'insert' | 'remove' | 'settings' | 'info' | 'search' |
+defineProps<{ name: 'save' | 'undo' | 'redo' | 'insert' | 'remove' | 'settings' | 'info' | 'search' | 'help' |
   'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'superscript' | 'subscript' | 'bulletList' | 'orderedList' }>();
 </script>
 <template>
@@ -24,6 +24,7 @@ defineProps<{ name: 'save' | 'undo' | 'redo' | 'insert' | 'remove' | 'settings' 
       <circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
     </template>
     <path v-else-if="name === 'info'" d="M5 3h10l4 4v14H5zM15 3v4h4M8 11h8M8 14h8M8 17h5" />
+    <path v-else-if="name === 'help'" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm-2.5-12a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 4m0 3h.01" />
     <template v-else><circle cx="10" cy="10" r="6" /><path d="m14 14 6 6M7 10h6" /></template>
   </svg>
 </template>

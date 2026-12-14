@@ -1,6 +1,7 @@
 export interface NodeConfig {
   node: string;
   name: string;
+  help?: string;
 }
 
 export const inlineRoles = ['bold', 'italic', 'underline', 'strikethrough', 'code', 'superscript', 'subscript'] as const;
@@ -24,8 +25,9 @@ export class NodeConfiguration {
       ? config as Record<string, unknown> : null;
     const nodes = object ? object.nodes : config;
     if (!Array.isArray(nodes) || nodes.some((entry) => !entry || typeof entry !== 'object' ||
-      typeof entry.node !== 'string' || typeof entry.name !== 'string')) {
-      throw new Error('Editor configuration must contain a nodes array with node and name strings.');
+      typeof entry.node !== 'string' || typeof entry.name !== 'string' ||
+      (entry.help !== undefined && typeof entry.help !== 'string'))) {
+      throw new Error('Editor configuration must contain a nodes array with node and name strings and optional help strings.');
     }
     this.config = nodes as NodeConfig[];
     if (!object || object.mappings === undefined) return;
@@ -49,6 +51,10 @@ export class NodeConfiguration {
   public getMapping(role: TextEditorRole): ElementMapping | undefined { return this.mappings[role]; }
 
   public getMappedRoles(): TextEditorRole[] { return Object.keys(this.mappings) as TextEditorRole[]; }
+
+  public getNodeHelp(): NodeConfig[] {
+    return this.config.filter((entry) => !!entry.help?.trim());
+  }
 
   public getNodePrettyName(node: string): string {
     const c = this.config.find((con) => con.node === node);

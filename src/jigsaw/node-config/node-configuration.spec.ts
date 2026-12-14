@@ -18,7 +18,16 @@ describe('editor mappings', () => {
     { nodes: [], mappings: { bold: { name: 'p:strong' } } },
     { nodes: [], mappings: { bold: { name: 'strong', namespaceURI: 4 } } },
     { nodes: 'bad' },
+    { nodes: [{ node: 'p', name: 'Paragraph', help: 1 }] },
   ])('rejects invalid mapping configuration', (config) => {
     expect(() => new NodeConfiguration(config)).toThrow(/editor/i);
+  });
+
+  it('exposes configured node instructions for both legacy and mapped configurations', () => {
+    const nodes = [{ node: 'p', name: 'Paragraph', help: 'Write a paragraph.' },
+      { node: 'b', name: 'Bold' }, { node: 'i', name: 'Italic', help: '  ' }];
+    for (const config of [nodes, { nodes, mappings: {} }]) {
+      expect(new NodeConfiguration(config).getNodeHelp()).toEqual([nodes[0]]);
+    }
   });
 });
