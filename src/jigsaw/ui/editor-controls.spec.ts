@@ -207,6 +207,25 @@ it('hides unusable mappings and block styles until a conversion is available', (
   controls.dispose();
 });
 
+it('shows schema-valid insertions for the current context and ancestors in the toolbar', () => {
+  const { controls, editor, documentModel, host } = setup();
+  controls.setContext(documentModel.root.firstElementChild);
+  const menu = host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!;
+  expect(menu.hidden).toBe(false);
+  const add = menu.querySelector<HTMLButtonElement>('button')!;
+  expect(add.textContent).toBe('p (Document)');
+  menu.querySelector('summary')!.click();
+  add.click();
+  expect(menu.open).toBe(false);
+  expect(editor.insertChild).toHaveBeenCalledWith(documentModel.root, 'p');
+  expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer allowed'));
+  editor.getInsertableNames.mockReturnValue([]);
+  controls.update();
+  expect(menu.hidden).toBe(true);
+  expect(menu.querySelector('button')).toBeNull();
+  controls.dispose();
+});
+
 const recipeSchema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="recipe"><xs:complexType><xs:sequence>
     <xs:element ref="title"/><xs:element ref="ingredients" minOccurs="0"/>
@@ -263,6 +282,37 @@ it('offers a direct schema-valid add action when an empty ingredients section op
   expect(documentModel.root.elementChildNodes[1].firstElementChild.firstElementChild.name).toBe('name');
   controls.dispose();
 });
+
+it('inserts a schema-valid ingredient from the toolbar without losing the target', () => {
+  const { controls, host, documentModel } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient></ingredients></recipe>');
+  controls.setContext(documentModel.root.elementChildNodes[1].firstElementChild.firstElementChild);
+  host.querySelector<HTMLButtonElement>('[data-action="insert"] [aria-label="Ingredient (Ingredients)"]')!.click();
+  expect(documentModel.root.elementChildNodes[1].elementChildNodes).toHaveLength(2);
+  expect(documentModel.root.elementChildNodes[1].elementChildNodes[1].firstElementChild.name).toBe('name');
+  controls.dispose();
+});
+
+it.each([['inline', true], ['block', false]])(
+  'includes grandparent context actions only for %s content', (display, includeGrandparent) => {
+    const { controls, host, documentModel } = recipeControls(
+      '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient>' +
+      '<ingredient><name>Pepper</name></ingredient></ingredients></recipe>');
+    const content = document.createElement('div');
+    const name = document.createElement('span');
+    name.style.display = display;
+    name.dataset.editorNodeId = documentModel.root.elementChildNodes[1].firstElementChild.firstElementChild.uuid;
+    name.textContent = 'Salt';
+    content.append(name);
+    host.append(content);
+    controls.connect(content);
+    name.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+    expect(!!menu.querySelector('[aria-label="Add: Ingredient"]')).toBe(includeGrandparent);
+    expect(menu.querySelector('strong, h2, h3, h4')).toBeNull();
+    controls.dispose();
+  },
+);
 
 it('keeps breadcrumb menus exclusive and dismisses them on Escape, outside click or focus', () => {
   const { controls, host, documentModel } = recipeControls(
@@ -359,6 +409,57 @@ it('restores document selection before revalidated context menu actions', () => 
   expect(editor.insertChild).toHaveBeenCalledWith(editor.document.root, 'p');
   expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer allowed'));
   expect(document.getSelection()?.toString()).toBe('ell');
+  controls.dispose();
+});
+
+it('positions grouped context menus inside viewport edges and readjusts on resize', () => {
+  const { controls, paragraph, host } = setup();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 200, 160));
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: window.innerWidth, clientY: window.innerHeight,
+  }));
+  const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+  expect(menu.style.left).toBe(`${window.innerWidth - 204}px`);
+  expect(menu.style.top).toBe(`${window.innerHeight - 164}px`);
+  expect(menu.querySelector('strong, h2, h3, h4')).toBeNull();
+  expect(menu.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('Document');
+  bounds.mockReturnValue(new DOMRect(0, 0, 240, 180));
+  window.dispatchEvent(new Event('resize'));
+  expect(menu.style.left).toBe(`${window.innerWidth - 244}px`);
+  expect(menu.style.top).toBe(`${window.innerHeight - 184}px`);
+  bounds.mockRestore();
+  controls.dispose();
+});
+
+it('navigates grouped context menus with the keyboard inside a shadow root', () => {
+  const { controls, paragraph, host } = setup();
+  const wrapper = document.createElement('div');
+  const shadow = wrapper.attachShadow({ mode: 'closed' });
+  shadow.append(host);
+  document.body.append(wrapper);
+  const range = document.createRange();
+  range.selectNodeContents(paragraph);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role=menuitem]'));
+  expect(shadow.activeElement).toBe(items[0]);
+  menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  expect(shadow.activeElement).toBe(items[1]);
+  menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  expect(shadow.activeElement).toBe(items[0]);
+  items[0].dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+  expect(menu.isConnected).toBe(true);
+  menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(menu.isConnected).toBe(false);
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const reopened = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+  const outside = document.createElement('button');
+  shadow.append(outside);
+  outside.focus();
+  expect(reopened.isConnected).toBe(false);
   controls.dispose();
 });
 

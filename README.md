@@ -13,6 +13,8 @@ The interface includes schema-aware insertion and deletion, an attribute
 side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls and structured item splitting require
 explicit mappings to elements in the host schema.
+The toolbar's Insert menu lists schema-valid additions for the current element
+and its ancestors, and is hidden when none are available.
 The toolbar's Attributes button toggles a panel over the right side of the
 document inside the editor. Valid edits are applied immediately; invalid values
 remain in the panel until corrected and do not change the XML.

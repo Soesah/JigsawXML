@@ -3,13 +3,14 @@ import { ComplexNode } from '../document/elements/complex-node';
 import { blockRoles, inlineRoles, BlockRole, InlineRole, TextEditorRole } from '../node-config/node-configuration';
 import { SchemaAttributeUse } from '../schema/definition/schema-definition';
 import { attributeFields } from '../document/attribute-edit';
-import { button, node, positionMenu } from './control-dom';
+import { button, createIcon, node, positionMenu } from './control-dom';
 import logo from '../assets/front-crafter.svg';
 
 type Locale = 'en' | 'nl';
 export type ToolbarAction =
   | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' }
   | { type: 'inline'; role: InlineRole }
+  | { type: 'insert'; target: ComplexNode; name: string }
   | { type: 'block'; role: BlockRole | 'bulletList' | 'orderedList' };
 
 export class EditorToolbar extends HTMLElement {
@@ -88,6 +89,22 @@ export class EditorToolbar extends HTMLElement {
       button(this.label('Find and replace', 'Zoeken en vervangen'), () => this.action({ type: 'find' }), false, 'search'));
     this.toolbar.append(history);
     const tools = node('div', undefined, 'jigsaw-toolbar-group');
+    const insert = node('details', undefined, 'jigsaw-menu');
+    insert.dataset.action = 'insert';
+    const insertSummary = node('summary');
+    insertSummary.append(createIcon('add'), node('span', this.label('Insert', 'Invoegen')));
+    insertSummary.setAttribute('aria-label', this.label('Insert', 'Invoegen'));
+    insertSummary.addEventListener('mousedown', (event) => event.preventDefault());
+    const insertActions = node('div', undefined, 'jigsaw-menu-actions');
+    insert.append(insertSummary, insertActions);
+    insert.addEventListener('toggle', () => { if (insert.open) positionMenu(insert); });
+    insert.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && insert.open) {
+        event.preventDefault(); event.stopPropagation();
+        insert.open = false; insertSummary.focus();
+      }
+    });
+    tools.append(insert);
     const attributes = button(this.label('Attributes', 'Attributen'), () => this.action({ type: 'attributes' }), true, 'attributes');
     attributes.dataset.action = 'attributes';
     attributes.setAttribute('aria-expanded', 'false');
@@ -109,6 +126,25 @@ export class EditorToolbar extends HTMLElement {
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {
+    const insert = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="insert"]');
+    const insertActions = insert?.querySelector<HTMLElement>('.jigsaw-menu-actions');
+    if (insert && insertActions) {
+      const entries = context.getPath().reverse().flatMap((target) =>
+        editor.getInsertableNames(target).map((name) => ({ target, name })));
+      const signature = JSON.stringify(entries.map(({ target, name }) => [target.uuid, name]));
+      if (insertActions.dataset.entries !== signature) {
+        insertActions.replaceChildren(...entries.map(({ target, name }) => {
+          const label = `${editor.nodeConfig.getNodePrettyName(name)} (${editor.nodeConfig.getNodePrettyName(target.name)})`;
+          return button(label, () => {
+            insert.open = false;
+            this.action({ type: 'insert', target, name });
+          }, true, 'add', true);
+        }));
+        insertActions.dataset.entries = signature;
+      }
+      insert.hidden = !entries.length;
+      if (insert.hidden) insert.open = false;
+    }
     this.toolbar.querySelectorAll<HTMLButtonElement>('[data-inline]').forEach((control) => {
       const role = control.dataset.inline as InlineRole;
       control.disabled = !editor.canApplyInline(role);

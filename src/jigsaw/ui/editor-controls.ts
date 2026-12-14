@@ -29,6 +29,8 @@ export class EditorControls {
   private savedRange: Range | null = null;
   private savedSelection: EditorSelection | null = null;
   private popup: HTMLElement | null = null;
+  private popupAnchor = { x: 0, y: 0 };
+  private readonly popupPointers = new WeakSet<Event>();
   private attributePanel: HTMLElement | null = null;
   private attributeTarget: ComplexNode | null = null;
   private attributeOpener: HTMLElement | null = null;
@@ -57,11 +59,12 @@ export class EditorControls {
     }
   };
   private outsideHandler = (event: PointerEvent) => {
-    if (this.popup && !this.popup.contains(event.target as Node)) this.closePopup();
+    if (this.popup && !this.popupPointers.has(event)) this.closePopup();
   };
   private resizeHandler = () => {
     this.element.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
     this.breadcrumbs.querySelectorAll<HTMLDetailsElement>('.jigsaw-menu[open]').forEach(positionMenu);
+    this.positionPopup();
   };
   private toolbarAction = (event: Event) => {
     event.stopPropagation();
@@ -79,6 +82,7 @@ export class EditorControls {
       case 'save': this.editor.save(); break;
       case 'inline': this.editor.applyInline(action.role); break;
       case 'block': this.editor.convertBlock(action.role, context); break;
+      case 'insert': this.performContextAction(action); break;
     }
   };
   private breadcrumbAction = (event: Event) => {
@@ -228,22 +232,31 @@ export class EditorControls {
     const popup = node('div', undefined, 'jigsaw-context-menu');
     popup.setAttribute('role', 'menu');
     popup.setAttribute('aria-label', this.label('Document actions', 'Documentacties'));
-    for (const item of [model, model.parentNode].filter((value): value is ComplexNode => !!value)) {
-      const group = node('section');
+    const inline = getComputedStyle(mapped).display.startsWith('inline') || model.parentNode?.mixed;
+    const targets = [model, model.parentNode, ...(inline ? [model.parentNode?.parentNode] : [])];
+    for (const item of targets.filter((value): value is ComplexNode => !!value)) {
+      const group = node('section', undefined, 'jigsaw-context-group');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(item.name));
-      group.append(node('strong', this.editor.nodeConfig.getNodePrettyName(item.name)));
       this.contextActions(group, item, () => this.closePopup(), 'menuitem');
       if (group.querySelector('button')) popup.append(group);
     }
     if (!popup.childElementCount) return false;
     popup.style.left = `${Math.max(4, x)}px`;
     popup.style.top = `${Math.max(4, y)}px`;
+    popup.addEventListener('pointerdown', (event) => this.popupPointers.add(event));
+    popup.addEventListener('focusout', (event) => {
+      if (!(event.relatedTarget instanceof Node) || !popup.contains(event.relatedTarget)) this.closePopup();
+    });
     popup.addEventListener('keydown', (event) => {
       const buttons = Array.from(popup.querySelectorAll<HTMLButtonElement>('button'));
-      if (event.key === 'Escape') { event.preventDefault(); this.closePopup(); this.restoreSelection(); }
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation(); this.closePopup(); this.restoreSelection();
+      }
       else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && buttons.length) {
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const root = popup.getRootNode();
+        const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+        const index = buttons.findIndex((control) => control === active);
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
           : event.key === 'ArrowDown' ? (index + 1) % buttons.length : (index - 1 + buttons.length) % buttons.length;
         event.preventDefault();
@@ -252,11 +265,18 @@ export class EditorControls {
     });
     this.dialogs.append(popup);
     this.popup = popup;
-    const bounds = popup.getBoundingClientRect();
-    popup.style.left = `${Math.max(4, Math.min(x, window.innerWidth - bounds.width - 4))}px`;
-    popup.style.top = `${Math.max(4, Math.min(y, window.innerHeight - bounds.height - 4))}px`;
+    this.popupAnchor = { x, y };
+    this.positionPopup();
+    popup.querySelectorAll<HTMLButtonElement>('button').forEach((control) => { control.tabIndex = -1; });
     popup.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     return true;
+  }
+
+  private positionPopup(): void {
+    if (!this.popup) return;
+    const bounds = this.popup.getBoundingClientRect();
+    this.popup.style.left = `${Math.max(4, Math.min(this.popupAnchor.x, window.innerWidth - bounds.width - 4))}px`;
+    this.popup.style.top = `${Math.max(4, Math.min(this.popupAnchor.y, window.innerHeight - bounds.height - 4))}px`;
   }
 
   private closePopup(): void { this.popup?.remove(); this.popup = null; }

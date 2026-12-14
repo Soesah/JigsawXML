@@ -20,7 +20,7 @@ export function button(label: string, action: () => void, preserveSelection = fa
   return element;
 }
 
-function createIcon(name: string): SVGSVGElement {
+export function createIcon(name: string): SVGSVGElement {
   const paths: Record<string, string> = {
     save: 'M5 3h12l3 3v15H4V3zm3 0v6h8V3M8 21v-7h8v7',
     undo: 'M9 8 5 12l4 4M5 12h8c4 0 6 2 6 5',

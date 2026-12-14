@@ -13,6 +13,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   const add = (text: string, action: ContextAction) => {
     const icon = action.type === 'insert' ? 'add' : action.type;
     const control = button(text, () => onAction(action), true, icon, true);
+    control.dataset.contextAction = action.type;
     if (role) control.setAttribute('role', role);
     container.append(control);
   };
