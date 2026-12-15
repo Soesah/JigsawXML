@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Rich paste can replace selections across adjacent paragraphs as one undoable edit.
 - Rich paste preserves schema-compatible nested lists and simplifies unsupported nesting without dropping text.
 - Rich paste maps compatible tables, header cells and spans, with text-preserving fallback.
 - Added accessible Enter/Exit fullscreen logo-menu actions that fill the viewport while keeping browser controls visible.

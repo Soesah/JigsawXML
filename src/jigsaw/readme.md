@@ -489,11 +489,10 @@ still applies when valid.
 Undo and redo cover accepted text and structural edits, including keyboard
 shortcuts.
 Selections can span adjacent paragraphs in the same parent: typing, deletion,
-plain-text paste and inline formatting apply as one undoable edit when the
-result preserves XML metadata and satisfies the schema. Rich paste across
-paragraphs and selections across other structures are refused; direct
-attribute editing remains separate. Native IME behavior across paragraphs is
-not yet supported.
+plain-text and rich-text paste, and inline formatting apply as one undoable
+edit when the result preserves XML metadata and satisfies the schema. Selections
+across other structures are refused; direct attribute editing remains separate.
+Native IME behavior across paragraphs is not yet supported.
 
 ### Rich-text paste
 
@@ -502,7 +501,8 @@ headings, nested lists, tables, preformatted blocks, block quotes, links and inl
 to configured node roles. A heading can create a section and its required
 heading and body when the schema requires that structure. Pasted content is
 validated against the live schema and configured values, and is one undoable
-change. Existing text around the selection is retained when it can be placed
+change, including when replacing a selection across adjacent paragraphs.
+Existing text around the selection is retained when it can be placed
 without losing XML metadata or violating the schema. If a heading cannot be
 placed as a heading or section without moving existing content, it is pasted
 as a paragraph where the schema permits. If no safe placement is found, the

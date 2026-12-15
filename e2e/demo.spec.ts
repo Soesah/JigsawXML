@@ -195,6 +195,47 @@ test('inserts a paragraph near the caret without splitting existing content', as
 });
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`pastes rich content across paragraphs using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await page.locator('jigsaw-xml').evaluate(async element => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml =
+        '<article><title>A</title><section><heading>Title</heading><paragraph>First</paragraph><paragraph>Middle</paragraph><paragraph>Last</paragraph></section></article>';
+      await ready;
+    });
+    const paragraphs = page.locator('.jigsaw-content .section > p');
+    await paragraphs.first().evaluate(element => {
+      (element as HTMLElement).focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 2);
+      range.setEnd(element.parentElement!.querySelectorAll('p')[2].firstChild!, 2);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+      const data = new DataTransfer();
+      data.setData('text/plain', 'One bold\nTwo');
+      data.setData('text/html', '<p>One <b>bold</b></p><ul><li>Two</li></ul>');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      element.dispatchEvent(event);
+    });
+    await expect(paragraphs).toHaveText(['Fi', 'One bold', 'st']);
+    await expect(page.locator('.jigsaw-content .section > ul > li')).toHaveText('Two');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(paragraphs).toHaveText(['First', 'Middle', 'Last']);
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.getRangeAt(0).toString().replace(/\s/g, ''))).toBe('rstMiddleLa');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<paragraph>Fi<\/paragraph><paragraph>One <bold>bold<\/bold><\/paragraph><ul><li>Two<\/li><\/ul><paragraph>st<\/paragraph>/);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+
   test(`simplifies unsupported nested lists in the article using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

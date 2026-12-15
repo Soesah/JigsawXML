@@ -137,15 +137,87 @@ it('refuses cross-paragraph replacement that would discard attributes', () => {
   expect(editor.canUndo).toBe(false);
 });
 
-it('pastes plain text across paragraphs and rejects rich paste without changing the model', () => {
+it('pastes rich inline content across paragraphs as one edit and restores the selection', () => {
+  const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph>Middle</paragraph><paragraph>Last</paragraph>'));
+  const [first] = selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  const paragraphs = editor.document.root.elementChildNodes[1].elementChildNodes;
+  const selection = { id: paragraphs[0].uuid, offset: 2, endId: paragraphs[2].uuid, selectionEnd: 2 };
+  const changed = jest.fn();
+  editor.on('changedDocument', changed);
+  pasteHTML(editor, first, '<b>X</b><i>Y</i>');
+  expect(xml(editor)).toContain('<paragraph>Fi<strong>X</strong><emphasis>Y</emphasis>st</paragraph>');
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: { id: paragraphs[0].uuid, offset: 4 } }));
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: selection }));
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>Fi<strong>X</strong><emphasis>Y</emphasis>st</paragraph>');
+});
+
+it('pastes structured content across paragraphs without losing surrounding text', () => {
+  const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph>Middle</paragraph><paragraph>Last</paragraph>'));
+  const [first] = selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  pasteHTML(editor, first, '<p>One <b>bold</b></p><ul><li>Two</li><li>Three</li></ul>');
+  const result = '<paragraph>Fi</paragraph><paragraph>One <strong>bold</strong></paragraph>' +
+    '<list><item>Two</item><item>Three</item></list><paragraph>st</paragraph>';
+  expect(xml(editor)).toContain(result);
+  validateDocument(editor.document.getXML(), editor.document.schema);
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  editor.redo();
+  expect(xml(editor)).toContain(result);
+});
+
+it('preserves unselected formatted content on both sides of a rich paste', () => {
+  const editor = makeEditor(recipe('<paragraph><strong>Keep</strong>First</paragraph>' +
+    '<paragraph>Last<emphasis>After</emphasis></paragraph>'));
+  const paragraphs = editor.document.root.elementChildNodes[1].elementChildNodes;
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = '<p contenteditable="true"><strong>Keep</strong>First</p>' +
+    '<p contenteditable="true">Last<em>After</em></p>';
+  const [first, last] = Array.from(wrapper.querySelectorAll('p'));
+  first.dataset.editorNodeId = paragraphs[0].uuid;
+  last.dataset.editorNodeId = paragraphs[1].uuid;
+  first.firstElementChild!.setAttribute('data-editor-node-id', paragraphs[0].firstElementChild.uuid);
+  last.firstElementChild!.setAttribute('data-editor-node-id', paragraphs[1].firstElementChild.uuid);
+  document.body.append(wrapper);
+  const range = document.createRange();
+  range.setStart(first.lastChild!, 2);
+  range.setEnd(last.firstChild!, 2);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  const before = xml(editor);
+  pasteHTML(editor, first, '<b>X</b>');
+  expect(xml(editor)).toContain('<paragraph><strong>Keep</strong>Fi<strong>X</strong>st<emphasis>After</emphasis></paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+});
+
+it('refuses rich paste that would discard metadata or split a surrogate pair', () => {
+  for (const [description, start, html] of [
+    ['<paragraph>First</paragraph><paragraph xml:lang="en">Last</paragraph>', 2, '<b>X</b>'],
+    ['<paragraph>A😀B</paragraph><paragraph>Last</paragraph>', 2, '<b>X</b>'],
+    ['<paragraph>First</paragraph><paragraph>Last</paragraph>', 2, '<img src="https://invalid.example/x">'],
+  ] as const) {
+    const editor = makeEditor(recipe(description));
+    const [first] = selectParagraphs(editor, start, 2);
+    const before = xml(editor);
+    const error = jest.fn();
+    editor.on('editError', error);
+    pasteHTML(editor, first, html);
+    expect(xml(editor)).toBe(before);
+    expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.any(Error) }));
+    expect(editor.canUndo).toBe(false);
+    document.body.replaceChildren();
+  }
+});
+
+it('continues to paste plain text across paragraphs', () => {
   const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph>Last</paragraph>'));
   const [first] = selectParagraphs(editor, 2, 2);
   const before = xml(editor);
-  const error = jest.fn();
-  editor.on('editError', error);
-  pasteHTML(editor, first, '<b>X</b>');
-  expect(xml(editor)).toBe(before);
-  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: 'Rich paste across paragraphs is not supported.' }));
   editor.handlePaste({
     currentTarget: first, preventDefault() {}, stopPropagation() {},
     clipboardData: { types: ['text/plain'], getData: () => 'X' },
