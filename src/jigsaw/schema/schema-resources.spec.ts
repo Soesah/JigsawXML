@@ -65,6 +65,52 @@ describe('external schema resources', () => {
       .rejects.toThrow(/conflicting/i);
   });
 
+  it('accepts differing form defaults only when the shared target namespace is absent', async () => {
+    const source = xsd('<xs:include schemaLocation="a.xsd"/><xs:element name="doc" type="T"/>',
+      'elementFormDefault="qualified"');
+    const included = xsd('<xs:complexType name="T"><xs:sequence><xs:element name="item" type="xs:string"/></xs:sequence></xs:complexType>');
+    const result = await resolve(source, { 'a.xsd': included });
+    const schema = new SchemaParser().parse(result!.documents[0], result!.documents.slice(1), result!.imports);
+    expect(() => validateDocument(parseXMLDocument('<doc><item>ok</item></doc>'), schema)).not.toThrow();
+    const namespaced = xsd('<xs:include schemaLocation="a.xsd"/>',
+      'targetNamespace="urn:test" elementFormDefault="qualified"');
+    await expect(resolve(namespaced, { 'a.xsd': xsd('', 'targetNamespace="urn:test"') }))
+      .rejects.toThrow(/form defaults/i);
+  });
+
+  it('resolves model and attribute group redefinitions without losing the original groups', async () => {
+    const source = xsd(`<xs:redefine schemaLocation="base.xsd">
+      <xs:group name="content"><xs:choice><xs:group ref="t:content"/><xs:element name="b" type="xs:string"/></xs:choice></xs:group>
+      <xs:attributeGroup name="metadata"><xs:attributeGroup ref="t:metadata"/>
+        <xs:attribute name="extra" type="xs:string" use="required"/></xs:attributeGroup>
+      </xs:redefine>
+      <xs:element name="doc"><xs:complexType><xs:group ref="t:content"/>
+        <xs:attributeGroup ref="t:metadata"/></xs:complexType></xs:element>`,
+    'targetNamespace="urn:test" xmlns:t="urn:test" elementFormDefault="qualified"');
+    const base = xsd(`<xs:group name="content"><xs:sequence><xs:element name="a" type="xs:string"/></xs:sequence></xs:group>
+      <xs:attributeGroup name="metadata"><xs:attribute name="id" type="xs:string" use="required"/></xs:attributeGroup>`,
+    'targetNamespace="urn:test" elementFormDefault="qualified"');
+    const result = await resolve(source, { 'base.xsd': base });
+    const model = new SchemaParser().parse(result!.documents[0], result!.documents.slice(1), result!.imports);
+    for (const element of ['a', 'b']) {
+      expect(() => validateDocument(parseXMLDocument(`<t:doc xmlns:t="urn:test" id="1" extra="2"><t:${element}/></t:doc>`), model)).not.toThrow();
+    }
+    expect(() => validateDocument(parseXMLDocument('<t:doc xmlns:t="urn:test" id="1"><t:a/></t:doc>'), model)).toThrow(/required/i);
+    expect(() => validateDocument(parseXMLDocument('<t:doc xmlns:t="urn:test" id="1" extra="2"><t:c/></t:doc>'), model)).toThrow();
+  });
+
+  it('rejects unsupported or ambiguous schema redefinitions', async () => {
+    const wrap = (definition: string) => xsd(`<xs:redefine schemaLocation="base.xsd">${definition}</xs:redefine>`);
+    const base = xsd('<xs:group name="g"><xs:sequence/></xs:group>');
+    await expect(resolve(wrap('<xs:group name="g"><xs:choice><xs:group ref="g"/><xs:group ref="g"/></xs:choice></xs:group>'),
+      { 'base.xsd': base })).rejects.toThrow(/redefinition/i);
+    await expect(resolve(wrap('<xs:group name="missing"><xs:sequence><xs:group ref="missing"/></xs:sequence></xs:group>'),
+      { 'base.xsd': base })).rejects.toThrow(/target/i);
+    await expect(resolve(wrap('<xs:complexType name="g"/>'), { 'base.xsd': base })).rejects.toThrow(/redefine/i);
+    await expect(resolve(wrap('<xs:group name="g"><xs:sequence><xs:group ref="g"/></xs:sequence></xs:group>'),
+      { 'base.xsd': xsd('<xs:include schemaLocation="other.xsd"/>') })).rejects.toThrow(/dependencies/i);
+  });
+
   it('rejects invalid import namespaces and sanitizes failed resource errors', async () => {
     const same = xsd('<xs:import namespace="urn:main" schemaLocation="https://other.example/private?token=secret"/>',
       'targetNamespace="urn:main"');

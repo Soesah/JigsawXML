@@ -104,13 +104,11 @@ and indentation. Each demo's source and fixtures are grouped
 under `demo/recipe/`, `demo/article/` and `demo/dita/`; the editor library remains under
 `src/jigsaw/`. Previous root-level demo and fixture URLs are no longer available.
 
-The DITA demo uses a small independently authored schema for selected topic
-elements, **not** the official schema or a complete DITA validator. The sample
-was checked against the [OASIS DITA 1.3 Base topic schema](https://docs.oasis-open.org/dita/dita/v1.3/os/part1-base/base-grammars/schema-url/base/xsd/basetopic.xsd).
-The official `basetopic.xsd` cannot currently be used in the editor: it uses
-`xs:redefine`, named `xs:group` and default attributes, which the editor rejects.
-Validate production documents separately against the appropriate official DITA
-grammar; acceptance by the demo schema does not establish DITA conformance.
+The DITA demo loads the unmodified [OASIS DITA 1.3 Base topic schema](https://docs.oasis-open.org/dita/dita/v1.3/os/part1-base/base-grammars/schema-url/base/xsd/basetopic.xsd)
+and its local dependencies; see the [schema notices](demo/dita/oasis-dita-1.3/NOTICE.html).
+JigsawXML supports only part of that schema: for example, elements using
+wildcard content are refused. It is not a complete DITA validator; validate
+production documents separately with the appropriate official grammar.
 
 `npm test` runs the editor tests, `npm run typecheck` checks the standalone
 TypeScript code, and `npm run build` builds the demo into `dist/demo` and
@@ -271,13 +269,15 @@ reflect the attributes; content getters expose the original supplied/loaded
 sources, not live edits. `getCurrentXML()` serializes the live model without
 emitting `save`; like `save()`, it throws before readiness.
 
-The editor automatically loads XSD `xs:include` and `xs:import` resources.
+The editor automatically loads XSD `xs:include`, `xs:import` and restricted `xs:redefine` resources.
 Locations resolve against the referring schema URL, or the document base URI
 when the main schema is supplied directly. The optional `schemaIncludes`
 property maps literal `schemaLocation` strings to XML text and overrides the
 corresponding fetch, including for imports. Includes must have the same target
 namespace; imports must declare a different matching namespace. Schemas in the
-same namespace must have matching form defaults. Chameleon includes, `xml:base`,
+same nonempty namespace must have matching form defaults. Redefinition supports
+model and attribute groups with a single self-reference, targeting a schema
+without dependencies. Chameleon includes, `xml:base`,
 cycles, missing locations, duplicate declarations and more than 100 referenced
 schemas are rejected. The property is copied;
 replace it to change includes or set it to `undefined` to clear it. Changing it
@@ -466,7 +466,9 @@ and these additional typed elements remain unsupported. The additional attribute
 types are checked for XML Schema 1.0 lexical validity without converting their
 text; facets and configured choices for these types are not supported.
 Supported value facets include enumeration, string length limits and integer
-bounds; local named attribute groups, `simpleContent` extensions and limited restrictions are supported. Other
+bounds; named model and attribute groups, `simpleContent` extensions and limited restrictions are supported.
+Optional attribute defaults are validated but never inserted into saved XML.
+`xs:ID` attributes are checked for document-wide uniqueness. Other
 unsupported types, facets and DTDs are explicitly rejected. XML
 comments, processing instructions and CDATA are retained on save and in history.
 Ambiguous DOM edits or formatting that could discard these nodes are protected;

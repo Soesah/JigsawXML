@@ -5,6 +5,8 @@ export interface SchemaSimpleType {
     SchemaType.Duration | SchemaType.DateTime | SchemaType.Time | SchemaType.Date;
   restrictions: SchemaValueFacets[];
   whitespace?: 'collapse';
+  lexical?: 'language' | 'NCName' | 'NMTOKEN' | 'ID';
+  union?: SchemaSimpleType[];
 }
 
 export interface SchemaValueFacets {
@@ -82,6 +84,9 @@ function validateExtendedValue(value: string, type: SchemaSimpleType['type']): s
 
 /** Returns a diagnostic, or null when the value satisfies the supported type. */
 export function validateSimpleValue(value: string, simpleType: SchemaSimpleType): string | null {
+  if (simpleType.union && simpleType.union.every(member => validateSimpleValue(value, member) !== null)) {
+    return 'does not match any union member';
+  }
   const extendedError = validateExtendedValue(value, simpleType.type);
   if (extendedError) return extendedError;
   const number = simpleType.type === SchemaType.Number;
@@ -89,6 +94,14 @@ export function validateSimpleValue(value: string, simpleType: SchemaSimpleType)
   const normalize = (text: string) => simpleType.whitespace === 'collapse'
     ? text.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '') : text;
   const normalized = number ? value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : normalize(value);
+  const nameStart = 'A-Z_a-z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u02ff\\u0370-\\u037d\\u037f-\\u1fff\\u200c-\\u200d\\u2070-\\u218f\\u2c00-\\u2fef\\u3001-\\ud7ff\\uf900-\\ufdcf\\ufdf0-\\ufffd\\u{10000}-\\u{effff}';
+  const nameChar = `${nameStart}\\-.0-9\\u00b7\\u0300-\\u036f\\u203f-\\u2040`;
+  if ((simpleType.lexical === 'NCName' || simpleType.lexical === 'ID') &&
+      !new RegExp(`^[${nameStart}][${nameChar}]*$`, 'u').test(normalized)) return 'must be an XML NCName';
+  if (simpleType.lexical === 'NMTOKEN' &&
+      !new RegExp(`^[:${nameChar}]+$`, 'u').test(normalized)) return 'must be an XML NMTOKEN';
+  if (simpleType.lexical === 'language' &&
+      !/^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/.test(normalized)) return 'must be an XML language tag';
   if (number && !/^[+-]?[0-9]+$/.test(normalized)) return 'must be an integer';
   const numeric = number ? BigInt(normalized) : null;
   const length = Array.from(normalized).length;

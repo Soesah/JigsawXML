@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, resolve, sep } from 'node:path';
 
@@ -7,7 +8,8 @@ const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const demoFiles = new Set(['/index.html',
   '/recipe/recipe-demo.html', '/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/recipe.css', '/recipe/config.json',
   '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css', '/article/config.json',
-  '/dita/dita-demo.html', '/dita/topic.xml', '/dita/topic-demo.xsd', '/dita/topic.xsl', '/dita/config.json']);
+  '/dita/dita-demo.html', '/dita/topic.xml', '/dita/topic.xsl', '/dita/config.json', '/dita/oasis-dita-1.3/NOTICE.html',
+  ...readdirSync(resolve(root, 'demo/dita/oasis-dita-1.3/base/xsd')).map(name => `/dita/oasis-dita-1.3/base/xsd/${name}`)]);
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.xml': 'application/xml', '.xsd': 'application/xml',

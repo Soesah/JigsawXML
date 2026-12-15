@@ -16,5 +16,5 @@ editor.addEventListener('error', event => {
 editor.addEventListener('ready', () => { error.textContent = ''; });
 editor.configUrl = './config.json';
 editor.xmlUrl = './topic.xml';
-editor.schemaUrl = './topic-demo.xsd';
+editor.schemaUrl = './oasis-dita-1.3/base/xsd/basetopic.xsd';
 editor.stylesheetUrl = './topic.xsl';

@@ -4,6 +4,7 @@ export enum SchemaContentTypes {
   Sequence = 'sequence',
   Choice = 'choice',
   Empty = 'empty',
+  Unsupported = 'unsupported',
 }
 
 export interface SchemaElementOccurance {
@@ -30,6 +31,17 @@ export interface SchemaComplexType {
   max: number;
   structure: SchemaComplexTypeStructure[];
 }
+
+export const hasUnsupportedContent = (content?: SchemaComplexType): boolean => {
+  const seen = new Set<SchemaComplexType>();
+  const inspect = (item: SchemaComplexType): boolean => {
+    if (seen.has(item)) return false;
+    seen.add(item);
+    return item.type === SchemaContentTypes.Unsupported ||
+      !!item.structure?.some(child => !isSchemaElementOccurance(child) && inspect(child));
+  };
+  return !!content && inspect(content);
+};
 
 export const isSchemaChoice = (def: SchemaComplexTypeStructure): boolean =>
   !isSchemaElementOccurance(def) && def.type === SchemaContentTypes.Choice;

@@ -1,5 +1,5 @@
 import { SchemaElement } from './definition/schema-element';
-import { isSchemaElementOccurance, SchemaComplexTypeStructure } from './definition/schema-complex-type';
+import { hasUnsupportedContent, isSchemaElementOccurance, SchemaComplexTypeStructure } from './definition/schema-complex-type';
 
 export class SchemaDocument {
   public elements: SchemaElement[] = [];
@@ -29,7 +29,10 @@ export class SchemaDocument {
 
   public childElements(parent: SchemaElement): SchemaElement[] {
     const definitions: SchemaElement[] = [];
+    const seen = new Set<SchemaComplexTypeStructure>();
     const collect = (particle: SchemaComplexTypeStructure): void => {
+      if (seen.has(particle)) return;
+      seen.add(particle);
       if (isSchemaElementOccurance(particle)) {
         if (particle.definition && !definitions.includes(particle.definition)) definitions.push(particle.definition);
       } else {
@@ -41,6 +44,7 @@ export class SchemaDocument {
   }
 
   public getChildElement(parent: SchemaElement, name: string, namespaceURI: string | null): SchemaElement {
+    if (hasUnsupportedContent(parent.complexType)) throw new Error(`Unsupported schema wildcard on '${parent.name}'.`);
     const candidates = this.childElements(parent).filter(element => element.name === name && element.namespaceURI === namespaceURI);
     if (candidates.length !== 1) {
       throw new Error(`${candidates.length ? 'Ambiguous' : 'Unknown'} child '${name}' on '${parent.name}'.`);

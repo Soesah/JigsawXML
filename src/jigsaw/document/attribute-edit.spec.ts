@@ -3,6 +3,8 @@ import { attributeFields, attributeSignature, AttributeValue, initialAttributeVa
 import { JigsawEditor } from '../jigsaw-editor';
 import { parseXMLDocument } from '../util/dom.util';
 import { NodeConfiguration } from '../node-config/node-configuration';
+import { ComplexNode } from './elements/complex-node';
+import { ComplexAttribute } from './elements/complex-attribute';
 
 const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:doc"
   xmlns:xml="http://www.w3.org/XML/1998/namespace" targetNamespace="urn:doc" attributeFormDefault="qualified">
@@ -28,6 +30,38 @@ const values = (editor: JigsawEditor): AttributeValue[] =>
     .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
 
 describe('attribute editing', () => {
+  it('refuses duplicate IDs in attribute edits and proposed insertions', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="item" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
+          <xs:attribute name="id" type="xs:ID" use="required"/>
+        </xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element></xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<doc><item id="first"/><item id="second"/></doc>'),
+      parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [] });
+    const second = doc.root.elementChildNodes[1];
+    const updates = attributeFields(second).filter(field => field.editable)
+      .map(({ name, namespaceURI, present, value }) =>
+        ({ name, namespaceURI, present, value: name === 'id' ? 'first' : value }));
+    expect(editor.editAttributes(second, updates, attributeSignature(second), null)).toMatch(/unique/i);
+    expect(doc.getXML().documentElement.lastElementChild!.getAttribute('id')).toBe('second');
+    const first = doc.root.firstElementChild;
+    const copy = new ComplexNode('item', doc.root, first.schema, 2);
+    copy.attributes = [new ComplexAttribute('id', 'first', first.attributes[0].schema, null)];
+    expect(doc.root.acceptsChildren([...doc.root.childNodes, copy])).toBe(false);
+    copy.attributes = [new ComplexAttribute('id', 'unique', first.attributes[0].schema, null)];
+    expect(doc.root.acceptsChildren([...doc.root.childNodes, copy])).toBe(true);
+    updates[0].value = 'third';
+    expect(editor.editAttributes(second, updates, attributeSignature(second), null)).toBeNull();
+    expect(doc.getXML().documentElement.lastElementChild!.getAttribute('id')).toBe('third');
+    editor.undo();
+    expect(doc.getXML().documentElement.lastElementChild!.getAttribute('id')).toBe('second');
+    editor.redo();
+    expect(doc.getXML().documentElement.lastElementChild!.getAttribute('id')).toBe('third');
+  });
+
   it('preserves hidden and read-only attributes and rejects direct or forged edits', () => {
     const editor = make('<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" note="old"/>');
     editor.nodeConfig = new NodeConfiguration([{ node: 'doc', namespaceURI: 'urn:doc', name: 'Document', attributes: [

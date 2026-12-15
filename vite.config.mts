@@ -1,12 +1,14 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const demoAssets = [
   'recipe/recipe.xml', 'recipe/recipe.xsd', 'recipe/recipe.xsl',
   'recipe/config.json', 'recipe/recipe.css',
   'article/article.xml', 'article/article.xsd', 'article/article.xsl', 'article/article.css', 'article/config.json',
-  'dita/topic.xml', 'dita/topic-demo.xsd', 'dita/topic.xsl', 'dita/config.json',
+  'dita/topic.xml', 'dita/topic.xsl', 'dita/config.json', 'dita/oasis-dita-1.3/NOTICE.html',
+  ...readdirSync(fileURLToPath(new URL('./demo/dita/oasis-dita-1.3/base/xsd', import.meta.url)))
+    .map(name => `dita/oasis-dita-1.3/base/xsd/${name}`),
 ];
 
 export default defineConfig({

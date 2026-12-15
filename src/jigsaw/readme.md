@@ -43,9 +43,9 @@ Table cells support context-menu merge/split and a schema-defined alignment attr
 Its sample image points to an external URL. Its `<codeblock>` maps directly to
 an editable `<pre>`; Enter inserts a line break without splitting the XML node.
 
-The DITA topic page (`/dita/dita-demo.html`) demonstrates selected topic elements
-with an independently authored, limited schema, not the OASIS DITA schema or
-complete DITA validation. See the [main README](../../README.md#run-the-demo)
+The DITA topic page (`/dita/dita-demo.html`) uses the OASIS DITA 1.3 Base
+topic schema, with the editor's partial XSD support, not complete DITA validation.
+See the [main README](../../README.md#run-the-demo)
 for the official grammar and current compatibility limitations.
 
 For CMS integration, `getCurrentXML()` reads the live model without saving.
@@ -180,8 +180,8 @@ optional, or explicitly changed to a configured choice; undo restores them.
 Optional presence and XSD-required attributes still behave normally. Adding an
 absent boolean attribute uses `false`, or `true` when only true is configured.
 Configuration cannot override XSD constraints.
-Fixed/default declarations remain explicitly unsupported by the XSD parser;
-configuration does not reinterpret or synthesize them.
+Fixed declarations remain unsupported. Optional attribute defaults are checked
+but not synthesized in the model or saved XML.
 
 Use local names and `namespaceURI` to identify values. Omitted node namespace
 retains legacy wildcard label behavior; an explicit URI or `null` scopes it
@@ -577,9 +577,10 @@ is separate from its checkbox value. Configured boolean choices restrict which
 checkbox changes are available; a current value outside the choices is preserved
 until changed. Unconfigured boolean output opens the Attributes panel instead of
 allowing free-text editing. Integers must use XSD integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
-and undeclared XML metadata are read-only. Fixed/default declarations remain
+and undeclared XML metadata are read-only. Fixed declarations remain
 unsupported; unsupported schema types and facets are rejected. Supported restrictions are checked
-for edited string/integer/boolean values. The editor does not validate language tags. Attribute changes are
+for edited string/integer/boolean values. Declared `xs:language` values are
+checked; an undeclared `xml:lang` retains its existing permissive handling. Attribute changes are
 undoable, and opening the panel retains the document selection. Valid changes
 are applied immediately; invalid values stay in the panel until corrected.
 For editable integer text fields, Up and Down adjust the value by one, subject
@@ -591,10 +592,8 @@ When adding an absent attribute, the editor chooses an initial value accepted by
 its supported restrictions and configured choices when one can be determined
 (such as `0` for an unconstrained integer, decimal or float, `false` for a boolean,
 `P0D` for a duration, or local date and midnight for dates and dateTimes without
-a timezone). This is not
-support for XSD `default` or `fixed` declarations.
-Its tooltip states whether the attribute is set in the document; an absent
-attribute does not imply a supported schema default. Help opens below the field.
+a timezone). This does not materialize XSD defaults or support fixed declarations.
+Its tooltip states whether the attribute is set in the document. Help opens below the field.
 Required and read-only attributes cannot be removed.
 
 The bundled enrichment automatically maps a raw `<xsl:value-of select="@name"/>`
@@ -649,7 +648,7 @@ Advisory value suggestions remain available in the attribute panel. Keep units,
 labels and generated text outside the marker. Duplicate manual markers,
 transformed or nested manual displays retain the attribute-panel button instead
 of guessing how to reverse the transformation. Missing/read-only attributes remain
-noninteractive; fixed/default declarations are still unsupported at load.
+noninteractive; fixed declarations are still unsupported at load.
 
 Valid input updates the XML immediately, preserving namespaces and lexical
 values. Schema/configuration-invalid intermediate input stays local, is marked
@@ -703,7 +702,7 @@ editor. Reload the page after correcting a failed polyfill initialization.
 The host can supply XML, XSD, XSL and editor configuration contents or their
 resource URLs. URL loading assumes the resources can be fetched normally;
 XSL imports/includes and XSLT `document()` are not implemented.
-XSD includes/imports are loaded automatically, resolving locations against the
+XSD includes/imports and limited group redefinitions are loaded automatically, resolving locations against the
 referring schema URL (or the document base URI for direct schema contents).
 The host may override individual resources using `schemaIncludes`, a map of
 literal `schemaLocation` strings to XSD text. Same-origin requests receive
@@ -711,7 +710,7 @@ literal `schemaLocation` strings to XSD text. Same-origin requests receive
 CORS permission. Resource redirects are rejected. Up to 100 referenced schemas
 are supported; cycles, missing locations/resources, duplicate declarations,
 chameleon schemas, `xml:base`, mismatched import/include namespaces and differing
-form defaults within a namespace are rejected. Set a new override object to
+form defaults within a nonempty namespace are rejected. Set a new override object to
 reinitialize, or `undefined` to clear the map. This does not change the four
 primary XML, schema, stylesheet and config inputs.
 The enrichment stylesheet is bundled with the component and needs no
@@ -742,21 +741,28 @@ Named `attributeGroup` declarations and nested references within the same schema
 are supported, including on complex and simple content extensions. References
 must resolve within the schema's target namespace or an imported namespace; duplicate or cyclic groups
 are rejected.
-`complexContent/restriction`, model groups, wildcards, pattern and whitespace
-facets, other built-in types, identity constraints, fixed/default values,
+Named model groups and references are supported. A limited `xs:redefine`
+supports a single self-reference in model or attribute groups when the target
+schema has no dependencies. `xs:language`, `xs:NCName` and `xs:NMTOKEN`, and
+string unions are supported; `xs:ID` attributes must be unique across the document.
+ID-typed element content is unsupported. Optional attribute defaults are checked
+but not inserted into the model. A content model containing an `xs:any`
+wildcard with `processContents="skip"` is explicitly refused when used; other
+wildcards are rejected.
+`complexContent/restriction`, pattern and whitespace
+facets, other built-in types, identity constraints, fixed values,
 nillability and cyclic or unimported base types are not supported. Unsupported
 constraints fail initialization explicitly, rather than passing as unconstrained
 values. This is not full XSD validation.
 Elements are matched by namespace URI and local name, including qualified or unqualified
-local declarations; schema references to external namespaces are unsupported
-except XML-namespace attributes. Existing declared attributes and XML-namespace
+local declarations; schema references must resolve in the same or an imported namespace.
+Existing declared attributes and XML-namespace
 attributes such as `xml:lang` are preserved, as are namespace declarations and
 `xsi:schemaLocation`/`xsi:noNamespaceSchemaLocation` metadata. `xsi:type` and
 `xsi:nil` are not supported.
 Local declarations with the same expanded name are resolved in their parent
 context; declarations that remain ambiguous within one parent are refused.
-Imports and external declarations are not supported; ambiguous insertion
-choices are disabled.
+Ambiguous insertion choices are disabled.
 Insertion is unavailable when required content or attributes cannot be
 constructed unambiguously. XML comments, processing instructions and CDATA are
 preserved through save and history. Single-section CDATA text is editable;

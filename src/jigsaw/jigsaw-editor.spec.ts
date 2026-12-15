@@ -560,7 +560,7 @@ describe('Jigsaw editor regressions', () => {
     expect(() => load(make('<xs:extension base="base"><xs:attributeGroup ref="x"/></xs:extension>')))
       .toThrow("Attribute group 'x' not found");
     expect(() => load(make('<xs:extension base="base"><xs:sequence><xs:any/></xs:sequence></xs:extension>')))
-      .toThrow("Unsupported schema particle 'xs:any'");
+      .toThrow('Unsupported schema wildcard');
     expect(() => load(make('<xs:extension base="base"><xs:attribute ref="missing"/></xs:extension>')))
       .toThrow("Schema attribute reference 'missing' not found");
     expect(() => load(make('<xs:extension base="base"><xs:attribute name="x" use="prohibited"/></xs:extension>')))

@@ -59,6 +59,44 @@ describe('document schema validation', () => {
     expect(() => check(xsd, '<p><bold><unknown/></bold></p>')).toThrow(/child/i);
   });
 
+  it('validates named model group references, including nested groups and occurrences', () => {
+    const xsd = schema(`
+      <xs:group name="pair"><xs:sequence><xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string"/></xs:sequence></xs:group>
+      <xs:group name="items"><xs:choice><xs:group ref="t:pair"/><xs:element name="c" type="xs:string"/></xs:choice></xs:group>
+      <xs:element name="doc"><xs:complexType><xs:group ref="t:items" minOccurs="1" maxOccurs="2"/></xs:complexType></xs:element>`,
+    'targetNamespace="urn:test" xmlns:t="urn:test" elementFormDefault="qualified"');
+    const doc = (body: string) => `<t:doc xmlns:t="urn:test">${body}</t:doc>`;
+    expect(() => check(xsd, doc('<t:a/><t:b/><t:c/>'))).not.toThrow();
+    expect(() => check(xsd, doc('<t:c/><t:a/><t:b/>'))).not.toThrow();
+    expect(() => check(xsd, doc(''))).toThrow();
+    expect(() => check(xsd, doc('<t:b/><t:a/>'))).toThrow();
+    expect(() => check(xsd, doc('<t:c/><t:c/><t:c/>'))).toThrow();
+  });
+
+  it.each([
+    '<xs:group name="A"><xs:sequence><xs:group ref="A"/></xs:sequence></xs:group>',
+    '<xs:group name="A"><xs:choice><xs:group ref="B"/></xs:choice></xs:group><xs:group name="B"><xs:sequence><xs:group ref="A"/></xs:sequence></xs:group>',
+    '<xs:group name="A"><xs:sequence><xs:group ref="missing"/></xs:sequence></xs:group>',
+    '<xs:group name="A"/><xs:group name="A"/>',
+    '<xs:group name="A"><xs:sequence/><xs:choice/></xs:group>',
+    '<xs:group name="A"><xs:sequence minOccurs="0"/></xs:group>',
+    '<xs:group name="A"><xs:sequence><xs:group ref="A" name="invalid"/></xs:sequence></xs:group>',
+  ])('rejects invalid model group declarations: %s', body => {
+    expect(() => check(schema(`${body}<xs:element name="doc" type="xs:string"/>`), '<doc/>')).toThrow();
+  });
+
+  it('refuses wildcard-bearing elements rather than treating their content as unconstrained', () => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element ref="foreign" minOccurs="0"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="foreign"><xs:complexType mixed="true"><xs:sequence>
+        <xs:any processContents="skip" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc/>')).not.toThrow();
+    expect(() => check(xsd, '<doc><foreign/></doc>')).toThrow(/unsupported.*wildcard/i);
+    expect(() => check(xsd, '<doc><foreign><arbitrary/></foreign></doc>')).toThrow(/unsupported.*wildcard/i);
+  });
+
   it('resolves nested attribute groups in complex and simple content with their original namespaces', () => {
     const xsd = schema(`
       <xs:attributeGroup name="common"><xs:attribute name="id" type="xs:positiveInteger" use="required"/></xs:attributeGroup>
@@ -202,16 +240,38 @@ describe('simple types', () => {
       expect(() => check(xsd, `<doc flag="${value}"/>`)).toThrow(/boolean/);
     }
     expect(() => check(xsd, '<doc/>')).toThrow(/required/);
-    for (const constraint of ['default="true"', 'fixed="false"']) {
-      const restricted = schema(`<xs:element name="doc"><xs:complexType>
-        <xs:attribute name="flag" type="xs:boolean" ${constraint}/>
+    const defaulted = schema(`<xs:element name="doc"><xs:complexType>
+      <xs:attribute name="flag" type="xs:boolean" default="true"/>
       </xs:complexType></xs:element>`);
-      expect(() => check(restricted, '<doc/>')).toThrow(/fixed\/default/i);
-    }
+    expect(() => check(defaulted, '<doc/>')).not.toThrow();
+    expect(() => check(defaulted, '<doc flag="false"/>')).not.toThrow();
+    expect(() => check(defaulted, '<doc flag="invalid"/>')).toThrow(/boolean/);
+    const fixed = schema(`<xs:element name="doc"><xs:complexType>
+      <xs:attribute name="flag" type="xs:boolean" fixed="false"/>
+      </xs:complexType></xs:element>`);
+    expect(() => check(fixed, '<doc/>')).toThrow(/fixed/i);
     const facets = schema(`<xs:element name="doc"><xs:complexType><xs:attribute name="flag">
       <xs:simpleType><xs:restriction base="xs:boolean"><xs:enumeration value="true"/></xs:restriction></xs:simpleType>
       </xs:attribute></xs:complexType></xs:element>`);
     expect(() => check(facets, '<doc flag="true"/>')).toThrow(/unsupported boolean facet/i);
+  });
+
+  it('validates XML name types, language unions and document-wide IDs', () => {
+    const xsd = schema(`<xs:simpleType name="Lang"><xs:union memberTypes="xs:language">
+        <xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value=""/></xs:restriction></xs:simpleType>
+      </xs:union></xs:simpleType>
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="item" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
+          <xs:attribute name="id" type="xs:ID" use="required"/>
+          <xs:attribute name="token" type="xs:NMTOKEN"/>
+          <xs:attribute name="lang" type="Lang"/>
+        </xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc><item id="café" token="a:b" lang="en-US"/><item id="other" lang=""/></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc><item id="1bad"/></doc>')).toThrow(/NCName/i);
+    expect(() => check(xsd, '<doc><item id="a" token="bad token"/></doc>')).toThrow(/NMTOKEN/i);
+    expect(() => check(xsd, '<doc><item id="a" lang="en_US"/></doc>')).toThrow(/union/i);
+    expect(() => check(xsd, '<doc><item id="same"/><item id="same"/></doc>')).toThrow(/duplicate.*ID/i);
   });
 
   it.each([

@@ -14,7 +14,7 @@ for (const processor of ['fallback', 'native'] as const) {
     const emptyParagraph = page.locator('.jigsaw-content .section').first().locator('p').last();
     await expect(emptyParagraph).toHaveAttribute('contenteditable', 'true');
     await expect(emptyParagraph).toBeEmpty();
-    await emptyParagraph.focus();
+    await emptyParagraph.click();
     await page.keyboard.type('A');
     await expect(emptyParagraph).toHaveText('A');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();

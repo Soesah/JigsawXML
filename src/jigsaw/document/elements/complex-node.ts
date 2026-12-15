@@ -9,8 +9,10 @@ import { UUIDUtil } from '../../util/uuid.util';
 import { SchemaElement } from '../../schema/definition/schema-element';
 import { SchemaType } from '../../schema/definition/schema-definition';
 import { validateSimpleValue } from '../../schema/definition/schema-simple-type';
+import { hasDuplicateIds } from '../id-validation';
 import {
   isSchemaElementOccurance,
+  hasUnsupportedContent,
   SchemaContentTypes,
   SchemaComplexType,
   SchemaComplexTypeStructure,
@@ -124,14 +126,19 @@ export class ComplexNode extends ComplexNodeBase {
   }
 
   public acceptsChildren(children: ComplexNodes[]): boolean {
+    if (hasDuplicateIds(this, undefined, children)) return false;
     const names = children.filter(isElement).map((child) => child.schema);
     if (this.schema.simpleType) {
       return !names.length && validateSimpleValue(children.filter(isText).map((child) => child.value).join(''),
         this.schema.simpleType) === null;
     }
     const type = this.schema.complexType;
+    if (hasUnsupportedContent(type)) return false;
     if (!type || type.type === SchemaContentTypes.Empty) return names.length === 0;
+    const cache = new Map<SchemaComplexTypeStructure, Map<number, Set<number>>>();
     const match = (item: SchemaComplexTypeStructure, start: number): Set<number> => {
+      const cached = cache.get(item)?.get(start);
+      if (cached) return cached;
       const min = item.min;
       const max = Math.min(item.max, names.length + min + 1);
       let positions = new Set([start]);
@@ -152,6 +159,8 @@ export class ComplexNode extends ComplexNodeBase {
         if (count >= min && [...next].every((position) => positions.has(position))) break;
         positions = next;
       }
+      if (!cache.has(item)) cache.set(item, new Map());
+      cache.get(item)!.set(start, accepted);
       return accepted;
     };
     const matchOnce = (group: SchemaComplexType, start: number): Set<number> => {

@@ -3,6 +3,7 @@ import { SchemaAttributeUse, SchemaType } from './definition/schema-definition';
 import { SchemaElement } from './definition/schema-element';
 import { validateSimpleValue } from './definition/schema-simple-type';
 import { SchemaDocument } from './schema-document';
+import { hasUnsupportedContent } from './definition/schema-complex-type';
 
 const XMLNS = 'http://www.w3.org/2000/xmlns/';
 const XML = 'http://www.w3.org/XML/1998/namespace';
@@ -23,7 +24,11 @@ export function validateDocument(document: Document, schema: SchemaDocument): vo
 /** Validates an element subtree against its declaration in the supported XSD subset. */
 export function validateElement(root: Element, schema: SchemaDocument, definition?: SchemaElement): void {
   if (schema.validationIssues.length) throw new Error(schema.validationIssues[0]);
+  const ids = new Set<string>();
   const validate = (node: Element, definition: SchemaElement): void => {
+    if (hasUnsupportedContent(definition.complexType)) {
+      throw new Error(`Unsupported schema wildcard on '${node.nodeName}'`);
+    }
     for (const attribute of definition.attributes) {
       if (attribute.unsupportedReason && !attribute.simpleType) {
         throw new Error(`Unsupported attribute '${attribute.name}': ${attribute.unsupportedReason}`);
@@ -34,16 +39,21 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
     }
     for (const attribute of Array.from(node.attributes)) {
       if (attribute.namespaceURI === XMLNS ||
-        (attribute.namespaceURI === XML && attribute.localName === 'lang') ||
         (attribute.namespaceURI === XSI && ['schemaLocation', 'noNamespaceSchemaLocation'].includes(attribute.localName))) continue;
       const def = definition.attributes.find((candidate) =>
         candidate.name === attribute.localName && candidate.namespaceURI === attribute.namespaceURI);
+      if (!def && attribute.namespaceURI === XML && attribute.localName === 'lang') continue;
       if (!def) throw new Error(`Unknown attribute '${attribute.name}' on '${node.nodeName}'`);
       const type = def.simpleType ?? (def.type === SchemaType.String || def.type === SchemaType.Number
         ? { type: def.type, restrictions: [] } : undefined);
       if (!type) throw new Error(`Unsupported type for attribute '${attribute.name}'`);
       const error = validateSimpleValue(attribute.value, type);
       if (error) throw new Error(`Attribute '${attribute.name}' ${error}`);
+      if (type.lexical === 'ID') {
+        const id = attribute.value.replace(/[ \t\r\n]+/g, ' ').trim();
+        if (ids.has(id)) throw new Error(`Duplicate XML ID '${id}'`);
+        ids.add(id);
+      }
     }
 
     const children = Array.from(node.children);

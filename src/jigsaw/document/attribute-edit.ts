@@ -4,6 +4,7 @@ import { SchemaAttribute } from '../schema/definition/schema-attribute';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
 import { validateSimpleValue } from '../schema/definition/schema-simple-type';
 import { NodeConfiguration, ResolvedValues, validateConfiguredValue } from '../node-config/node-configuration';
+import { hasDuplicateIds } from './id-validation';
 
 const XML = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS = 'http://www.w3.org/2000/xmlns/';
@@ -189,5 +190,6 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[], con
     else attributes.push(replacement);
     changed = true;
   }
+  if (changed && hasDuplicateIds(node, attributes)) return { error: 'XML ID values must be unique.' };
   return { attributes, changed };
 }

@@ -13,7 +13,7 @@ export interface ResolvedSchemas {
 export async function resolveSchemaResources(source: string, base: string, trustedOrigin: string,
   headers: Headers, signal: AbortSignal, supplied: Readonly<Record<string, string>>): Promise<ResolvedSchemas | null> {
   const first = parseXMLDocument(source);
-  const isDirective = (element: Element) => element.namespaceURI === XSD && ['include', 'import'].includes(element.localName);
+  const isDirective = (element: Element) => element.namespaceURI === XSD && ['include', 'import', 'redefine'].includes(element.localName);
   if (![...first.documentElement.children].some(isDirective)) return null;
   const schemas = new Map<Namespace, Document>();
   const imports = new Map<Namespace, Set<Namespace>>();
@@ -21,6 +21,20 @@ export async function resolveSchemaResources(source: string, base: string, trust
   const form = (root: Element, name: string) => root.getAttribute(name) || 'unqualified';
   const rootURL = new URL(base);
   rootURL.hash = '';
+  let redefinitionId = 0;
+
+  const copyDeclaration = (combined: Document, child: Element): Element => {
+    const copy = combined.importNode(child, true);
+    for (let ancestor = child.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      for (const attribute of [...ancestor.attributes]) {
+        if (attribute.namespaceURI === XMLNS && !copy.hasAttributeNS(XMLNS, attribute.localName)) {
+          copy.setAttributeNS(XMLNS, attribute.name, attribute.value);
+        }
+      }
+    }
+    if (!child.lookupNamespaceURI(null) && !copy.hasAttribute('xmlns')) copy.setAttributeNS(XMLNS, 'xmlns', '');
+    return copy;
+  };
 
   const visit = async (document: Document, url: string, stack: Set<string>, expected?: { kind: string; namespace: Namespace }) => {
     const root = document.documentElement;
@@ -40,19 +54,13 @@ export async function resolveSchemaResources(source: string, base: string, trust
       imports.set(namespace, new Set());
     }
     if (['elementFormDefault', 'attributeFormDefault'].some(name =>
-      !['qualified', 'unqualified'].includes(form(root, name)) || form(root, name) !== form(combined!.documentElement, name))) {
+      !['qualified', 'unqualified'].includes(form(root, name)) ||
+      (namespace !== null && form(root, name) !== form(combined!.documentElement, name)))) {
       throw new Error('Schemas in the same namespace must have matching form defaults.');
     }
     for (const child of [...root.children]) {
       if (!isDirective(child)) {
-        const copy = combined.importNode(child, true);
-        for (const attribute of [...root.attributes]) {
-          if (attribute.namespaceURI === XMLNS && !copy.hasAttributeNS(XMLNS, attribute.localName)) {
-            copy.setAttributeNS(XMLNS, attribute.name, attribute.value);
-          }
-        }
-        if (!root.lookupNamespaceURI(null) && !copy.hasAttribute('xmlns')) copy.setAttributeNS(XMLNS, 'xmlns', '');
-        combined.documentElement.append(copy);
+        combined.documentElement.append(copyDeclaration(combined, child));
         continue;
       }
       const kind = child.localName;
@@ -60,10 +68,11 @@ export async function resolveSchemaResources(source: string, base: string, trust
       if (child.hasAttributeNS('http://www.w3.org/XML/1998/namespace', 'base')) throw new Error('Schema xml:base is not supported.');
       if (!location || [...child.attributes].some(attribute => attribute.namespaceURI === null &&
           !(kind === 'import' ? ['schemaLocation', 'namespace', 'id'] : ['schemaLocation', 'id']).includes(attribute.name)) ||
-          [...child.children].some(node => node.namespaceURI !== XSD || node.localName !== 'annotation')) {
+          [...child.children].some(node => node.namespaceURI !== XSD ||
+            !(kind === 'redefine' ? ['annotation', 'group', 'attributeGroup'] : ['annotation']).includes(node.localName))) {
         throw new Error(`Invalid schema ${kind}.`);
       }
-      const importedNamespace = kind === 'include' ? namespace : child.getAttribute('namespace') || null;
+      const importedNamespace = kind !== 'import' ? namespace : child.getAttribute('namespace') || null;
       if (kind === 'import') {
         if (importedNamespace === namespace) throw new Error('A schema import must specify a different namespace.');
         imports.get(namespace)!.add(importedNamespace);
@@ -75,6 +84,7 @@ export async function resolveSchemaResources(source: string, base: string, trust
       const key = target.href;
       if (stack.has(key)) throw new Error('Circular schema references are not supported.');
       if (seen.has(key)) {
+        if (kind === 'redefine') throw new Error('Redefining an already included schema is not supported.');
         const previous = seen.get(key)!;
         if (previous.namespace !== importedNamespace) throw new Error(`Schema ${kind} has an unexpected target namespace.`);
         if (Object.prototype.hasOwnProperty.call(supplied, location) && supplied[location] !== previous.text) {
@@ -86,8 +96,43 @@ export async function resolveSchemaResources(source: string, base: string, trust
       const text = Object.prototype.hasOwnProperty.call(supplied, location) ? supplied[location] :
         await loadResource('schema', key, url, headers, signal, trustedOrigin);
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      await visit(parseXMLDocument(text), key, new Set([...stack, key]), { kind, namespace: importedNamespace });
+      const referenced = parseXMLDocument(text);
+      if (kind === 'redefine' && [...referenced.documentElement.children].some(isDirective)) {
+        throw new Error('Redefining a schema with dependencies is not supported.');
+      }
+      await visit(referenced, key, new Set([...stack, key]), { kind, namespace: importedNamespace });
       seen.set(key, { namespace: importedNamespace, text });
+      if (kind === 'redefine') {
+        for (const declaration of [...child.children].filter(element => element.localName !== 'annotation')) {
+          const name = declaration.getAttribute('name');
+          const originals = [...referenced.documentElement.children].filter(element =>
+            element.namespaceURI === XSD && element.localName === declaration.localName && element.getAttribute('name') === name);
+          const targets = [...combined.documentElement.children].filter(element =>
+            element.namespaceURI === XSD && element.localName === declaration.localName && element.getAttribute('name') === name);
+          if (!name || originals.length !== 1 || targets.length !== 1) throw new Error('Invalid schema redefinition target.');
+          const replacement = copyDeclaration(combined, declaration);
+          const refs = [...replacement.getElementsByTagNameNS(XSD, declaration.localName)].filter(element => {
+            const ref = element.getAttribute('ref');
+            if (!ref) return false;
+            const parts = ref.split(':');
+            return parts.length <= 2 && parts.every(Boolean) && parts.at(-1) === name &&
+              (element.lookupNamespaceURI(parts.length === 2 ? parts[0] : null) || null) === namespace;
+          });
+          if (refs.length !== 1 ||
+              (declaration.localName === 'attributeGroup' && refs[0].parentElement !== replacement) ||
+              (declaration.localName === 'group' && (refs[0].parentElement?.parentElement !== replacement ||
+                !['sequence', 'choice'].includes(refs[0].parentElement?.localName ?? '') ||
+                !['1', null].includes(refs[0].getAttribute('minOccurs')) ||
+                !['1', null].includes(refs[0].getAttribute('maxOccurs'))))) {
+            throw new Error('Unsupported schema redefinition.');
+          }
+          const originalName = `__jigsaw_redefined_${++redefinitionId}_${name}`;
+          const ref = refs[0].getAttribute('ref')!;
+          refs[0].setAttribute('ref', ref.includes(':') ? `${ref.split(':')[0]}:${originalName}` : originalName);
+          targets[0].setAttribute('name', originalName);
+          combined.documentElement.append(replacement);
+        }
+      }
     }
   };
   await visit(first, rootURL.href, new Set([rootURL.href]));

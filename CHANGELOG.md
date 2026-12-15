@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Updated the DITA topic demo to use the official OASIS 1.3 Base grammar, adding named model groups, limited group redefinition, optional attribute defaults, XML name types and ID uniqueness checks; wildcard content remains unsupported.
 - Added an article-styled DITA topic demo with an explicitly limited, independently authored example schema.
 - Removed the unused experimental `schema2` implementation and its tests.
 - Extended adjacent-block drag selection and editing to compatible mapped text blocks such as recipe steps, preserving separator whitespace.
