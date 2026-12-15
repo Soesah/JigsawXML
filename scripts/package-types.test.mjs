@@ -18,7 +18,7 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
     verifyPackage(manifest, packed);
     writeFileSync(join(dir, 'consumer.ts'), `
       import { JigsawXML, JigsawElement, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration,
-        type TranslationCatalog, type TranslationKey } from '@soesah/jigsaw-xml';
+        type TranslationCatalog, type TranslationKey, type ChangeHook } from '@soesah/jigsaw-xml';
       const editor: JigsawXML = document.createElement('jigsaw-xml');
       const legacy: JigsawElement = editor;
       editor.xml = '<doc/>';
@@ -34,6 +34,11 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
       const translations: TranslationCatalog = { 'nl-BE': { messages: { [key]: 'Bewaren' } } };
       editor.translations = translations;
       editor.locale = 'nl-BE';
+      const hook: ChangeHook = {
+        element: { name: 'doc' }, child: { name: 'title' },
+        apply: ({ before, after }) => [{ type: 'setAttribute', name: 'slug', value: after.child.text }],
+      };
+      editor.changeHooks = [hook];
       // @ts-expect-error Unknown translation keys are not supported.
       const invalidTranslations: TranslationCatalog = { nl: { messages: { nonExistingKey: 'Ongeldig' } } };
       editor.requestHeaders = { 'X-Editor-Test': 'typed-consumer' };

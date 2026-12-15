@@ -15,6 +15,7 @@ declare global {
     harness: Harness;
     hadNativeXslt: boolean;
     xsltPolyfillInstalled?: boolean;
+    hookCalls?: number;
   }
 }
 
@@ -95,6 +96,90 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.goto('/e2e/fixture.html');
       test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
         'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    });
+
+    test('applies host-derived readonly attributes atomically with text edits', async ({ localPage: page }) => {
+      await mount(page);
+      await page.locator('jigsaw-xml').evaluate(element => {
+        window.hookCalls = 0;
+        (element as JigsawXML).changeHooks = [{
+          element: { name: 'recipe' }, child: { name: 'title' },
+          apply: ({ before, after }) => {
+            window.hookCalls!++;
+            if (!Object.isFrozen(before) || !Object.isFrozen(before.element.attributes) ||
+                !Object.isFrozen(after.child)) throw new Error('Snapshots must be immutable.');
+            return [{ type: 'setAttribute', name: 'slug', value: after.child.text.toLowerCase().replace(/ /g, '-') }];
+          },
+        }];
+      });
+      const title = page.locator('.jigsaw-content h2');
+      await selectText(title, 0, 'Tomato soup'.length);
+      await page.keyboard.insertText('New title');
+      await expect(title).toHaveText('New title');
+      await expect(title).toBeFocused();
+      expect(await title.evaluate(element => {
+        const range = document.getSelection()!.getRangeAt(0);
+        const prefix = range.cloneRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        return [range.collapsed, prefix.toString()];
+      })).toEqual([true, 'New title']);
+      expect(await save(page)).toContain('slug="new-title"');
+      expect(await page.evaluate(() => window.hookCalls)).toBe(1);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('slug="tomato-soup"');
+      await expect(title).toHaveText('Tomato soup');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('slug="new-title"');
+      expect(await page.evaluate(() => window.hookCalls)).toBe(1);
+      await selectText(title, 0, 'New title'.length);
+      await page.locator('jigsaw-xml').evaluate(element => {
+        (element as JigsawXML).changeHooks = [{
+          element: { name: 'recipe' }, child: { name: 'title' },
+          apply: () => [{ type: 'setAttribute', name: 'category_id', value: 'invalid' }],
+        }];
+      });
+      await page.keyboard.insertText('Rejected');
+      await expect(title).toHaveText('New title');
+      expect(await save(page)).toContain('slug="new-title"');
+      expect(await page.evaluate(() => window.harness.errors.at(-1)))
+        .toMatchObject({ phase: 'edit', message: expect.stringContaining('Change hook failed:') });
+    });
+
+    test('defers host-derived updates until synthetic composition completes', async ({ localPage: page }) => {
+      await mount(page);
+      await page.locator('jigsaw-xml').evaluate(element => {
+        window.hookCalls = 0;
+        (element as JigsawXML).changeHooks = [{
+          element: { name: 'recipe' }, child: { name: 'title' },
+          apply: ({ after }) => {
+            window.hookCalls!++;
+            return [{ type: 'setAttribute', name: 'slug', value: after.child.text }];
+          },
+        }];
+      });
+      const title = page.locator('.jigsaw-content h2');
+      await selectText(title, 0, 'Tomato soup'.length);
+      await title.evaluate(element => {
+        element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        element.dispatchEvent(new InputEvent('beforeinput', {
+          inputType: 'insertCompositionText', data: '字', isComposing: true, bubbles: true, cancelable: true,
+        }));
+        element.textContent = '字';
+        document.getSelection()!.collapse(element.firstChild!, 1);
+        element.dispatchEvent(new InputEvent('input', {
+          inputType: 'insertCompositionText', data: '字', isComposing: true, bubbles: true,
+        }));
+        if (!element.isConnected || window.hookCalls !== 0) throw new Error('Composition was interrupted');
+        element.dispatchEvent(new CompositionEvent('compositionend', { data: '字', bubbles: true }));
+      });
+      await expect(title).toHaveText('字');
+      expect(await save(page)).toContain('slug="字"');
+      expect(await page.evaluate(() => window.hookCalls)).toBe(1);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('slug="tomato-soup"');
+      await expect(title).toHaveText('Tomato soup');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
     test('backspacing the last character removes an otherwise empty item and selects the previous rendered field', async ({ localPage: page }) => {

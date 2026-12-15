@@ -233,6 +233,51 @@ For TypeScript consumers, the element class and event map are exported as
 `JigsawXML` and `JigsawXMLEventMap`. The former `JigsawElement` and
 `JigsawElementEventMap` exports remain as deprecated aliases.
 
+### Host change hooks
+
+Assign `changeHooks` to an array of synchronous callbacks. Each hook matches
+an element and its **direct child** by local name and optional `namespaceURI`
+(omitted means no namespace). It runs when an existing matching child's text,
+including descendant text, changes in an accepted edit:
+
+```js
+editor.changeHooks = [{
+  element: { name: 'recipe' },
+  child: { name: 'title' },
+  apply: ({ before, after }) => {
+    const slug = before.element.attributes.find(a => a.name === 'slug' && a.namespaceURI === null);
+    const slugify = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!slug || slug.value !== slugify(before.child.text)) return [];
+    return [{ type: 'setAttribute', name: 'slug', value: slugify(after.child.text) }];
+  },
+}];
+```
+
+`before` and `after` are deeply frozen snapshots with `element.name`,
+`element.namespaceURI`, `element.attributes` (expanded names and values), and
+`child.name`, `child.namespaceURI`, `child.text`. Both reflect the primary edit
+before any derived operations. Return an array of `setAttribute` operations
+(`name`, optional `namespaceURI`, `value`) or `removeAttribute` operations
+(`name`, optional `namespaceURI`) targeting the matching element. Empty arrays
+do nothing. Types `ChangeHook`, `ChangeSnapshot` and `ChangeOperation` are
+exported. Reassign `changeHooks` to change callbacks without reinitializing the
+editor; `[]` clears them.
+
+The primary edit and all returned operations are checked against supported
+schema and configured value constraints before committing as one undoable
+action. Operations may update editor-hidden or read-only attributes: those
+settings restrict user editing, not host code. Unknown or unsupported
+attributes, duplicate updates to the same attribute, invalid values, invalid
+output or thrown errors reject the entire edit through the `error` event
+(`phase: 'edit'`). Full XSD validation is not available. Hooks do not run on
+initialization, undo/redo, their own operations, or when the matched element or
+child is inserted, removed or replaced; reentrant edits are rejected.
+
+The demo follows the example above: it changes the slug only when the existing
+slug equals the slugified **previous** title. An independently chosen slug is
+left alone; equality cannot distinguish an intentional identical custom slug.
+
 ### Interface language
 
 The editor defaults to English and includes Dutch. Set the per-instance

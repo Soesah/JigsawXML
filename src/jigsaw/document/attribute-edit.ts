@@ -32,7 +32,7 @@ export interface AttributeValue {
   value: string;
 }
 
-export function attributeFields(node: ComplexNode, config?: NodeConfiguration): AttributeField[] {
+export function attributeFields(node: ComplexNode, config?: NodeConfiguration, hostEdit = false): AttributeField[] {
   const fields: AttributeField[] = [];
   const seen = new Set<string>();
   const add = (schema: SchemaAttribute, existing?: ComplexAttribute, extraReason: string | null = null) => {
@@ -42,7 +42,7 @@ export function attributeFields(node: ComplexNode, config?: NodeConfiguration): 
     const access = config?.getAttributeAccess(node.name, node.namespaceURI, schema.name, schema.namespaceURI);
     const reason = extraReason ?? schema.unsupportedReason ??
       (schema.type === SchemaType.Complex ? 'This attribute type is not supported for editing.' : null) ??
-      (access?.hidden || access?.readOnly ? 'This attribute is read-only in the editor configuration.' : null);
+      (!hostEdit && (access?.hidden || access?.readOnly) ? 'This attribute is read-only in the editor configuration.' : null);
     fields.push({
       name: schema.name, namespaceURI: schema.namespaceURI,
       qualifiedName: existing?.name ?? (schema.namespaceURI === XML ? `xml:${schema.name}` : schema.name),
@@ -98,15 +98,15 @@ export function initialAttributeValue(node: ComplexNode, field: AttributeField):
     !validateConfiguredValue(field.valueOptions, candidate, field.type));
 }
 
-export function buildAttributes(node: ComplexNode, values: AttributeValue[], config?: NodeConfiguration):
+export function buildAttributes(node: ComplexNode, values: AttributeValue[], config?: NodeConfiguration, hostEdit = false):
   { attributes: ComplexAttribute[]; changed: boolean } | { error: string } {
-  const fields = attributeFields(node, config);
+  const fields = attributeFields(node, config, hostEdit);
   if (!fields.some((field) => field.namespaceURI === XML && field.name === 'lang') &&
       values.some((value) => value.namespaceURI === XML && value.name === 'lang')) {
     const access = config?.getAttributeAccess(node.name, node.namespaceURI, 'lang', XML);
     fields.push({
       name: 'lang', namespaceURI: XML, qualifiedName: 'xml:lang', required: false,
-      editable: !access?.hidden && !access?.readOnly, hidden: !!access?.hidden, readOnly: !!access?.readOnly,
+      editable: hostEdit || (!access?.hidden && !access?.readOnly), hidden: !!access?.hidden, readOnly: !!access?.readOnly,
       reason: access?.hidden || access?.readOnly ? 'This attribute is read-only in the editor configuration.' : null,
       type: SchemaType.String, present: false, value: '',
     });

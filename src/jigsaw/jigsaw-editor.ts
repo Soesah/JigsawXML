@@ -28,6 +28,7 @@ import { parseXMLDocument } from './util/dom.util';
 import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
 import { validateDocument } from './schema/schema-validation';
 import { validateSimpleValue } from './schema/definition/schema-simple-type';
+import { ChangeHook, ChangeOperation, ChangeSnapshot, ExpandedName, normalizeChangeHooks } from './change-hook';
 
 export interface JigsawDocuments {
   xml: string;
@@ -90,7 +91,17 @@ export class JigsawEditor extends EventEmitter {
   private composing = false;
   private compositionElement: HTMLElement | null = null;
   private inlineBoundary: { parentId: string; id: string; side: 'before' | 'after' } | null = null;
+  private hookFailure = false;
   private textMatches = new WeakMap<TextSearchMatch, TextMatchContext>();
+  private hooks: readonly ChangeHook[] = [];
+  private runningHooks = false;
+
+  get changeHookFailed(): boolean { return this.hookFailure; }
+  get changeHooks(): readonly ChangeHook[] { return this.hooks ?? []; }
+  set changeHooks(value: readonly ChangeHook[]) {
+    if (this.runningHooks) throw new Error('Change hooks cannot be replaced while running.');
+    this.hooks = normalizeChangeHooks(value);
+  }
 
   constructor(documents: JigsawDocuments);
   constructor(file: string, stylesheet: string, schema: string, config: string);
@@ -144,6 +155,7 @@ export class JigsawEditor extends EventEmitter {
 
   public handleDomEvent(evt: KeyboardEvent) {
     if (evt.defaultPrevented || evt.isComposing || evt.keyCode === 229 || this.composing) return;
+    this.hookFailure = false;
     const el = evt.currentTarget as HTMLElement;
     if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.isComposing) {
       const key = evt.key.toLowerCase();
@@ -199,8 +211,8 @@ export class JigsawEditor extends EventEmitter {
       if (target.textContent !== this.textValue(candidate)) break;
       if (key === KeyUtil.EnterKey) {
         prefix.setEnd(range.endContainer, range.endOffset);
-        if (this.splitTextNode(candidate, offset, prefix.toString().length)) return;
-        if (target === el && this.splitConfiguredItem(candidate, offset, prefix.toString().length)) return;
+        if (this.splitTextNode(candidate, offset, prefix.toString().length) || this.hookFailure) return;
+        if (target === el && (this.splitConfiguredItem(candidate, offset, prefix.toString().length) || this.hookFailure)) return;
       } else {
         const previous = key === KeyUtil.BackspaceKey;
         if (offset !== (previous ? 0 : this.textValue(candidate).length)) return;
@@ -208,11 +220,13 @@ export class JigsawEditor extends EventEmitter {
           evt.preventDefault();
           return;
         }
+        if (this.hookFailure) { evt.preventDefault(); return; }
         if (previous && candidate === node && !this.textValue(candidate) &&
             this.removeEmptyContainer(candidate, el, this.snapshot())) {
           evt.preventDefault();
           return;
         }
+        if (this.hookFailure) { evt.preventDefault(); return; }
       }
       target = target.parentElement?.closest('[data-editor-node-id]') ?? null;
     }
@@ -234,6 +248,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private commitInput(el: HTMLElement, inputType: string): void {
+    this.hookFailure = false;
     const id = el.getAttribute('data-editor-node-id');
     if (!id) return;
     const node = this.document.getComplexNode(id);
@@ -282,6 +297,12 @@ export class JigsawEditor extends EventEmitter {
         this.removeEmptyContainer(node, el, this.pendingInput ?? this.snapshot())) {
       return;
     }
+    if (this.hookFailure) {
+      const selection = this.pendingInput?.selection ?? { id, offset: 0 };
+      this.pendingInput = null;
+      this.emit('changedDocument', selection);
+      return;
+    }
     for (const update of updates) {
       const value = update.children.map((child) => typeof child === 'string' ? child : this.textValue(child)).join('');
       const error = this.nodeValueError(update.node, value);
@@ -303,29 +324,44 @@ export class JigsawEditor extends EventEmitter {
       this.pendingInput = null;
       return;
     }
+    const applyUpdates = (root: ComplexNode) => {
+      updates.forEach((update) => {
+        const current = root.getComplexNode(update.node.uuid)!;
+        const existing = current.childNodes.filter(isText);
+        let index = 0;
+        const children: ComplexNodes[] = update.children.map((child) => {
+          if (typeof child !== 'string') return root.getComplexNode(child.uuid)!;
+          const text = existing[index++] ?? new ComplexText('', current, 0);
+          text.value = child;
+          return text;
+        });
+        if (!children.length && existing.length === 1 && existing[0].cdata) {
+          existing[0].value = '';
+          children.push(existing[0]);
+        }
+        current.setChildNodes(children);
+      });
+    };
+    const derived = this.prepareChangeHooks(applyUpdates);
+    if ('error' in derived) {
+      const selection = this.pendingInput?.selection ?? { id, offset: 0 };
+      this.pendingInput = null;
+      this.emit('changedDocument', selection);
+      this.emit('editError', derived.error);
+      return;
+    }
+    const selection = derived.changes.length ? this.captureSelection() : null;
     this.recordHistory(this.pendingInput ?? this.snapshot());
     this.pendingInput = null;
-    const command = new EditTextCommand();
-    updates.forEach((update) => {
-      const existing = update.node.childNodes.filter(isText);
-      let index = 0;
-      const children: ComplexNodes[] = update.children.map((child) => {
-        if (typeof child !== 'string') return child;
-        const text = existing[index++] ?? new ComplexText('', update.node, 0);
-        command.execute(text, this.document, child);
-        return text;
-      });
-      if (!children.length && existing.length === 1 && existing[0].cdata) {
-        command.execute(existing[0], this.document, '');
-        children.push(existing[0]);
-      }
-      update.node.setChildNodes(children);
-    });
+    applyUpdates(this.document.root);
+    this.applyChangeHooks(derived.changes);
     this.emit('editError', null);
+    if (derived.changes.length) this.emit('changedDocument', selection ?? { id, offset: 0 });
   }
 
   public handleBeforeInput(evt: InputEvent) {
     evt.stopPropagation();
+    this.hookFailure = false;
     this.inputTarget = null;
     if (this.composing && /^(format|history)/.test(evt.inputType)) return;
     const format: Partial<Record<string, InlineRole>> = {
@@ -364,8 +400,17 @@ export class JigsawEditor extends EventEmitter {
             sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
           const children = [...parent.childNodes];
           children.splice(index, 0, new ComplexText(evt.data, parent, index));
+          const value = evt.data;
+          const derived = this.prepareChangeHooks(root => {
+            const current = root.getComplexNode(parent.uuid)!;
+            const staged = [...current.childNodes];
+            staged.splice(index, 0, new ComplexText(value, current, index));
+            current.setChildNodes(staged);
+          });
+          if ('error' in derived) { this.emit('editError', derived.error); return; }
           this.recordHistory(this.snapshot());
           parent.setChildNodes(children);
+          this.applyChangeHooks(derived.changes);
           this.emit('editError', null);
           this.emit('changedDocument', { id: parent.uuid, offset: offset + evt.data.length });
           return;
@@ -392,6 +437,7 @@ export class JigsawEditor extends EventEmitter {
         evt.preventDefault();
         return;
       }
+      if (this.hookFailure) { evt.preventDefault(); return; }
     }
     this.inputTarget = element;
     if (!this.composing || !this.pendingInput) this.pendingInput = this.snapshot();
@@ -660,13 +706,19 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public applyInline(role: InlineRole): boolean {
+    this.hookFailure = false;
     const plan = this.inlinePlan(role);
     if (!plan) {
       this.emit('editError', 'This formatting is not allowed for the current selection.');
       return false;
     }
+    const derived = this.structuralChangeHooks(root => {
+      this.stageChildren(root.getComplexNode(plan.parent.uuid)!, plan.children);
+    });
+    if (!derived) return false;
     this.recordHistory(this.snapshot());
     plan.parent.setChildNodes(plan.children);
+    this.applyChangeHooks(derived);
     this.inlineBoundary = plan.kind === 'unwrap' && plan.caretBoundary
       ? { parentId: plan.parent.uuid, ...plan.caretBoundary } : null;
     this.emit('editError', null);
@@ -727,11 +779,22 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public convertBlock(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode): boolean {
+    this.hookFailure = false;
     const plan = this.blockPlan(role, context);
     if (!plan) {
       this.emit('editError', 'This block format is not allowed in the current context.');
       return false;
     }
+    const derived = this.structuralChangeHooks(root => {
+      const parent = root.getComplexNode(plan.parent.uuid)!;
+      const replacement = this.cloneNode(plan.replacement, parent);
+      const content = plan.content === plan.replacement ? replacement : replacement.firstElementChild;
+      content.uuid = plan.current.uuid;
+      const siblings = [...parent.childNodes];
+      siblings[plan.current.index] = replacement;
+      parent.setChildNodes(siblings);
+    });
+    if (!derived) return false;
     this.recordHistory(this.snapshot());
     plan.content.uuid = plan.current.uuid;
     plan.content.setChildNodes(plan.current.childNodes);
@@ -739,6 +802,7 @@ export class JigsawEditor extends EventEmitter {
     const siblings = [...plan.parent.childNodes];
     siblings[plan.current.index] = plan.replacement;
     plan.parent.setChildNodes(siblings);
+    this.applyChangeHooks(derived);
     this.emit('editError', null);
     this.emit('changedFocus', plan.content);
     this.emit('changedDocument', { id: plan.content.uuid, offset: 0 });
@@ -759,6 +823,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public insertChild(parent: ComplexNode, name: string): boolean {
+    this.hookFailure = false;
     const current = this.liveNode(parent);
     if (!current) return false;
     parent = current;
@@ -769,8 +834,11 @@ export class JigsawEditor extends EventEmitter {
     if (!child || index === null) return false;
     const children = [...parent.childNodes];
     children.splice(index, 0, child);
+    const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(parent.uuid)!, children));
+    if (!derived) return false;
     this.recordHistory(this.snapshot());
     parent.setChildNodes(children);
+    this.applyChangeHooks(derived);
     this.emit('changedDocument', { id: child.uuid, offset: 0 });
     this.emit('changedFocus', child);
     return true;
@@ -782,13 +850,18 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public removeNode(node: ComplexNode): boolean {
+    this.hookFailure = false;
     const current = this.liveNode(node);
     if (!current) return false;
     node = current;
     const parent = node.parentNode;
     if (!parent || !parent.canRemoveChild(node) || node.hasXMLMetadata) return false;
+    const children = parent.childNodes.filter((child) => child !== node);
+    const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(parent.uuid)!, children));
+    if (!derived) return false;
     this.recordHistory(this.snapshot());
-    parent.setChildNodes(parent.childNodes.filter((child) => child !== node));
+    parent.setChildNodes(children);
+    this.applyChangeHooks(derived);
     this.emit('changedDocument', { id: parent.uuid, offset: 0 });
     this.emit('changedFocus', parent);
     return true;
@@ -796,6 +869,7 @@ export class JigsawEditor extends EventEmitter {
 
   public editAttributes(node: ComplexNode, values: AttributeValue[], original: string, selection: EditorSelection | null,
     afterSelection: EditorSelection | null = selection): string | null {
+    if (this.runningHooks) return 'Reentrant edits are not supported while a change hook is running.';
     const current = this.liveNode(node);
     if (!current || attributeSignature(current) !== original) {
       return 'This element or its attributes have changed. Reopen the panel.';
@@ -839,12 +913,20 @@ export class JigsawEditor extends EventEmitter {
     const error = this.nodeValueError(node, value);
     if (error) return `Element '${node.name}' ${error}.`;
     if (this.textValue(node) === value) return null;
+    const derived = this.prepareChangeHooks(root => {
+      const current = root.getComplexNode(node.uuid)!;
+      const text = current.childNodes.find(isText) ?? new ComplexText('', current, 0);
+      text.value = value;
+      current.setChildNodes([text]);
+    });
+    if ('error' in derived) return derived.error.message;
     const snapshot = this.snapshot();
     snapshot.selection = selection;
     this.recordHistory(snapshot);
     const text = node.childNodes.find(isText) ?? new ComplexText('', node, 0);
     text.value = value;
     node.setChildNodes([text]);
+    this.applyChangeHooks(derived.changes);
     this.emit('editError', null);
     this.emit('changedDocument', { id: node.uuid, offset: value.length });
     return null;
@@ -859,6 +941,120 @@ export class JigsawEditor extends EventEmitter {
     const original = this.document.root.getComplexNode(node.uuid);
     return validateConfiguredValue(this.nodeConfig?.getNodeValues(node.name, node.namespaceURI),
       value, node.schema.valueType, original ? this.textValue(original) : undefined);
+  }
+
+  private prepareChangeHooks(applyPrimary: (root: ComplexNode) => void):
+    { changes: Array<{ id: string; attributes: ComplexAttribute[] }> } | { error: Error } {
+    if (this.runningHooks) return { error: new Error('Change hook failed: reentrant edits are not supported.') };
+    if (!this.hooks?.length) return { changes: [] };
+    const root = this.cloneNode(this.document.root, null);
+    applyPrimary(root);
+    const operations: Array<{ parent: ComplexNode; operation: ChangeOperation }> = [];
+    const matches = (node: ComplexNode, name: ExpandedName) =>
+      node.name.split(':').pop() === name.name && node.namespaceURI === (name.namespaceURI ?? null);
+    const snapshot = (element: ComplexNode, child: ComplexNode): ChangeSnapshot => Object.freeze({
+      element: Object.freeze({
+        name: element.name.split(':').pop()!, namespaceURI: element.namespaceURI,
+        attributes: Object.freeze(element.attributes.map(attribute => Object.freeze({
+          name: attribute.name.split(':').pop()!, namespaceURI: attribute.namespaceURI, value: attribute.value,
+        }))),
+      }),
+      child: Object.freeze({ name: child.name.split(':').pop()!, namespaceURI: child.namespaceURI,
+        text: this.textValue(child) }),
+    });
+    this.runningHooks = true;
+    try {
+      const visit = (before: ComplexNode) => {
+        const after = root.getComplexNode(before.uuid);
+        if (!after) return;
+        for (const child of before.elementChildNodes) {
+          const next = after.elementChildNodes.find(candidate => candidate.uuid === child.uuid);
+          if (next && this.textValue(child) !== this.textValue(next)) {
+            for (const hook of this.hooks) {
+              if (!matches(before, hook.element) || !matches(after, hook.element) ||
+                  !matches(child, hook.child) || !matches(next, hook.child)) continue;
+              const result: unknown = hook.apply(Object.freeze({ before: snapshot(before, child), after: snapshot(after, next) }));
+              if (!Array.isArray(result)) throw new TypeError('A change hook must return an array of operations.');
+              for (const value of result) {
+                if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid change operation.');
+                const operation = value as Record<string, unknown>;
+                if ((operation.type !== 'setAttribute' && operation.type !== 'removeAttribute') ||
+                    typeof operation.name !== 'string' || !operation.name || operation.name.includes(':') ||
+                    (operation.namespaceURI !== undefined && operation.namespaceURI !== null &&
+                      (typeof operation.namespaceURI !== 'string' || !operation.namespaceURI)) ||
+                    (operation.type === 'setAttribute' && typeof operation.value !== 'string') ||
+                    Object.keys(operation).some(key => !['type', 'name', 'namespaceURI', 'value'].includes(key)) ||
+                    (operation.type === 'removeAttribute' && 'value' in operation)) {
+                  throw new TypeError('Invalid change operation.');
+                }
+                if (operation.type === 'setAttribute') {
+                  if (typeof operation.value !== 'string') throw new TypeError('Invalid change operation.');
+                  operations.push({ parent: after, operation: { type: 'setAttribute', name: operation.name,
+                    namespaceURI: operation.namespaceURI, value: operation.value } });
+                } else {
+                  operations.push({ parent: after, operation: { type: 'removeAttribute', name: operation.name,
+                    namespaceURI: operation.namespaceURI } });
+                }
+              }
+            }
+          }
+          visit(child);
+        }
+      };
+      visit(this.document.root);
+      const seen = new Set<string>();
+      const changed = new Set<ComplexNode>();
+      for (const { parent, operation } of operations) {
+        const namespaceURI = operation.namespaceURI ?? null;
+        const key = JSON.stringify([parent.uuid, namespaceURI, operation.name]);
+        if (seen.has(key)) throw new Error('Change hooks cannot update the same attribute more than once.');
+        seen.add(key);
+        const fields = attributeFields(parent, this.nodeConfig, true).filter(field => field.editable);
+        const field = fields.find(candidate => candidate.name === operation.name && candidate.namespaceURI === namespaceURI);
+        if (!field) throw new Error(`Attribute '${operation.name}' is unavailable for host updates.`);
+        const values = fields.map(candidate => ({
+          name: candidate.name, namespaceURI: candidate.namespaceURI,
+          present: candidate === field ? operation.type === 'setAttribute' : candidate.present,
+          value: candidate === field && operation.type === 'setAttribute' ? operation.value : candidate.value,
+        }));
+        const result = buildAttributes(parent, values, this.nodeConfig, true);
+        if ('error' in result) throw new Error(result.error);
+        if (result.changed) { parent.setAttributes(result.attributes); changed.add(parent); }
+      }
+      if (changed.size) {
+        const document = new Document();
+        document.append(root.buildXML(document, false));
+        validateDocument(document, this.document.schema);
+      }
+      return { changes: Array.from(changed, node => ({ id: node.uuid, attributes: node.attributes })) };
+    } catch (error) {
+      return { error: new Error(`Change hook failed: ${error instanceof Error ? error.message : String(error)}`) };
+    } finally {
+      this.runningHooks = false;
+    }
+  }
+
+  private applyChangeHooks(changes: Array<{ id: string; attributes: ComplexAttribute[] }>): void {
+    changes.forEach(change => this.document.getComplexNode(change.id).setAttributes(change.attributes));
+  }
+
+  private stageChildren(parent: ComplexNode, children: ComplexNodes[]): void {
+    parent.setChildNodes(children.map((child, index) => isElement(child) ? this.cloneNode(child, parent)
+      : isText(child) ? new ComplexText(child.value, parent, index, child.cdata)
+        : isProcessingInstruction(child)
+          ? new ComplexProcessingInstruction(child.target, child.value, parent, index)
+          : new ComplexComment(child.value, parent, index)));
+  }
+
+  private structuralChangeHooks(applyPrimary: (root: ComplexNode) => void):
+    Array<{ id: string; attributes: ComplexAttribute[] }> | null {
+    const derived = this.prepareChangeHooks(applyPrimary);
+    if ('error' in derived) {
+      this.hookFailure = true;
+      this.emit('editError', derived.error);
+      return null;
+    }
+    return derived.changes;
   }
 
   private valueTreeError(node: ComplexNode, children: ComplexNodes[] = node.childNodes): string | null {
@@ -953,10 +1149,20 @@ export class JigsawEditor extends EventEmitter {
       const error = this.nodeValueError(parent, value);
       if (error) { this.emit('editError', `Element '${parent.name}' ${error}.`); return 0; }
     }
+    const derived = this.prepareChangeHooks(root => {
+      updates.forEach((update, text) => {
+        const parent = root.getComplexNode(text.parentNode!.uuid)!;
+        const child = parent.childNodes[text.index];
+        if (!isText(child)) throw new Error('Text update no longer matches the document.');
+        child.value = update.value;
+      });
+    });
+    if ('error' in derived) { this.emit('editError', derived.error); return 0; }
     this.recordHistory(this.snapshot());
     this.pendingInput = null;
     const command = new EditTextCommand();
     updates.forEach((update, node) => command.execute(node, this.document, update.value));
+    this.applyChangeHooks(derived.changes);
     const first = matches.find((match) => match.text !== replacement)!;
     const parent = this.textMatches.get(first)!.parent;
     const offset = parent.childNodes.slice(0, first.textIndex).reduce((length, child) =>
@@ -1060,6 +1266,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public undo() {
+    if (this.runningHooks) { this.emit('editError', new Error('Undo is unavailable while a change hook is running.')); return; }
     const previous = this.undoStack?.pop();
     if (!previous) return;
     (this.redoStack ??= []).push(this.snapshot());
@@ -1067,6 +1274,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public redo() {
+    if (this.runningHooks) { this.emit('editError', new Error('Redo is unavailable while a change hook is running.')); return; }
     const next = this.redoStack?.pop();
     if (!next) return;
     (this.undoStack ??= []).push(this.snapshot());
@@ -1131,10 +1339,22 @@ export class JigsawEditor extends EventEmitter {
     const children = [...parent.childNodes];
     children.splice(node.index + 1, 0, next);
     if (!parent.acceptsChildren(children) || this.valueTreeError(node, head[0]) || this.valueTreeError(next, tail[1])) return false;
+    const derived = this.structuralChangeHooks(root => {
+      const current = root.getComplexNode(node.uuid)!;
+      this.stageChildren(current, head[0]);
+      const stagedParent = root.getComplexNode(parent.uuid)!;
+      const stagedNext = this.cloneNode(next, stagedParent);
+      this.stageChildren(stagedNext, tail[1]);
+      const siblings = [...stagedParent.childNodes];
+      siblings.splice(node.index + 1, 0, stagedNext);
+      stagedParent.setChildNodes(siblings);
+    });
+    if (!derived) return false;
     this.recordHistory(this.snapshot());
     node.setChildNodes(head[0]);
     next.setChildNodes(tail[1]);
     parent.setChildNodes(children);
+    this.applyChangeHooks(derived);
     const focusTarget = (current: ComplexNode): ComplexNode | undefined =>
       current.mixed || current.schema.valueType === SchemaType.String
         ? current : current.elementChildNodes.map(focusTarget).find((child) => child !== undefined);
@@ -1169,9 +1389,19 @@ export class JigsawEditor extends EventEmitter {
     const children = [...container.childNodes];
     children.splice(item.index + 1, 0, next);
     if (!container.acceptsChildren(children)) return false;
+    const derived = this.structuralChangeHooks(root => {
+      this.stageChildren(root.getComplexNode(content.uuid)!, head[0]);
+      const stagedContainer = root.getComplexNode(container.uuid)!;
+      const stagedNext = this.cloneNode(next, stagedContainer);
+      const siblings = [...stagedContainer.childNodes];
+      siblings.splice(item.index + 1, 0, stagedNext);
+      stagedContainer.setChildNodes(siblings);
+    });
+    if (!derived) return false;
     this.recordHistory(this.snapshot());
     content.setChildNodes(head[0]);
     container.setChildNodes(children);
+    this.applyChangeHooks(derived);
     this.emit('changedDocument', { id: nextContent.uuid, offset: 0 });
     return true;
   }
@@ -1192,9 +1422,16 @@ export class JigsawEditor extends EventEmitter {
     const children = [...first.childNodes, ...second.childNodes];
     const siblingsAfter = parent.childNodes.filter((child) => child !== second);
     if (!first.acceptsChildren(children) || !parent.acceptsChildren(siblingsAfter)) return false;
+    const derived = this.structuralChangeHooks(root => {
+      this.stageChildren(root.getComplexNode(first.uuid)!, children);
+      const stagedParent = root.getComplexNode(parent.uuid)!;
+      stagedParent.setChildNodes(stagedParent.childNodes.filter(child => !isElement(child) || child.uuid !== second.uuid));
+    });
+    if (!derived) return false;
     this.recordHistory(this.snapshot());
     first.setChildNodes(children);
     parent.setChildNodes(siblingsAfter);
+    this.applyChangeHooks(derived);
     this.emit('changedDocument', { id: first.uuid, offset: offset.length });
     return true;
   }
@@ -1238,9 +1475,13 @@ export class JigsawEditor extends EventEmitter {
         mapped.filter(item => item.dataset.editorNodeId === targetId).length !== 1 ||
         target.textContent !== this.textValue(targetNode)) return false;
 
+    const remaining = container.childNodes.filter(child => child !== parent);
+    const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(container.uuid)!, remaining));
+    if (!derived) return false;
     this.pendingInput = null;
     this.recordHistory(before);
-    container.setChildNodes(container.childNodes.filter(child => child !== parent));
+    container.setChildNodes(remaining);
+    this.applyChangeHooks(derived);
     this.emit('editError', null);
     this.emit('changedDocument', { id: targetNode.uuid, offset: this.textValue(targetNode).length });
     this.emit('changedFocus', targetNode);

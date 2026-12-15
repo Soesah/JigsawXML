@@ -340,8 +340,8 @@ export class EditorControls {
     const restoreFocus = this.breadcrumbs.contains(active);
     const target = this.editor.document.root.getComplexNode(action.target.uuid) ?? action.target;
     if (action.type === 'insert') {
-      if (!this.editor.insertChild(target, action.name)) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
-    } else if (!this.editor.removeNode(target)) {
+      if (!this.editor.insertChild(target, action.name) && !this.editor.changeHookFailed) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
+    } else if (!this.editor.removeNode(target) && !this.editor.changeHookFailed) {
       this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
     }
     this.breadcrumbs.render(this.editor, this.context ?? this.editor.document.root, this.locale, this.label);

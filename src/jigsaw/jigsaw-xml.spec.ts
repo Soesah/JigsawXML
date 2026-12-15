@@ -67,6 +67,23 @@ it('keeps canonical locale and copied translation catalogs isolated by instance'
   expect(first.locale).toBe('en');
 });
 
+it('updates change hooks without reinitializing the editor', async () => {
+  const element = document.createElement('jigsaw-xml');
+  const hook = { element: { name: 'doc' }, child: { name: 'title' }, apply: () => [] };
+  const hooks = [hook];
+  element.changeHooks = hooks;
+  const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+  document.body.append(element);
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  await ready;
+  const editor = Editor.mock.results[0].value;
+  expect(editor.changeHooks).toHaveLength(1);
+  expect(element.changeHooks).not.toBe(hooks);
+  element.changeHooks = [];
+  expect(editor.changeHooks).toEqual([]);
+  expect(Editor).toHaveBeenCalledTimes(1);
+});
+
 it('coalesces document properties and dispatches a typed save event', async () => {
   const element = document.createElement('jigsaw-xml');
   const ready = new Promise<void>((resolve) => element.addEventListener('ready', () => resolve(), { once: true }));

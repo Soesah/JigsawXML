@@ -7,6 +7,7 @@ import { EditorControls } from './ui/editor-controls';
 import { loadResource, parseResourceConfig, ResourceKind, ResourceLoadError } from './services/resource-loader';
 import { restoreTextSelection } from './util/text-selection';
 import { Localization, TranslationCatalog } from './i18n';
+import { ChangeHook, normalizeChangeHooks } from './change-hook';
 
 export interface JigsawSaveDetail { xml: string }
 export interface JigsawErrorDetail {
@@ -23,6 +24,7 @@ export interface JigsawXMLEventMap {
 export class JigsawXML extends HTMLElement {
   static observedAttributes = ['xml-url', 'schema-url', 'stylesheet-url', 'config-url', 'locale'];
   private readonly localization = new Localization();
+  private hooks: readonly ChangeHook[] = [];
   private readonly localizedAttributes = new WeakMap<HTMLElement, () => void>();
   private reflectingLocale = false;
   private documents = { xml: '', schema: '', stylesheet: '', config: [] as unknown };
@@ -96,6 +98,12 @@ export class JigsawXML extends HTMLElement {
   }
   get projectUrl(): string { return this.url; }
   set projectUrl(value: string) { this.url = value; this.controls?.setProjectUrl(value); }
+  get changeHooks(): readonly ChangeHook[] { return this.hooks; }
+  set changeHooks(value: readonly ChangeHook[]) {
+    const hooks = normalizeChangeHooks(value);
+    if (this.editor) this.editor.changeHooks = hooks;
+    this.hooks = hooks;
+  }
   get locale(): string { return this.localization.locale; }
   set locale(value: string) {
     this.localization.locale = value;
@@ -114,7 +122,7 @@ export class JigsawXML extends HTMLElement {
 
   connectedCallback(): void {
     for (const property of ['xml', 'schema', 'stylesheet', 'config', 'xmlUrl', 'schemaUrl',
-      'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl', 'locale', 'translations'] as const) {
+      'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl', 'locale', 'translations', 'changeHooks'] as const) {
       if (Object.prototype.hasOwnProperty.call(this, property)) {
         const value = Reflect.get(this, property);
         Reflect.deleteProperty(this, property);
@@ -218,6 +226,7 @@ export class JigsawXML extends HTMLElement {
       const editor = new JigsawEditor(documents);
       await editor.ready;
       if (!this.isConnected || generation !== this.generation) return;
+      editor.changeHooks = this.hooks;
       this.loaded = documents;
       this.editor = editor;
       const controls = new EditorControls(editor, (selection) => this.restoreSelection(selection),

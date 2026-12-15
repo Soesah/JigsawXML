@@ -47,6 +47,11 @@ Settings last for the mounted editor instance. Spellcheck uses the document's
 `saveStatus` to `"saving"`, `"saved"`, or `"error"`; this is display-only and
 must reflect the host's actual persistence result.
 
+The demo's host-supplied change hook updates the read-only recipe slug when the
+title changes, but only while the existing slug matches the old title's
+generated slug. See [Host change hooks](../../README.md#host-change-hooks) for
+the API, schema checks, atomic history and matching limitations.
+
 Document info lists block-level node types in a table with configured names,
 expanded XML names and counts, plus the total and existing word count. Counts
 come from XML elements, not generated HTML; repeated presentations count once.
