@@ -16,6 +16,7 @@ import { SchemaType } from '../schema/definition/schema-definition';
 import { attributePanelTargets, attributeSectionLabel } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
 import { JigsawPickerItem, JigsawPickerKind } from '../picker';
+import { PointerSelection } from './pointer-selection';
 
 const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
 let nextAttributeInputId = 0;
@@ -37,6 +38,7 @@ export class EditorControls {
   private readonly validation = node('section', undefined, 'jigsaw-validation');
   private notificationTimer: ReturnType<typeof setTimeout> | null = null;
   private content: HTMLElement | null = null;
+  private pointerSelection: PointerSelection | null = null;
   private context: ComplexNode | null = null;
   private get locale(): 'en' | 'nl' { return this.localization.language; }
   get language(): 'en' | 'nl' { return this.locale; }
@@ -235,6 +237,7 @@ export class EditorControls {
 
   connect(content: HTMLElement): void {
     this.content = content;
+    this.pointerSelection = new PointerSelection(content, this.editor);
     content.spellcheck = this.spellcheck;
     content.addEventListener('contextmenu', this.contextHandler);
     content.addEventListener('pointerdown', this.contentPointerHandler, true);
@@ -254,6 +257,8 @@ export class EditorControls {
   }
 
   dispose(): void {
+    this.pointerSelection?.dispose();
+    this.pointerSelection = null;
     this.content?.removeEventListener('contextmenu', this.contextHandler);
     this.content?.removeEventListener('pointerdown', this.contentPointerHandler, true);
     this.content?.removeEventListener('mousedown', this.mouseHandler, true);

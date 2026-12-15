@@ -70,8 +70,8 @@ const pasteHTML = (editor: JigsawEditor, element: HTMLElement, html: string) => 
   expect(preventDefault).toHaveBeenCalled();
 };
 
-function selectParagraphs(editor: JigsawEditor, start: number, end: number): [HTMLElement, HTMLElement] {
-  const paragraphs = editor.document.root.elementChildNodes[1].elementChildNodes;
+function selectParagraphs(editor: JigsawEditor, start: number, end: number,
+  paragraphs = editor.document.root.elementChildNodes[1].elementChildNodes): [HTMLElement, HTMLElement] {
   const wrapper = document.createElement('div');
   const elements = paragraphs.map(node => {
     const element = document.createElement('p');
@@ -123,6 +123,38 @@ it('formats text across paragraphs as one undoable edit', () => {
   expect(xml(editor)).toBe(before);
   editor.redo();
   expect(xml(editor)).toContain('<paragraph>Fi<strong>rst</strong></paragraph>');
+});
+
+it('formats and replaces adjacent list items without losing text and history', () => {
+  const editor = makeEditor(recipe('<list><item>First</item><item>Middle</item><item>Last</item></list>'));
+  const list = editor.document.root.elementChildNodes[1].firstElementChild;
+  selectParagraphs(editor, 2, 2, list.elementChildNodes);
+  const before = xml(editor);
+  expect(editor.applyInline('bold')).toBe(true);
+  expect(xml(editor)).toContain('<item>Fi<strong>rst</strong></item><item><strong>Middle</strong></item>' +
+    '<item><strong>La</strong>st</item>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  const currentList = editor.document.root.elementChildNodes[1].firstElementChild;
+  document.body.replaceChildren();
+  const [target] = selectParagraphs(editor, 2, 2, currentList.elementChildNodes);
+  pasteHTML(editor, target, '<b>X</b>');
+  expect(xml(editor)).toContain('<list><item>Fi<strong>X</strong>st</item></list>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+});
+
+it('refuses list-item replacement when it would discard attributes', () => {
+  const editor = makeEditor(recipe('<list><item>First</item><item xml:lang="en">Last</item></list>'));
+  const list = editor.document.root.elementChildNodes[1].firstElementChild;
+  const [first] = selectParagraphs(editor, 2, 2, list.elementChildNodes);
+  const before = xml(editor);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, first, '<b>X</b>');
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.any(Error) }));
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
 });
 
 it('refuses cross-paragraph replacement that would discard attributes', () => {

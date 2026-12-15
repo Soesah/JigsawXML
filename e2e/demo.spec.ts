@@ -43,6 +43,75 @@ test('replaces and formats a selection across paragraphs with undo and redo', as
   await expect(page.locator('#saved-xml')).toHaveValue(/<paragraph>Fi<bold>rst<\/bold><\/paragraph><paragraph><bold>Middle<\/bold><\/paragraph><paragraph><bold>La<\/bold>st<\/paragraph>/);
 });
 
+for (const kind of ['paragraphs', 'list items'] as const) {
+  test(`drags across adjacent ${kind} and edits the selection`, async ({ page }) => {
+    await page.goto('/article/article-demo.html');
+    await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');
+    await page.locator('jigsaw-xml').evaluate(async element => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml =
+        '<article><title>A</title><section><heading>Title</heading><paragraph>First paragraph</paragraph>' +
+        '<paragraph>Last paragraph</paragraph><ul><li>First item</li><li>Last item</li></ul></section></article>';
+      await ready;
+    });
+    const blocks = page.locator(kind === 'paragraphs' ? '.jigsaw-content .section > p' : '.jigsaw-content .section > ul > li');
+    const suffix = kind === 'paragraphs' ? ' paragraph' : ' item';
+    const expected = `rst${suffix}Last`;
+    const drag = async (reverse: boolean) => {
+      const points = await blocks.evaluateAll(elements => elements.map((element, index) => {
+        const range = document.createRange();
+        range.setStart(element.firstChild!, index ? 4 : 2);
+        range.setEnd(element.firstChild!, index ? 5 : 3);
+        const rect = range.getBoundingClientRect();
+        return { x: rect.x + 1, y: rect.y + rect.height / 2 };
+      }));
+      const [start, end] = reverse ? [points[1], points[0]] : points;
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 10 });
+      await expect.poll(() => page.evaluate(() => document.getSelection()?.getRangeAt(0).toString())).toBe(expected);
+      await page.mouse.up();
+      await expect.poll(() => page.evaluate(() => document.getSelection()?.getRangeAt(0).toString())).toBe(expected);
+      await expect.poll(() => page.evaluate(() => CSS.highlights?.has('jigsaw-cross-selection'))).toBe(true);
+    };
+    await drag(false);
+    await page.keyboard.press('Control+b');
+    await expect(blocks.nth(0).locator('strong')).toHaveText(`rst${suffix}`);
+    await expect(blocks.nth(1).locator('strong')).toHaveText('Last');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(blocks).toHaveText([`First${suffix}`, `Last${suffix}`]);
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.getRangeAt(0).toString())).toBe(expected);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(blocks.locator('strong')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await drag(true);
+    await page.keyboard.type('X');
+    await expect(blocks).toHaveText([`FiX${suffix}`]);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(new RegExp(
+      kind === 'paragraphs' ? `<paragraph>FiX${suffix}</paragraph>` : `<ul><li>FiX${suffix}</li></ul>`));
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(blocks).toHaveText([`First${suffix}`, `Last${suffix}`]);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(blocks).toHaveText([`FiX${suffix}`]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await drag(false);
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'Paste');
+      data.setData('text/html', '<b>Paste</b>');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      document.activeElement!.dispatchEvent(event);
+    });
+    await expect(blocks.locator('strong')).toHaveText('Paste');
+    await expect(blocks).toHaveText([`FiPaste${suffix}`]);
+    await expect.poll(() => page.evaluate(() => CSS.highlights?.has('jigsaw-cross-selection'))).toBe(false);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(blocks).toHaveText([`First${suffix}`, `Last${suffix}`]);
+  });
+}
+
 test('keeps warning and error notifications readable in each theme', async ({ page, browserName }) => {
   await page.goto('/article/article-demo.html');
   await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');

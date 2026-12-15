@@ -116,7 +116,7 @@ type InlinePlan =
   | { kind: 'unwrap'; parent: ComplexNode; children: ComplexNodes[]; start: number; end: number;
       caretBoundary?: { id: string; side: 'before' | 'after' } };
 
-interface ParagraphSelection {
+interface AdjacentBlockSelection {
   parent: ComplexNode;
   blocks: ComplexNode[];
   start: number;
@@ -244,14 +244,14 @@ export class JigsawEditor extends EventEmitter {
       Delete: KeyUtil.DeleteKey, Tab: KeyUtil.TabKey } as Record<string, number>)[evt.key];
     const activeSelection = document.getSelection();
     if (activeSelection?.rangeCount && !activeSelection.isCollapsed && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
-      const paragraphs = this.paragraphSelection(activeSelection.getRangeAt(0));
+      const paragraphs = this.adjacentBlockSelection(activeSelection.getRangeAt(0));
       const remove = key === KeyUtil.BackspaceKey || key === KeyUtil.DeleteKey;
       const insert = Array.from(evt.key).length === 1 && evt.key >= ' ';
       if (paragraphs && (remove || insert)) {
         evt.preventDefault();
         evt.stopPropagation();
-        if (!this.replaceParagraphSelection(paragraphs, remove ? '' : evt.key) && !this.hookFailure) {
-          this.emit('editError', 'These paragraphs cannot be edited together without losing content or violating the schema.');
+        if (!this.replaceAdjacentBlockSelection(paragraphs, remove ? '' : evt.key) && !this.hookFailure) {
+          this.emit('editError', 'These blocks cannot be edited together without losing content or violating the schema.');
         }
         return;
       }
@@ -550,17 +550,17 @@ export class JigsawEditor extends EventEmitter {
       if (!target) {
         evt.preventDefault();
         this.pendingInput = null;
-        const paragraphs = this.paragraphSelection(range);
+        const paragraphs = this.adjacentBlockSelection(range);
         const insert = evt.inputType === 'insertText' || evt.inputType === 'insertReplacementText';
         const remove = ['deleteContentBackward', 'deleteContentForward', 'deleteByCut', 'deleteContent'].includes(evt.inputType);
         if (paragraphs && evt.cancelable && !evt.isComposing && !this.composing &&
             (remove || (insert && evt.data !== null))) {
-          if (this.replaceParagraphSelection(paragraphs, insert ? evt.data! : '') || this.hookFailure) return;
+          if (this.replaceAdjacentBlockSelection(paragraphs, insert ? evt.data! : '') || this.hookFailure) return;
         } else if (!evt.cancelable) {
           this.rejectedCrossBlockInput = this.snapshot();
         }
         this.emit('editError', paragraphs
-          ? 'These paragraphs cannot be edited together without losing content or violating the schema.'
+          ? 'These blocks cannot be edited together without losing content or violating the schema.'
           : 'The selection must be inside one mapped editable block.');
         return;
       }
@@ -706,14 +706,14 @@ export class JigsawEditor extends EventEmitter {
     if (snapshot) this.emit('changedDocument', snapshot.selection ?? { id: this.document.root.uuid, offset: 0 });
   }
 
-  private paragraphSelection(range: Range): ParagraphSelection | null {
+  private adjacentBlockSelection(range: Range, preserveMetadata = false): AdjacentBlockSelection | null {
     if (range.collapsed) return null;
     const endpoint = (point: Node): { node: ComplexNode; element: HTMLElement } | null => {
       let element = (point instanceof Element ? point : point.parentElement)
         ?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]') ?? null;
       while (element) {
         const node = this.document.root.getComplexNode(element.dataset.editorNodeId ?? '');
-        if (node && this.matchesRole(node, 'paragraph')) return { node, element };
+        if (node && (this.matchesRole(node, 'paragraph') || this.matchesRole(node, 'listItem'))) return { node, element };
         element = element.parentElement?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]') ?? null;
       }
       return null;
@@ -723,15 +723,16 @@ export class JigsawEditor extends EventEmitter {
     if (!first || !last || first.node === last.node || !first.node.parentNode ||
         first.node.parentNode !== last.node.parentNode || first.node.index >= last.node.index) return null;
     const parent = first.node.parentNode;
+    const role = this.matchesRole(first.node, 'paragraph') ? 'paragraph' : 'listItem';
     const siblings = parent.childNodes.slice(first.node.index, last.node.index + 1);
-    if (siblings.some(node => !isElement(node) || !this.matchesRole(node, 'paragraph'))) return null;
+    if (siblings.some(node => !isElement(node) || !this.matchesRole(node, role))) return null;
     const blocks = siblings.filter(isElement);
     const root = first.element.closest('jigsaw-xml') ?? range.commonAncestorContainer;
     const elements = root instanceof Element ? [root, ...Array.from(root.querySelectorAll<HTMLElement>('[data-editor-node-id]'))] : [];
     for (const block of blocks) {
       const matches = elements.filter(element => element.getAttribute('data-editor-node-id') === block.uuid);
       if (matches.length !== 1 || matches[0].getAttribute('contenteditable') !== 'true' ||
-          !this.matchesRenderedModel(block, matches[0])) return null;
+          !this.matchesRenderedModel(block, matches[0], preserveMetadata)) return null;
     }
     const prefix = range.cloneRange();
     prefix.selectNodeContents(first.element);
@@ -742,7 +743,11 @@ export class JigsawEditor extends EventEmitter {
     return { parent, blocks, start, end: prefix.toString().length };
   }
 
-  private replaceParagraphSelection(selection: ParagraphSelection, text: string): boolean {
+  public canSelectAcrossBlocks(range: Range): boolean {
+    return this.adjacentBlockSelection(range, true) !== null;
+  }
+
+  private replaceAdjacentBlockSelection(selection: AdjacentBlockSelection, text: string): boolean {
     this.hookFailure = false;
     const { parent, blocks, start, end } = selection;
     const first = blocks[0];
@@ -796,7 +801,7 @@ export class JigsawEditor extends EventEmitter {
     const range = selection.getRangeAt(0);
     const target = this.editingTarget(element, range);
     if (!target) {
-      const paragraphs = this.paragraphSelection(range);
+      const paragraphs = this.adjacentBlockSelection(range);
       const html = Array.from(evt.clipboardData?.types ?? []).includes('text/html')
         ? evt.clipboardData!.getData('text/html') : '';
       if (paragraphs && html) {
@@ -809,9 +814,9 @@ export class JigsawEditor extends EventEmitter {
         return;
       }
       if (paragraphs && !html &&
-          (this.replaceParagraphSelection(paragraphs, text) || this.hookFailure)) return;
+          (this.replaceAdjacentBlockSelection(paragraphs, text) || this.hookFailure)) return;
       if (paragraphs) {
-        this.emit('editError', 'These paragraphs cannot be edited together without losing content or violating the schema.');
+        this.emit('editError', 'These blocks cannot be edited together without losing content or violating the schema.');
         return;
       }
       this.emit('editError', 'The selection must be inside one mapped editable block.');
@@ -842,7 +847,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private pasteRichContent(element: HTMLElement, range: Range, paste: RichPaste,
-    paragraphs?: ParagraphSelection): void {
+    paragraphs?: AdjacentBlockSelection): void {
     const fail = (message: string): never => { throw new RichPasteError(`Rich paste: ${message}`); };
     if (this.runningHooks || this.composing) return fail('another edit is in progress.');
     const id = element.getAttribute('data-editor-node-id');
@@ -856,7 +861,7 @@ export class JigsawEditor extends EventEmitter {
       start = paragraphs.start;
       end = paragraphs.end;
       if (paragraphs.blocks.slice(1).some(block => block.hasAttributes || block.hasXMLMetadata)) {
-        return fail('the selected paragraphs contain protected XML metadata or attributes.');
+        return fail('the selected blocks contain protected XML metadata or attributes.');
       }
     } else {
       const before = range.cloneRange();
@@ -957,7 +962,7 @@ export class JigsawEditor extends EventEmitter {
       if (paragraphs) {
         const siblings = [...paragraphs.parent.childNodes];
         siblings.splice(current.index + 1, paragraphs.blocks.length - 1);
-        if (!paragraphs.parent.acceptsChildren(siblings)) return fail('the selected paragraphs cannot be merged by the schema.');
+        if (!paragraphs.parent.acceptsChildren(siblings)) return fail('the selected blocks cannot be merged by the schema.');
         removedSiblings = { parent: paragraphs.parent, children: siblings };
       }
       offset = start + inserted.reduce((sum, child) =>
@@ -1453,11 +1458,11 @@ export class JigsawEditor extends EventEmitter {
     return seen && formatted;
   }
 
-  private crossInlinePlan(role: InlineRole): { selection: ParagraphSelection; plans: InlinePlan[] } | null {
+  private crossInlinePlan(role: InlineRole): { selection: AdjacentBlockSelection; plans: InlinePlan[] } | null {
     const mapping = this.nodeConfig.getMapping(role);
     const selection = document.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const paragraphs = range && this.paragraphSelection(range);
+    const paragraphs = range && this.adjacentBlockSelection(range);
     if (!mapping || !paragraphs || this.composing) return null;
     const ranges = paragraphs.blocks.map((node, index) => ({
       node, start: index === 0 ? paragraphs.start : 0,
@@ -1989,7 +1994,7 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
-  private matchesRole(node: ComplexNode, role: 'section' | 'sectionHeading' | 'paragraph' | 'codeBlock'): boolean {
+  private matchesRole(node: ComplexNode, role: 'section' | 'sectionHeading' | 'paragraph' | 'codeBlock' | 'listItem'): boolean {
     const mapping = this.nodeConfig?.getMapping(role);
     return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
   }
@@ -2924,7 +2929,7 @@ export class JigsawEditor extends EventEmitter {
     }
     const selection = document.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const paragraphs = range && this.paragraphSelection(range);
+    const paragraphs = range && this.adjacentBlockSelection(range);
     if (paragraphs) return { id: paragraphs.blocks[0].uuid, offset: paragraphs.start,
       endId: paragraphs.blocks[paragraphs.blocks.length - 1].uuid, selectionEnd: paragraphs.end };
     const element = range?.commonAncestorContainer.nodeType === Node.ELEMENT_NODE

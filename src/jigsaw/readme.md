@@ -313,7 +313,7 @@ text and nested markup. Removal is refused if the wrapper has attributes or XML
 metadata, or if the resulting document violates the schema. Typing and plain-text paste across
 inline nodes use their shared editable block. Unsafe selections and unwrapping
 elements with attributes are rejected rather than losing XML. Selections across
-separate blocks without a shared editable mapping remain unsupported. Selecting
+other separate blocks without a shared editable mapping remain unsupported. Selecting
 all text in an editable block and inserting a compatible text block or configured
 list replaces that block, preserving its inline content and XML metadata. The
 new list contains one item. The editor refuses replacements that would discard
@@ -488,11 +488,12 @@ or unavailable destinations prevent automatic cleanup; ordinary text deletion
 still applies when valid.
 Undo and redo cover accepted text and structural edits, including keyboard
 shortcuts.
-Selections can span adjacent paragraphs in the same parent: typing, deletion,
-plain-text and rich-text paste, and inline formatting apply as one undoable
+Mouse drags can select across adjacent mapped paragraphs in the same parent or
+editable list items in the same list. Typing, deletion, plain-text and rich-text
+paste, and inline formatting apply as one undoable
 edit when the result preserves XML metadata and satisfies the schema. Selections
 across other structures are refused; direct attribute editing remains separate.
-Native IME behavior across paragraphs is not yet supported.
+Native IME behavior across blocks is not yet supported.
 
 ### Rich-text paste
 

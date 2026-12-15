@@ -90,6 +90,9 @@ jigsaw-xml > .jigsaw-dialogs :is(dialog, .jigsaw-context-menu) { pointer-events:
 jigsaw-xml .jigsaw-content { padding: 16px; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-content > :first-child { margin-top: 0; }
 jigsaw-xml .jigsaw-content img { max-width: 100%; }
+jigsaw-xml .jigsaw-content ::highlight(jigsaw-cross-selection) {
+  color: HighlightText; background-color: Highlight;
+}
 jigsaw-xml .jigsaw-content :is([data-editor-node-id][contenteditable="true"], .jigsaw-direct-attribute):focus {
   outline: 1px dashed var(--document-focus); outline-offset: 2px; border-radius: 4px;
 }
