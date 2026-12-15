@@ -264,6 +264,18 @@ marks subsequent edits clean; if later content was already acknowledged, the
 older acknowledgement is ignored. The host must also ensure its persistence
 backend does not overwrite a newer save with an older one.
 
+For publication failures, call `editor.setValidationErrors(revision, errors)`
+with the revision sent to the CMS and an array such as
+`[{ message: 'Title is required', path: [0] }, { message: 'Publication failed' }]`.
+Each optional `path` is a zero-based sequence of **element-child** indexes from
+the XML root (`[]` identifies the root); it must refer to the submitted XML,
+not the rendered HTML. Errors for uniquely rendered elements are navigable;
+others remain visible as text. Messages are displayed as text, not HTML.
+The method returns `false` without changing the display if the revision is stale
+or the editor is not ready. Invalid messages or paths throw; `[]` clears the
+errors for the current revision. Any subsequent document change clears them.
+This feedback does not persist or acknowledge a save.
+
 `documentchange` bubbles and is composed with `{ xml, revision, dirty }` after
 accepted changes, including undo/redo; refused and no-op edits do not emit it.
 `dirtychange` bubbles and is composed with `{ dirty, revision }` only when

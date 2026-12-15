@@ -34,6 +34,7 @@ export class EditorControls {
   private readonly toolbar = node('jigsaw-editor-toolbar');
   private readonly status = node('div', undefined, 'jigsaw-status');
   private readonly error = node('div', undefined, 'jigsaw-edit-notification');
+  private readonly validation = node('section', undefined, 'jigsaw-validation');
   private notificationTimer: ReturnType<typeof setTimeout> | null = null;
   private content: HTMLElement | null = null;
   private context: ComplexNode | null = null;
@@ -192,9 +193,11 @@ export class EditorControls {
     this.error.setAttribute('aria-live', 'polite');
     this.error.setAttribute('aria-atomic', 'true');
     this.status.setAttribute('role', 'status');
+    this.validation.setAttribute('aria-live', 'polite');
+    this.validation.hidden = true;
     this.toolbar.addEventListener('jigsaw-toolbar-action', this.toolbarAction);
     this.breadcrumbs.addEventListener('jigsaw-context-action', this.breadcrumbAction);
-    this.element.append(this.toolbar, this.status, this.error);
+    this.element.append(this.toolbar, this.status, this.validation, this.error);
     const incomplete = (current: ComplexNode): ComplexNode | null => {
       if (current.schema.isComplexType && !current.mixed && !current.elementChildNodes.length &&
           !current.acceptsChildren(current.childNodes) && this.editor.getInsertableNames(current).length) return current;
@@ -280,6 +283,35 @@ export class EditorControls {
   setSaveStatus(status: 'saving' | 'saved' | 'error' | null): void { this.saveStatus = status; this.updateStatus(); }
   setProjectUrl(url: string): void { this.projectUrl = url; }
 
+  setValidationErrors(errors: ReadonlyArray<{ message: string; target: ComplexNode | null }>): void {
+    this.validation.replaceChildren();
+    this.validation.hidden = !errors.length;
+    if (!errors.length) return;
+    this.validation.setAttribute('aria-label', this.label('validationErrors'));
+    this.validation.append(this.translatedNode('strong', 'validationErrors'));
+    const list = node('ul');
+    for (const error of errors) {
+      const item = node('li');
+      const findTarget = () => Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])
+        .filter(element => element.dataset.editorNodeId === error.target?.uuid);
+      if (error.target && findTarget().length === 1) {
+        item.append(this.button(error.message, () => {
+          const targets = findTarget();
+          if (targets.length !== 1) {
+            this.showError(this.label('validationTargetUnavailable'));
+            return;
+          }
+          const target = targets[0];
+          if (!target.hasAttribute('tabindex') && !target.isContentEditable) target.tabIndex = -1;
+          target.focus();
+          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }));
+      } else item.textContent = error.message;
+      list.append(item);
+    }
+    this.validation.append(list);
+  }
+
   relocalize(): void {
     const active = document.activeElement;
     const toolbarControls = Array.from(this.toolbar.querySelectorAll<HTMLElement>('button, select, summary'));
@@ -303,6 +335,8 @@ export class EditorControls {
       chrome.dir = this.localization.direction;
     }
     this.dialogs.querySelectorAll('*').forEach(element => this.localized.get(element)?.());
+    this.validation.setAttribute('aria-label', this.label('validationErrors'));
+    this.validation.querySelectorAll('*').forEach(element => this.localized.get(element)?.());
     if (this.popup) this.positionPopup();
   }
 

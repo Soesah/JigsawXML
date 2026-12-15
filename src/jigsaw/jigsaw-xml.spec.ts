@@ -34,6 +34,7 @@ jest.mock('./ui/editor-controls', () => ({
     dialogs: document.createElement('div'),
     connect: jest.fn(), dispose: jest.fn(), update: jest.fn(), dismissPopup: jest.fn(), relocalize: jest.fn(),
     setSaveStatus: jest.fn(), setProjectUrl: jest.fn(), setContext: jest.fn(), showError: jest.fn(),
+    setValidationErrors: jest.fn(),
   })),
 }));
 
@@ -42,6 +43,41 @@ const Editor = jest.mocked(JigsawEditor);
 afterEach(() => {
   document.body.replaceChildren();
   Editor.mockClear();
+});
+
+it('accepts validation feedback only for the current revision and clears it on a model change', async () => {
+  const element = document.createElement('jigsaw-xml');
+  const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  document.body.append(element);
+  await ready;
+  const editor = Editor.mock.results[0].value;
+  const controls = jest.mocked(EditorControls).mock.results.at(-1)!.value;
+  const save = jest.fn();
+  element.addEventListener('save', save);
+  const handler = (name: string) => editor.on.mock.calls.find(([event]: [string]) => event === name)[1];
+  handler('save')({ data: '<doc/>' });
+  const revision = save.mock.calls[0][0].detail.revision;
+  const child = { elementChildNodes: [] };
+  editor.document.root.elementChildNodes = [child];
+  expect(element.setValidationErrors(revision, [{ message: 'Bad title', path: [0] }, { message: 'Try again' }])).toBe(true);
+  expect(controls.setValidationErrors).toHaveBeenLastCalledWith([
+    { message: 'Bad title', target: child }, { message: 'Try again', target: null },
+  ]);
+  expect(() => element.setValidationErrors(revision, [{ message: 'Bad', path: [1] }])).toThrow(RangeError);
+  expect(() => element.setValidationErrors(revision, [{ message: '', path: [] }])).toThrow(TypeError);
+  editor.document.getXML = () => new DOMParser().parseFromString('<doc>new</doc>', 'application/xml');
+  handler('changedContent')();
+  expect(controls.setValidationErrors).toHaveBeenLastCalledWith([]);
+  expect(element.setValidationErrors(revision, [{ message: 'Stale' }])).toBe(false);
+  expect(controls.setValidationErrors).toHaveBeenLastCalledWith([]);
+  handler('save')({ data: '<doc>new</doc>' });
+  const current = save.mock.calls[1][0].detail.revision;
+  const reloaded = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+  element.schema = '<other-schema/>';
+  expect(element.setValidationErrors(current, [{ message: 'Superseded' }])).toBe(false);
+  await reloaded;
+  expect(element.setValidationErrors(current, [{ message: 'Superseded' }])).toBe(false);
 });
 
 it('registers the renamed class and preserves the previous package export', () => {

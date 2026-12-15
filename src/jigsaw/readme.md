@@ -48,6 +48,12 @@ Listen for bubbling `documentchange` (`xml`, `revision`, `dirty`) and
 `dirtychange` (`dirty`, `revision`) events. After persisting a `save` event's
 `xml`, call `markSaved(revision)` with that event's revision; stale acknowledgements
 cannot mark newer edits clean. `saveStatus` remains display-only.
+To show host publication errors, call `setValidationErrors(revision, errors)`.
+Each error has a plain-text `message` and an optional `path` of zero-based XML
+element-child indexes from the root (`[]` is the root). Rendered targets become
+keyboard-accessible links. Unrendered targets remain text. The method returns
+false for a stale revision or before readiness, and throws for invalid messages or
+paths. A document change clears the list; pass an empty list to clear it explicitly.
 
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for

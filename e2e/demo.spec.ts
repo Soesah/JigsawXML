@@ -335,6 +335,41 @@ test('ignores clipboard metadata without loading resources or executing attribut
   expect(requests).toBe(0);
 });
 
+test('shows revision-scoped host publication errors and navigates to mapped elements', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  const editor = page.locator('jigsaw-xml');
+  const paragraph = page.locator('.jigsaw-content .section > p').first();
+  await paragraph.waitFor();
+  const result = await editor.evaluate(element => {
+    const api = element as HTMLElement & {
+      save(): void;
+      setValidationErrors(revision: number, errors: Array<{ message: string; path?: number[] }>): boolean;
+    };
+    let revision = 0;
+    element.addEventListener('save', event => { revision = (event as CustomEvent<{ revision: number }>).detail.revision; }, { once: true });
+    api.save();
+    const accepted = api.setValidationErrors(revision, [
+      { message: 'Paragraph needs review', path: [2, 1] }, { message: '<unsafe> general error' },
+    ]);
+    element.dataset.validationRevision = String(revision);
+    return accepted;
+  });
+  expect(result).toBe(true);
+  const feedback = page.getByRole('region', { name: 'Publication errors' });
+  await expect(feedback.getByText('<unsafe> general error')).toBeVisible();
+  await feedback.getByRole('button', { name: 'Paragraph needs review' }).click();
+  await expect(paragraph).toBeFocused();
+  await paragraph.press('End');
+  await paragraph.press('X');
+  await expect(feedback).toBeHidden();
+  expect(await editor.evaluate(element => (element as HTMLElement & {
+    setValidationErrors(revision: number, errors: Array<{ message: string }>): boolean;
+  }).setValidationErrors(Number(element.dataset.validationRevision), [{ message: 'Late error' }]))).toBe(false);
+  await expect(page.getByText('Late error')).toHaveCount(0);
+});
+
 test.describe('context menu help on touch screens', () => {
   test.use({ hasTouch: true });
 

@@ -16,6 +16,7 @@ let nextPlaceholderId = 0;
 export interface JigsawSaveDetail { xml: string; revision: number }
 export interface JigsawChangeDetail { xml: string; revision: number; dirty: boolean }
 export interface JigsawDirtyChangeDetail { dirty: boolean; revision: number }
+export interface JigsawValidationError { message: string; path?: readonly number[] }
 export interface JigsawErrorDetail {
   message: string; error: unknown; phase: 'initialize' | 'render' | 'edit';
   resource?: ResourceKind;
@@ -50,6 +51,7 @@ export class JigsawXML extends HTMLElement {
   private status: 'saving' | 'saved' | 'error' | null = null;
   private url = '';
   private generation = 0;
+  private readyGeneration = -1;
   private scheduled = false;
   private revisionSequence = 0;
   private currentRevision = 0;
@@ -220,6 +222,26 @@ export class JigsawXML extends HTMLElement {
     return true;
   }
 
+  setValidationErrors(revision: number, errors: readonly JigsawValidationError[]): boolean {
+    if (!this.editor || this.readyGeneration !== this.generation || revision !== this.currentRevision) return false;
+    if (!Array.isArray(errors)) throw new TypeError('Validation errors must be an array.');
+    const resolved = errors.map(error => {
+      if (!error || typeof error.message !== 'string' || !error.message.trim() ||
+          (error.path !== undefined && (!Array.isArray(error.path) ||
+            error.path.some((index: unknown) => typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0)))) {
+        throw new TypeError('Each validation error needs a message and an optional element index path.');
+      }
+      let target: ComplexNode | null = error.path === undefined ? null : this.editor!.document.root;
+      for (const index of error.path ?? []) {
+        target = target?.elementChildNodes[index] ?? null;
+        if (!target) throw new RangeError('Validation error path does not identify an XML element.');
+      }
+      return { message: error.message, target };
+    });
+    this.controls?.setValidationErrors(resolved);
+    return true;
+  }
+
   private emitDirtyChange(previous: boolean): void {
     if (previous !== this.dirty) this.dispatchEvent(new CustomEvent<JigsawDirtyChangeDetail>('dirtychange', {
       detail: { dirty: this.dirty, revision: this.currentRevision }, bubbles: true, composed: true,
@@ -243,6 +265,7 @@ export class JigsawXML extends HTMLElement {
     this.controls?.dispose();
     this.controls = null;
     this.editor = null;
+    this.readyGeneration = -1;
     this.pendingSaves.clear();
     this.currentXML = '';
     this.savedXML = '';
@@ -314,6 +337,7 @@ export class JigsawXML extends HTMLElement {
         const previousDirty = this.dirty;
         const xml = this.getCurrentXML();
         if (xml === this.currentXML) return;
+        controls.setValidationErrors([]);
         this.currentXML = xml;
         this.currentRevision = ++this.revisionSequence;
         const detail = { xml, revision: this.currentRevision, dirty: this.dirty };
@@ -335,6 +359,7 @@ export class JigsawXML extends HTMLElement {
       this.savedXML = this.currentXML;
       this.currentRevision = ++this.revisionSequence;
       this.acknowledgedRevision = this.currentRevision;
+      this.readyGeneration = generation;
       controls.update();
       this.dispatchEvent(new CustomEvent('ready', { bubbles: true, composed: true }));
     } catch (error) {
