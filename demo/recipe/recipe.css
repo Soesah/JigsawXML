@@ -5,3 +5,199 @@ main {
 section { margin-top: 1.5rem; }
 label { display: block; font-weight: 600; margin-bottom: .5rem; }
 textarea { box-sizing: border-box; width: 100%; padding: .75rem; font: 14px/1.5 monospace; }
+
+.jigsaw-content .box {
+  background: #7c854c;
+  border-radius: 4px;
+  box-shadow: 2px 2px 4px #9a9481;
+  color: white;
+  margin: 0.5em 0 1.25em;
+  padding: 0.2em 1.5em;
+  position: relative;
+  color: #e4e8cb;
+}
+.jigsaw-content .box--secondary {
+  background-color: #ab9f75;
+}
+.jigsaw-content .box--tertiary {
+  background-color: #c36f4d;
+  color: #eddad2;
+}
+.jigsaw-content .box.box-modal {
+  box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+  padding-bottom: 2em;
+}
+.jigsaw-content .box .box__close {
+  position: absolute;
+  color: white;
+  top: 8px;
+  right: 8px;
+  border: none;
+  cursor: pointer;
+}
+.jigsaw-content .box .box__close:hover {
+  border: none;
+}
+.jigsaw-content .box .box-icon {
+  position: absolute;
+  top: -30px;
+  right: 4px;
+}
+.jigsaw-content .box .box-option {
+  position: absolute;
+  top: 1em;
+  right: 1em;
+  width: 120px;
+}
+.jigsaw-content .recipe {
+  position: relative;
+  line-height: 1.5em;
+}
+.jigsaw-content .recipe h2 {
+  font-size: 1.8em;
+  line-height: 2.8em;
+  margin: 0.5em 0 0 0;
+  color: white;
+  text-shadow: 2px 2px 0px rgba(0, 0, 0, 0.4);
+  text-align: center;
+  border-bottom: solid 1px rgba(0, 0, 0, 0.4);
+  position: relative;
+}
+.jigsaw-content .recipe h2:after {
+  content: '';
+  position: absolute;
+  display: block;
+  bottom: -2px;
+  width: 100%;
+  border-top: solid 1px rgba(255, 255, 255, 0.4);
+}
+.jigsaw-content .recipe h2:first-letter {
+  font-size: 2em;
+}
+.jigsaw-content .recipe h3 {
+  color: white;
+}
+.jigsaw-content .recipe .summary {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(0, 0, 0, 0.4) rgba(255, 255, 255, 0.4) rgba(255, 255, 255, 0.4) rgba(0, 0, 0, 0.4);
+  border-style: solid;
+  border-width: 1px;
+  padding: 0 0.5em;
+  width: 10em;
+  margin: 1em 2em 0.5em 0.5em;
+  float: right;
+  clear: right;
+}
+.jigsaw-content .recipe .summary .icon {
+  color: white;
+  font-size: 20px;
+  position: relative;
+  top: 4px;
+}
+.jigsaw-content .servings,
+.jigsaw-content .preparation-time {
+  position: relative;
+  padding-left: 1em;
+  margin: 1em 0;
+}
+.jigsaw-content .recipe .summary-text {
+  padding-right: 16em;
+  margin-bottom: 2em;
+}
+.jigsaw-content .recipe h4 {
+  margin-bottom: 0;
+}
+.jigsaw-content .recipe ul,
+.jigsaw-content .recipe ol {
+  margin-top: 0.5em;
+  padding-right: 2em;
+}
+.jigsaw-content .recipe .step {
+  padding: 0.5em;
+  border-bottom: solid 1px rgba(0, 0, 0, 0.4);
+  border-top: solid 1px rgba(255, 255, 255, 0.4);
+}
+.jigsaw-content .recipe .step:first-child {
+  border-top: none;
+}
+.jigsaw-content .recipe .step:last-child {
+  border-bottom: none;
+}
+.jigsaw-content .recipe .step:nth-child(2n) {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+.jigsaw-content .recipe-body {
+  border-top: solid 1px #a2a97c;
+}
+.jigsaw-content .recipe .image {
+  float: right;
+  clear: right;
+  border: solid 1px #a2a97c;
+  border-top-color: #727b41;
+  border-left-color: #727b41;
+  -moz-border-radius: 2px;
+  border-radius: 2px;
+  margin: 0.5em 2em 0.5em 0.5em;
+}
+.jigsaw-content .ingredient .name {
+  color: white;
+}
+.jigsaw-content .ingredient .amount + .name {
+  margin-inline-start: 0.25em;
+}
+.jigsaw-content .ingredient .remark:before {
+  content: ', ';
+}
+.jigsaw-content .note {
+  position: relative;
+  border-bottom: solid 1px #8c4d35;
+}
+.jigsaw-content .note + .note {
+  border-top: solid 1px #de7e58;
+}
+.jigsaw-content .note:last-child {
+  border-bottom: none;
+  padding-bottom: 0.5em;
+}
+.jigsaw-content .author {
+  position: absolute;
+  top: 2px;
+  color: white;
+}
+.jigsaw-content .note p {
+  margin: 0.25em 0;
+  padding-left: 3em;
+  line-height: 1.5em;
+}
+.jigsaw-content .noteform {
+  border-top: solid 1px #de7e58;
+}
+.jigsaw-content .changes li:first-letter {
+  text-transform: capitalize;
+}
+@media (max-width: 768px) {
+  .jigsaw-content .changes,
+  .jigsaw-content .category-options {
+    display: none;
+  }
+}
+.jigsaw-content .box,
+.jigsaw-content .notes {
+  --document-focus: #123b0c;
+}
+.jigsaw-content .notes {
+  background: #c36f4d;
+  color: #eddad2;
+  border-radius: 4px;
+  padding: 0.2em 1.5em;
+}
+@media (max-width: 768px) {
+  .jigsaw-content .recipe .summary {
+    float: none;
+    width: auto;
+    margin: 1em 0;
+  }
+  .jigsaw-content .recipe .summary-text {
+    padding-right: 0;
+  }
+}

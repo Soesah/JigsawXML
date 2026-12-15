@@ -1,5 +1,4 @@
 import '../../src/jigsaw/index';
-import './recipe.less';
 
 const editor = document.querySelector('jigsaw-xml');
 const saved = document.querySelector<HTMLTextAreaElement>('#saved-xml');

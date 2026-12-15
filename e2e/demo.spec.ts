@@ -83,6 +83,8 @@ for (const processor of ['fallback', 'native'] as const) {
 
 test('displays both ingredient placeholders with the production demo styles', async ({ page }) => {
   await page.goto('/recipe/recipe-demo.html');
+  await expect(page.locator('.jigsaw-content .box').first()).toHaveCSS('background-color', 'rgb(124, 133, 76)');
+  await expect(page.locator('.jigsaw-content .recipe .summary').first()).toHaveCSS('float', 'right');
   const items = page.locator('.jigsaw-content li.ingredient');
   const firstName = items.first().locator('.name[contenteditable="true"]');
   await firstName.waitFor();
@@ -119,6 +121,8 @@ test('displays both ingredient placeholders with the production demo styles', as
   expect(await name.evaluate(element => getComputedStyle(element, '::before').content)).toContain('e.g. Flour');
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(name).toHaveText('Salt');
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expect(page.locator('.jigsaw-content .recipe .summary').first()).toHaveCSS('float', 'none');
 });
 
 test('does not serve removed root-level demo URLs', async ({ request }) => {
