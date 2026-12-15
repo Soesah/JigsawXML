@@ -478,7 +478,7 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
 it('shows icons alongside the logo menu labels', () => {
   const { controls, host } = setup();
   const items = Array.from(host.querySelectorAll('.jigsaw-brand-menu .jigsaw-menu-actions button'));
-  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Editor help', 'Document info', 'About']);
+  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Fill browser viewport', 'Editor help', 'Document info', 'About']);
   expect(items.every((item) => item.querySelector('svg[aria-hidden="true"]'))).toBe(true);
   controls.dispose();
 });
@@ -538,7 +538,7 @@ it('keeps Settings checkboxes in labeled rows and applies their values immediate
   const dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
   expect(document.activeElement).toBe(dialog.querySelector('select'));
   const rows = Array.from(dialog.querySelectorAll<HTMLLabelElement>('.jigsaw-checkbox-label'));
-  expect(rows).toHaveLength(3);
+  expect(rows).toHaveLength(2);
   expect(rows.every((label) => label.querySelector('span') && label.querySelector('input[type=checkbox]'))).toBe(true);
   rows[0].querySelector('input')!.click();
   expect(content.spellcheck).toBe(false);
@@ -548,61 +548,59 @@ it('keeps Settings checkboxes in labeled rows and applies their values immediate
   controls.dispose();
 });
 
-it('synchronizes fullscreen, handles browser exit and reports rejected requests', async () => {
+it('restores viewport layout on exit and reports failed requests', () => {
   const { controls, host, editor } = setup();
-  const descriptors = ['fullscreenElement', 'fullscreenEnabled', 'exitFullscreen']
-    .map(name => [name, Object.getOwnPropertyDescriptor(document, name)] as const);
-  let active: Element | null = null;
-  Object.defineProperties(document, {
-    fullscreenEnabled: { configurable: true, value: true },
-    fullscreenElement: { configurable: true, get: () => active },
-    exitFullscreen: { configurable: true, value: jest.fn(async () => {
-      active = null; document.dispatchEvent(new Event('fullscreenchange'));
-    }) },
-  });
-  host.requestFullscreen = jest.fn(async () => {
-    active = host; document.dispatchEvent(new Event('fullscreenchange'));
-  });
-  const open = () => {
-    host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
-    return host.querySelector<HTMLInputElement>('.jigsaw-fullscreen-toggle')!;
-  };
+  host.showPopover = jest.fn();
+  controls.relocalize();
+  const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const toggle = () => host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!;
   try {
-    let toggle = open();
-    expect(toggle.disabled).toBe(false);
-    toggle.click();
-    await Promise.resolve();
-    expect(document.fullscreenElement).toBe(host);
-    expect(host.querySelector('dialog[open]')).toBeNull();
-    toggle = open();
-    expect(toggle.checked).toBe(true);
-    active = null;
-    document.dispatchEvent(new Event('fullscreenchange'));
-    expect(toggle.checked).toBe(false);
-    host.requestFullscreen = jest.fn().mockRejectedValue(new Error('Permission denied'));
-    toggle.click();
-    await Promise.resolve();
+    expect(toggle().disabled).toBe(false);
+    toggle().click();
+    expect(host.hasAttribute('data-jigsaw-viewport')).toBe(true);
+    expect(host.previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    controls.relocalize();
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    toggle().click();
+    expect(host.hasAttribute('data-jigsaw-viewport')).toBe(false);
+    expect(host.previousElementSibling).toBeNull();
+    expect(scroll).toHaveBeenCalled();
+    host.showPopover = jest.fn(() => { throw new Error('Permission denied'); });
+    toggle().click();
     expect(editor.emit).toHaveBeenCalledWith('editError', expect.objectContaining({
-      message: 'Could not change full screen. Permission denied',
+      message: 'Could not open viewport mode. Permission denied',
     }));
-    await Promise.resolve();
-    toggle = open();
-    expect(toggle.checked).toBe(false);
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
   } finally {
     controls.dispose();
-    for (const [name, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(document, name, descriptor);
-      else Reflect.deleteProperty(document, name);
-    }
+    scroll.mockRestore();
   }
 });
 
-it('explains when fullscreen is unavailable', () => {
+it('does not replace a host-owned popover', () => {
   const { controls, host } = setup();
-  host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
-  expect(host.querySelector<HTMLInputElement>('.jigsaw-fullscreen-toggle')!.disabled).toBe(true);
-  expect(host.querySelector<HTMLElement>('.jigsaw-fullscreen-unavailable')!.hidden).toBe(false);
+  host.showPopover = jest.fn();
+  host.setAttribute('popover', 'auto');
+  controls.relocalize();
+  const toggle = host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!;
+  expect(toggle.disabled).toBe(true);
+  expect(toggle.getAttribute('aria-description')).toContain('unavailable');
   controls.dispose();
+  expect(host.getAttribute('popover')).toBe('auto');
+});
+
+it('cleans up viewport mode when controls are disposed', () => {
+  const { controls, host } = setup();
+  host.showPopover = jest.fn();
+  controls.relocalize();
+  const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!.click();
+  controls.dispose();
+  expect(host.previousElementSibling).toBeNull();
+  expect(host.hasAttribute('popover')).toBe(false);
+  expect(host.hasAttribute('data-jigsaw-viewport')).toBe(false);
+  scroll.mockRestore();
 });
 
 it('updates localized word count in the breadcrumb bar without losing focused menus or save status', () => {

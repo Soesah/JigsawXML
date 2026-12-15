@@ -2125,31 +2125,60 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
-    test('toggles fullscreen and tracks browser exit without losing edits or history', async ({ localPage: page }) => {
+    test('fills the browser viewport and restores page layout, selection and history', async ({ localPage: page }) => {
       await mount(page);
+      await page.evaluate(() => {
+        const main = document.querySelector('main')!;
+        main.style.transform = 'translateZ(0)';
+        const before = document.createElement('div');
+        before.style.height = '800px';
+        const after = document.createElement('div');
+        after.id = 'after-editor';
+        after.style.height = '1300px';
+        main.prepend(before);
+        main.append(after);
+        window.scrollTo(0, 600);
+      });
       const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
       await selectText(paragraph, 0, 0);
       await page.keyboard.type('New ');
-      const openSettings = async () => {
+      const layout = await page.evaluate(() => ({
+        scroll: window.scrollY,
+        after: document.querySelector('#after-editor')!.getBoundingClientRect().top + window.scrollY,
+        height: document.documentElement.scrollHeight,
+      }));
+      const openMenu = async () => {
         await page.locator('summary[aria-label="Editor menu"]').click();
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
       };
-      await openSettings();
-      const toggle = page.getByRole('checkbox', { name: 'Full screen' });
+      await openMenu();
+      const toggle = page.getByRole('button', { name: 'Fill browser viewport' });
       await expect(toggle).toBeEnabled();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      const editor = page.locator('jigsaw-xml');
+      await expect(editor).toHaveAttribute('data-jigsaw-viewport', '');
+      expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
+      expect(await editor.evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        return [rect.left, rect.top, rect.width, rect.height, innerWidth, innerHeight];
+      })).toEqual([0, 0, await page.evaluate(() => innerWidth), await page.evaluate(() => innerHeight),
+        await page.evaluate(() => innerWidth), await page.evaluate(() => innerHeight)]);
+      expect(await page.evaluate(() => ({
+        after: document.querySelector('#after-editor')!.getBoundingClientRect().top + window.scrollY,
+        height: document.documentElement.scrollHeight,
+      }))).toEqual({ after: layout.after, height: layout.height });
+      await page.evaluate(() => window.scrollTo(0, 1100));
+      await openMenu();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
       await toggle.click();
-      await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName)).toBe('JIGSAW-XML');
-      await openSettings();
-      await expect(toggle).toBeChecked();
+      await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
+      expect(await page.evaluate(() => window.scrollY)).toBe(layout.scroll);
+      await openMenu();
       await toggle.click();
-      await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
-      await openSettings();
-      await toggle.click();
-      await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName)).toBe('JIGSAW-XML');
-      await openSettings();
-      await page.evaluate(() => document.exitFullscreen());
-      await expect(toggle).not.toBeChecked();
-      await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close' }).click();
+      await expect(editor).toHaveAttribute('data-jigsaw-viewport', '');
+      await page.keyboard.press('Escape');
+      await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
       expect(await paragraph.evaluate(element => ({
         contains: element.contains(document.getSelection()?.anchorNode ?? null),
         offset: document.getSelection()?.anchorOffset,
@@ -2159,6 +2188,32 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).not.toContain('New ');
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       expect(await save(page)).toContain('New ');
+    });
+
+    test('restores a scrolling container and reacts if viewport mode is hidden externally', async ({ localPage: page }) => {
+      await mount(page);
+      await page.evaluate(() => {
+        const main = document.querySelector('main')!;
+        main.style.cssText = 'height: 450px; overflow: auto';
+        const before = document.createElement('div');
+        before.style.height = '600px';
+        const after = document.createElement('div');
+        after.style.height = '800px';
+        main.prepend(before);
+        main.append(after);
+        main.scrollTop = 500;
+      });
+      await page.locator('summary[aria-label="Editor menu"]').click();
+      const scroll = await page.locator('main').evaluate(element => element.scrollTop);
+      await page.getByRole('button', { name: 'Fill browser viewport' }).click();
+      const editor = page.locator('jigsaw-xml');
+      await expect(editor).toHaveAttribute('data-jigsaw-viewport', '');
+      await page.locator('main').evaluate(element => { element.scrollTop = 0; });
+      await editor.evaluate(element => (element as HTMLElement).hidePopover());
+      await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
+      expect(await page.locator('main').evaluate(element => element.scrollTop)).toBe(scroll);
+      await page.locator('summary[aria-label="Editor menu"]').click();
+      await expect(page.getByRole('button', { name: 'Fill browser viewport' })).toHaveAttribute('aria-pressed', 'false');
     });
 
     test('updates the open Settings dialog when switching language', async ({ localPage: page }) => {

@@ -10,7 +10,7 @@ import { TableAction, TableFailure } from '../document/table-edit';
 
 type Locale = 'en' | 'nl';
 export type ToolbarAction =
-  | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' | 'link' }
+  | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' | 'link' | 'viewport' }
   | { type: 'inline'; role: InlineRole }
   | { type: 'insert'; target: ComplexNode; name: string }
   | { type: 'delete' | 'unwrap'; target: ComplexNode }
@@ -58,13 +58,24 @@ export class EditorToolbar extends HTMLElement {
     summary.append(brand); menu.append(summary);
     const menuActions = node('div', undefined, 'jigsaw-menu-actions');
     for (const [key, type] of [
-      ['settings', 'settings'], ['editorHelp', 'help'],
+      ['settings', 'settings'], ['fullscreen', 'viewport'], ['editorHelp', 'help'],
       ['documentInfo', 'info'], ['about', 'about'],
     ] as const) {
-      menuActions.append(button(this.label(key), () => { menu.open = false; this.action({ type }); }, false, type, true));
+      const control = button(this.label(key), () => { menu.open = false; this.action({ type }); }, type === 'viewport', type, true);
+      if (type === 'viewport') {
+        control.dataset.action = 'viewport';
+        control.setAttribute('aria-pressed', 'false');
+      }
+      menuActions.append(control);
     }
     menu.append(menuActions);
     menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault(); event.stopPropagation();
+        menu.open = false; summary.focus();
+      }
+    });
     this.toolbar.append(menu);
     const formatting = node('div', undefined, 'jigsaw-toolbar-group');
     for (const role of inlineRoles) {
@@ -230,6 +241,16 @@ export class EditorToolbar extends HTMLElement {
       control.setAttribute('aria-expanded', String(open));
       if (open) control.disabled = false;
     }
+  }
+
+  setViewportState(active: boolean, unavailable: boolean): void {
+    const control = this.toolbar.querySelector<HTMLButtonElement>('[data-action="viewport"]');
+    if (!control) return;
+    control.setAttribute('aria-pressed', String(active));
+    control.disabled = unavailable;
+    control.title = unavailable ? this.label('fullscreenUnavailable') : this.label('fullscreen');
+    if (unavailable) control.setAttribute('aria-description', this.label('fullscreenUnavailable'));
+    else control.removeAttribute('aria-description');
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {

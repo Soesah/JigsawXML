@@ -48,8 +48,22 @@ export class EditorControls {
   private projectUrl = '';
   private colorPreference: MediaQueryList | null = null;
   private colorListener = () => this.applyTheme();
-  private fullscreenPending = false;
-  private fullscreenListener = () => this.updateFullscreenControl();
+  private viewportPlaceholder: HTMLElement | null = null;
+  private viewportScroll: { x: number; y: number } | null = null;
+  private viewportAncestorScroll: { element: Element; x: number; y: number }[] = [];
+  private viewportKeyHandler = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !this.viewportPlaceholder ||
+        !(event.target instanceof Node) || !this.element.parentElement?.contains(event.target) ||
+        this.dialogs.querySelector('dialog[open]') || this.popup || this.attributePanel ||
+        this.element.querySelector('details[open]') || this.breadcrumbs.querySelector('details[open]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.leaveViewport();
+  };
+  private viewportToggleHandler = () => {
+    const host = this.content?.parentElement;
+    if (this.viewportPlaceholder && host && !host.matches(':popover-open')) this.leaveViewport();
+  };
   private savedRange: Range | null = null;
   private savedSelection: EditorSelection | null = null;
   private popup: HTMLElement | null = null;
@@ -143,6 +157,12 @@ export class EditorControls {
     const context = this.context ?? this.editor.document.root;
     switch (action.type) {
       case 'settings': this.openSettings(); break;
+      case 'viewport':
+        this.rememberSelection();
+        if (this.viewportPlaceholder) this.leaveViewport();
+        else this.enterViewport();
+        if (!this.restoreSelection()) this.toolbar.querySelector<HTMLElement>('.jigsaw-brand-menu summary')?.focus({ preventScroll: true });
+        break;
       case 'help': this.openHelp(); break;
       case 'info': this.openInfo(); break;
       case 'about': this.openAbout(); break;
@@ -224,11 +244,13 @@ export class EditorControls {
     content.parentElement?.addEventListener('keydown', this.keyHandler, true);
     document.addEventListener('pointerdown', this.outsideHandler);
     document.addEventListener('scroll', this.scrollHandler, true);
-    document.addEventListener('fullscreenchange', this.fullscreenListener);
+    document.addEventListener('keydown', this.viewportKeyHandler, true);
+    content.parentElement?.addEventListener('toggle', this.viewportToggleHandler);
     window.addEventListener('resize', this.resizeHandler);
     this.colorPreference = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this.colorPreference?.addEventListener('change', this.colorListener);
     this.applyTheme();
+    this.updateViewportControl();
   }
 
   dispose(): void {
@@ -240,12 +262,14 @@ export class EditorControls {
     this.content?.parentElement?.removeEventListener('keydown', this.keyHandler, true);
     document.removeEventListener('pointerdown', this.outsideHandler);
     document.removeEventListener('scroll', this.scrollHandler, true);
-    document.removeEventListener('fullscreenchange', this.fullscreenListener);
+    document.removeEventListener('keydown', this.viewportKeyHandler, true);
+    this.content?.parentElement?.removeEventListener('toggle', this.viewportToggleHandler);
     window.removeEventListener('resize', this.resizeHandler);
     this.colorPreference?.removeEventListener('change', this.colorListener);
     this.clearNotification();
     this.closePopup();
     this.closeAttributePanel(false);
+    this.leaveViewport();
     this.content = null;
   }
 
@@ -400,6 +424,7 @@ export class EditorControls {
   private build(): void {
     this.toolbar.render(this.editor, this.locale, this.label);
     this.toolbar.setAttributesOpen(!!this.attributePanel);
+    this.updateViewportControl();
     this.update();
   }
 
@@ -1444,9 +1469,70 @@ export class EditorControls {
     if (host) host.dataset.colorScheme = dark ? 'dark' : 'light';
   }
 
+  private enterViewport(): void {
+    const host = this.content?.parentElement;
+    if (!host || this.viewportPlaceholder) return;
+    if (host.hasAttribute('popover') || typeof host.showPopover !== 'function') {
+      this.editor.emit('editError', new Error(this.label("fullscreenUnavailable")));
+      return;
+    }
+    const style = getComputedStyle(host);
+    const placeholder = node('div');
+    placeholder.setAttribute('aria-hidden', 'true');
+    for (const property of ['width', 'height', 'box-sizing', 'margin-top', 'margin-right', 'margin-bottom',
+      'margin-left', 'min-width', 'max-width', 'min-height', 'max-height', 'flex', 'order', 'align-self',
+      'justify-self', 'grid-area', 'position', 'top', 'right', 'bottom', 'left']) {
+      placeholder.style.setProperty(property, style.getPropertyValue(property));
+    }
+    placeholder.style.display = style.display.startsWith('inline') ? 'inline-block' : 'block';
+    const view = host.ownerDocument.defaultView;
+    this.viewportScroll = view ? { x: view.scrollX, y: view.scrollY } : null;
+    this.viewportAncestorScroll = [];
+    for (let ancestor = host.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor !== host.ownerDocument.body && ancestor !== host.ownerDocument.documentElement) {
+        this.viewportAncestorScroll.push({ element: ancestor, x: ancestor.scrollLeft, y: ancestor.scrollTop });
+      }
+    }
+    host.before(placeholder);
+    this.viewportPlaceholder = placeholder;
+    host.setAttribute('popover', 'manual');
+    host.dataset.jigsawViewport = '';
+    try {
+      host.showPopover();
+      this.updateViewportControl();
+    } catch (error) {
+      this.leaveViewport();
+      const reason = error instanceof Error ? ` ${error.message}` : '';
+      this.editor.emit('editError', new Error(`${this.label("fullscreenFailed")}${reason}`));
+    }
+  }
+
+  private leaveViewport(): void {
+    const placeholder = this.viewportPlaceholder;
+    if (!placeholder) return;
+    this.viewportPlaceholder = null;
+    const host = this.content?.parentElement;
+    if (host) {
+      host.removeAttribute('popover');
+      delete host.dataset.jigsawViewport;
+    }
+    placeholder.remove();
+    const scroll = this.viewportScroll;
+    this.viewportScroll = null;
+    if (host?.isConnected) {
+      for (const { element, x, y } of this.viewportAncestorScroll) {
+        element.scrollLeft = x;
+        element.scrollTop = y;
+      }
+      if (scroll) host.ownerDocument.defaultView?.scrollTo(scroll.x, scroll.y);
+    }
+    this.viewportAncestorScroll = [];
+    this.updateViewportControl();
+  }
+
   private openSettings(): void {
     this.rememberSelection();
-    const { dialog, body, close } = this.dialog("settings");
+    const { dialog, body } = this.dialog("settings");
     const form = node('form', undefined, 'jigsaw-dialog-form');
     form.addEventListener('submit', (event) => event.preventDefault());
     const themeLabel = node('label');
@@ -1483,30 +1569,6 @@ export class EditorControls {
     const wordCount = checkbox(this.label("showWordCount"), this.showWords, (value) => {
         this.showWords = value; this.update();
       });
-    const fullscreen = checkbox(this.label("fullscreen"), false, (value) => {
-      const host = this.content?.parentElement;
-      if (!host) return;
-      close();
-      this.fullscreenPending = true;
-      this.updateFullscreenControl();
-      void (async () => {
-        try {
-          if (value) await host.requestFullscreen();
-          else await host.ownerDocument.exitFullscreen();
-        } catch (error) {
-          if (this.content?.parentElement === host) {
-            const reason = error instanceof Error ? ` ${error.message}` : '';
-            this.editor.emit('editError', new Error(`${this.label("fullscreenFailed")}${reason}`));
-          }
-        } finally {
-          this.fullscreenPending = false;
-          this.updateFullscreenControl();
-        }
-      })();
-    });
-    fullscreen.querySelector('input')!.className = 'jigsaw-fullscreen-toggle';
-    const fullscreenNotice = node('p', this.label("fullscreenUnavailable"));
-    fullscreenNotice.className = 'jigsaw-fullscreen-unavailable';
     const refresh = () => {
       const availableLocales = this.localization.availableLocales;
       for (const option of Array.from(language.options)) {
@@ -1532,33 +1594,24 @@ export class EditorControls {
       options.forEach((key, index) => { theme.options[index].textContent = this.label(key); });
       spellcheck.querySelector('span')!.textContent = this.label("enableSpellcheck");
       wordCount.querySelector('span')!.textContent = this.label("showWordCount");
-      fullscreen.querySelector('span')!.textContent = this.label("fullscreen");
-      fullscreenNotice.textContent = this.label("fullscreenUnavailable");
     };
     this.localized.set(dialog, refresh);
     language.addEventListener('change', () => {
       if (this.localeChanged) this.localeChanged(language.value);
       else { this.localization.locale = language.value; this.relocalize(); }
     });
-    form.append(themeLabel, languageLabel, spellcheck, wordCount, fullscreen, fullscreenNotice);
+    form.append(themeLabel, languageLabel, spellcheck, wordCount);
     body.append(form);
-    this.updateFullscreenControl();
     dialog.showModal();
     theme.focus();
   }
 
-  private updateFullscreenControl(): void {
-    const input = this.dialogs.querySelector<HTMLInputElement>('.jigsaw-fullscreen-toggle');
+  private updateViewportControl(): void {
     const host = this.content?.parentElement;
-    if (!input || !host) return;
-    const doc = host.ownerDocument;
-    const active = doc.fullscreenElement === host;
-    const unavailable = doc.fullscreenEnabled === false ||
-      typeof host.requestFullscreen !== 'function' || typeof doc.exitFullscreen !== 'function';
-    input.checked = active;
-    input.disabled = this.fullscreenPending || unavailable;
-    const notice = this.dialogs.querySelector<HTMLElement>('.jigsaw-fullscreen-unavailable');
-    if (notice) notice.hidden = !unavailable;
+    if (!host) return;
+    const active = !!this.viewportPlaceholder;
+    const unavailable = !active && (host.hasAttribute('popover') || typeof host.showPopover !== 'function');
+    this.toolbar.setViewportState(active, unavailable);
   }
 
   private openHelp(): void {
