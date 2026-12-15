@@ -54,8 +54,8 @@
     <code><xsl:apply-templates/></code>
   </xsl:template>
 
-  <xsl:template match="pre">
-    <pre><code><xsl:apply-templates/></code></pre>
+  <xsl:template match="codeblock">
+    <pre><xsl:apply-templates/></pre>
   </xsl:template>
 
   <xsl:template match="link">

@@ -20,6 +20,7 @@
     },
     { "node": "section", "name": "Section", "roles": ["section"] },
     { "node": "paragraph", "name": "Paragraph", "roles": ["paragraph"], "help": "Write text and use inline formatting where appropriate." },
+    { "node": "codeblock", "name": "Code block", "roles": ["codeBlock"] },
     { "node": "ul", "name": "Bulleted list", "roles": ["bulletList"] },
     { "node": "ol", "name": "Numbered list", "roles": ["orderedList"] },
     { "node": "li", "name": "List item", "roles": ["listItem"] },

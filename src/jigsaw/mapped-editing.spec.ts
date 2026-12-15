@@ -429,6 +429,62 @@ it('converts an allowed block to a mapped list and restores it on undo', () => {
   expect(editor.convertBlock('bulletList', title)).toBe(false);
 });
 
+it('inserts a newline in a mapped code block and preserves whitespace through history', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><codeblock>one\n  two</codeblock></section></article>',
+    articleSchema, articleConfig);
+  const code = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(code, 'one\n  two', 3, 3);
+  const changed = jest.fn();
+  editor.on('changedDocument', changed);
+  element.addEventListener('keydown', editor.handleDomEvent.bind(editor));
+  const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  element.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xml(editor)).toContain('<codeblock>one\n\n  two</codeblock>');
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: { id: code.uuid, offset: 4 } }));
+  editor.undo();
+  expect(xml(editor)).toContain('<codeblock>one\n  two</codeblock>');
+  editor.redo();
+  expect(xml(editor)).toContain('<codeblock>one\n\n  two</codeblock>');
+});
+
+it('handles beforeinput line breaks in code blocks without splitting surrogate pairs or losing CDATA', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><codeblock><![CDATA[A😀B]]></codeblock></section></article>',
+    articleSchema, articleConfig);
+  const code = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(code, 'A😀B', 2, 2);
+  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  const refused = new InputEvent('beforeinput', { inputType: 'insertParagraph', cancelable: true });
+  const error = jest.fn(); editor.on('editError', error);
+  element.dispatchEvent(refused);
+  expect(refused.defaultPrevented).toBe(true);
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.stringContaining('line break') }));
+  expect(xml(editor)).toContain('<![CDATA[A😀B]]>');
+  const range = document.createRange();
+  range.setStart(element.firstChild!, 3); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  const accepted = new InputEvent('beforeinput', { inputType: 'insertLineBreak', cancelable: true });
+  element.dispatchEvent(accepted);
+  expect(accepted.defaultPrevented).toBe(true);
+  expect(xml(editor)).toContain('<![CDATA[A😀\nB]]>');
+  editor.undo();
+  expect(xml(editor)).toContain('<![CDATA[A😀B]]>');
+});
+
+it('replaces a selected code block range with one undoable newline', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><codeblock>A😀B</codeblock></section></article>',
+    articleSchema, articleConfig);
+  const code = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(code, 'A😀B', 1, 3);
+  element.addEventListener('keydown', editor.handleDomEvent.bind(editor));
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toContain('<codeblock>A\nB</codeblock>');
+  editor.undo();
+  expect(xml(editor)).toContain('<codeblock>A😀B</codeblock>');
+  editor.redo();
+  expect(xml(editor)).toContain('<codeblock>A\nB</codeblock>');
+});
+
 it('inserts a link from selected plain text and restores it through history', () => {
   const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Hello world</paragraph></section></article>',
     articleSchema, articleConfig);

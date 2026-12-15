@@ -40,8 +40,8 @@ than persisting it. Reloading restores the sample.
 The article page (`/article/article-demo.html`) uses the supplied files grouped under `demo/article/` and a
 configuration with labels, placeholders, attribute help, formatting and table roles.
 Table cells support context-menu merge/split and a schema-defined alignment attribute.
-Its sample image points to an external URL. The
-preformatted block is read-only because its stylesheet adds an unmapped wrapper.
+Its sample image points to an external URL. Its `<codeblock>` maps directly to
+an editable `<pre>`; Enter inserts a line break without splitting the XML node.
 
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for
@@ -245,6 +245,8 @@ Supported inline roles are `bold`, `italic`, `underline`,
 roles appear. Unknown or duplicate roles, malformed entries and element names absent from
 the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
+For a string-valued `codeBlock` role, Enter inserts a newline in the XML text;
+the host stylesheet must preserve the rendered whitespace.
 `demo/recipe/config.json` and `demo/recipe/recipe.xsd` provide a working example.
 
 ### Links

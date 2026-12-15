@@ -1,6 +1,99 @@
 import { expect, test } from '@playwright/test';
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`edits article code blocks using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const code = page.locator('.jigsaw-content pre');
+    await expect(code).toHaveAttribute('contenteditable', 'true');
+    await expect(code).toHaveCSS('white-space', 'pre');
+    const original = 'function greet(name) {\n  return "Hello, " + name;\n}';
+    await expect(code).toHaveText(original);
+    const position = 'function greet(name) {'.length;
+    await code.evaluate((element, offset) => {
+      element.focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, offset); range.collapse(true);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    }, position);
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('  const ready = true;');
+    const edited = `${original.slice(0, position)}\n  const ready = true;${original.slice(position)}`;
+    await expect(code).toHaveText(edited);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const savedText = async () => page.locator('#saved-xml').evaluate(element => {
+      const xml = new DOMParser().parseFromString((element as HTMLTextAreaElement).value, 'application/xml');
+      return xml.querySelector('codeblock')?.textContent;
+    });
+    expect(await savedText()).toBe(edited);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(code).toHaveText(original);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(code).toHaveText(edited);
+    await code.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.selectNodeContents(element); range.collapse(false);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      const data = new DataTransfer();
+      data.setData('text/plain', '\n\tpasted');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      element.dispatchEvent(event);
+    });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await savedText()).toBe(`${edited}\n\tpasted`);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(code).toHaveText(edited);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await savedText()).toBe(`${edited}\n\tpasted`);
+    await code.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.selectNodeContents(element); range.collapse(false);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('X');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await savedText()).toBe(`${edited}\n\tpasted\nX`);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await savedText()).toBe(`${edited}\n\tpasted`);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await savedText()).toBe(`${edited}\n\tpasted\nX`);
+    await code.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.selectNodeContents(element); range.collapse(false);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    });
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('IME');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await savedText()).toBe(`${edited}\n\tpasted\nX\nIME`);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await savedText()).toBe(`${edited}\n\tpasted\nX`);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
   test(`inserts and edits article links using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
@@ -305,7 +398,8 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.goto('/article/article-demo.html');
     test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
       'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
-    await expect(page.locator('[data-action="block-style"]')).toHaveCount(0);
+    await expect(page.locator('[data-action="block-style"] option[value="codeBlock"]')).toHaveCount(1);
+    await expect(page.locator('[data-action="block-style"] option[value="paragraph"]')).toHaveCount(0);
     await page.locator('.jigsaw-content h1').click();
     const insert = page.locator('details[data-action="insert"]');
     await insert.locator('summary').click();
@@ -649,7 +743,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(header).toHaveAttribute('contenteditable', 'true');
     await expect(header).toHaveAttribute('colspan', '2');
     await expect(page.locator('.jigsaw-content td').first()).toHaveAttribute('rowspan', '2');
-    await expect(page.locator('.jigsaw-content pre')).toHaveAttribute('contenteditable', 'false');
+    await expect(page.locator('.jigsaw-content pre')).toHaveAttribute('contenteditable', 'true');
     await expect(page.locator('#demo-error')).toBeEmpty();
     await expect(page.getByRole('link', { name: 'Recipe demo' })).toHaveAttribute('href', '../recipe/recipe-demo.html');
     await title.evaluate(element => {

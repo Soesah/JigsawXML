@@ -17,7 +17,7 @@
       <xs:element name="heading" type="xs:string"/>
       <xs:choice maxOccurs="unbounded">
         <xs:element ref="paragraph"/>
-        <xs:element ref="pre"/>
+        <xs:element ref="codeblock"/>
         <xs:element ref="image"/>
         <xs:element ref="ul"/>
         <xs:element ref="ol"/>
@@ -41,7 +41,7 @@
   <xs:element name="paragraph" type="inlineContentType"/>
 
   <!-- Preformatted code block -->
-  <xs:element name="pre" type="xs:string"/>
+  <xs:element name="codeblock" type="xs:string"/>
 
   <xs:element name="link">
     <xs:complexType>

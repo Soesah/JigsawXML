@@ -86,8 +86,8 @@ Open <http://127.0.0.1:8484/> to choose the recipe or article demo, or visit
 is synthetic and does not require the original recipe server. Save displays XML
 on the page; it does not persist data. The article demo includes node labels,
 placeholders, attribute help, formatting and table roles, and references an external sample image.
-Its preformatted block is read-only because the stylesheet inserts an extra
-wrapper that cannot be mapped safely. Each demo's source and fixtures are grouped
+Its `<codeblock>` maps directly to an editable `<pre>`, preserving line breaks
+and indentation. Each demo's source and fixtures are grouped
 under `demo/recipe/` and `demo/article/`; the editor library remains under
 `src/jigsaw/`. Previous root-level demo and fixture URLs are no longer available.
 

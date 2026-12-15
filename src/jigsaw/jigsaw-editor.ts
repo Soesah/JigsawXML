@@ -123,6 +123,7 @@ export class JigsawEditor extends EventEmitter {
   private inputTarget: HTMLElement | null = null;
   private composing = false;
   private compositionElement: HTMLElement | null = null;
+  private codeBlockComposition: { id: string; value: string; data?: string } | null = null;
   private inlineBoundary: { parentId: string; id: string; side: 'before' | 'after' } | null = null;
   private hookFailure = false;
   private textMatches = new WeakMap<TextSearchMatch, TextMatchContext>();
@@ -228,6 +229,10 @@ export class JigsawEditor extends EventEmitter {
     if (!el.contains(range.startContainer) && range.startContainer !== el) return;
     if (key === KeyUtil.EnterKey) {
       evt.preventDefault();
+      if (this.matchesRole(node, 'codeBlock')) {
+        this.insertCodeBlockText(node, el, range, '\n');
+        return;
+      }
       const itemMapping = this.nodeConfig?.getMapping('listItem');
       const list = node.parentNode;
       if (selection.isCollapsed && itemMapping && this.nodeConfig.getMapping('paragraph') &&
@@ -312,6 +317,19 @@ export class JigsawEditor extends EventEmitter {
     const id = el.getAttribute('data-editor-node-id');
     if (!id) return;
     const node = this.document.getComplexNode(id);
+    const composition = this.codeBlockComposition;
+    this.codeBlockComposition = null;
+    if (inputType === 'insertCompositionText' && composition?.id === id && composition.data &&
+        el.childNodes.length === 1 && el.firstChild instanceof Text &&
+        el.textContent === composition.value.slice(0, -1) + composition.data) {
+      el.firstChild.data = composition.value + composition.data;
+      const range = document.createRange();
+      range.setStart(el.firstChild, el.firstChild.length);
+      range.collapse(true);
+      const selection = document.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
     const updates: Array<{ node: ComplexNode; children: Array<string | ComplexNode> }> = [];
     const collect = (model: ComplexNode, dom: Element): boolean => {
       if (!model.supportsDOMTextEditing) return false;
@@ -488,6 +506,32 @@ export class JigsawEditor extends EventEmitter {
       }
       element = target;
     }
+    if ((evt.inputType === 'insertParagraph' || evt.inputType === 'insertLineBreak') && evt.cancelable &&
+        !evt.isComposing && !this.composing && selection?.rangeCount) {
+      const id = element.getAttribute('data-editor-node-id');
+      const node = id && this.document.root.getComplexNode(id);
+      if (node && this.matchesRole(node, 'codeBlock')) {
+        evt.preventDefault();
+        this.insertCodeBlockText(node, element, selection.getRangeAt(0), '\n');
+        return;
+      }
+    }
+    if (evt.inputType === 'insertText' && evt.data && evt.cancelable && !evt.isComposing && !this.composing &&
+        selection?.rangeCount && selection.isCollapsed) {
+      const id = element.getAttribute('data-editor-node-id');
+      const node = id && this.document.root.getComplexNode(id);
+      if (node && this.matchesRole(node, 'codeBlock') && this.textValue(node).endsWith('\n')) {
+        const range = selection.getRangeAt(0);
+        const prefix = range.cloneRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        if (prefix.toString().length === this.textValue(node).length) {
+          evt.preventDefault();
+          this.insertCodeBlockText(node, element, range, evt.data);
+          return;
+        }
+      }
+    }
     if (evt.inputType === 'insertText' && evt.data && evt.cancelable && !evt.isComposing && !this.composing &&
         selection?.rangeCount && selection.isCollapsed && this.tryListShortcut(evt, element, selection.getRangeAt(0))) return;
     if (evt.inputType === 'deleteContentBackward' && evt.cancelable && !evt.isComposing && !this.composing &&
@@ -505,14 +549,64 @@ export class JigsawEditor extends EventEmitter {
     if (!this.composing || !this.pendingInput) this.pendingInput = this.snapshot();
   }
 
+  private insertCodeBlockText(node: ComplexNode, element: HTMLElement, range: Range, inserted: string): void {
+    const refuse = () => this.emit('editError', `This ${inserted === '\n' ? 'line break' : 'text'} cannot be inserted without changing the document structure.`);
+    if (this.runningHooks || node.schema.valueType !== SchemaType.String || !node.supportsDOMTextEditing ||
+        node.childNodes.length > 1 || node.childNodes.some(child => !isText(child)) ||
+        !element.contains(range.startContainer) || !element.contains(range.endContainer) ||
+        element.textContent !== this.textValue(node) ||
+        Array.from(element.childNodes).some(child => child.nodeType !== Node.TEXT_NODE &&
+          !(child instanceof HTMLBRElement && !child.hasAttributes() && element.childNodes.length === 1))) {
+      refuse();
+      return;
+    }
+    const prefix = range.cloneRange();
+    prefix.selectNodeContents(element);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const start = prefix.toString().length;
+    prefix.setEnd(range.endContainer, range.endOffset);
+    const end = prefix.toString().length;
+    const value = this.textValue(node);
+    const splitsSurrogate = (offset: number) => offset > 0 && offset < value.length &&
+      /[\uD800-\uDBFF]/.test(value[offset - 1]) && /[\uDC00-\uDFFF]/.test(value[offset]);
+    if (splitsSurrogate(start) || splitsSurrogate(end)) { refuse(); return; }
+    const next = `${value.slice(0, start)}${inserted}${value.slice(end)}`;
+    const error = this.nodeValueError(node, next);
+    if (error) { this.emit('editError', `Element '${node.name}' ${error}.`); return; }
+    const stage = (root: ComplexNode) => {
+      const current = root.getComplexNode(node.uuid)!;
+      const text = current.childNodes.find(isText) ?? new ComplexText('', current, 0);
+      text.value = next;
+      current.setChildNodes([text]);
+    };
+    const derived = this.prepareChangeHooks(stage);
+    if ('error' in derived) { this.emit('editError', derived.error); return; }
+    this.recordHistory(this.snapshot());
+    this.pendingInput = null;
+    stage(this.document.root);
+    this.applyChangeHooks(derived.changes);
+    this.emit('editError', null);
+    this.emit('changedFocus', node);
+    this.emit('changedDocument', { id: node.uuid, offset: start + inserted.length });
+  }
+
   public handleCompositionStart() {
     this.composing = true;
     this.compositionElement = null;
     this.pendingInput = this.snapshot();
+    const selection = this.pendingInput.selection;
+    const node = selection && this.document.root.getComplexNode(selection.id);
+    const value = node && this.textValue(node);
+    this.codeBlockComposition = node && value && value.endsWith('\n') &&
+      selection.offset === value.length && (selection.selectionEnd ?? selection.offset) === selection.offset &&
+      this.matchesRole(node, 'codeBlock') && node.supportsDOMTextEditing &&
+      node.childNodes.length <= 1 && node.childNodes.every(isText)
+      ? { id: node.uuid, value } : null;
   }
 
-  public handleCompositionEnd() {
+  public handleCompositionEnd(event?: CompositionEvent) {
     this.composing = false;
+    if (this.codeBlockComposition) this.codeBlockComposition.data = event?.data;
     const element = this.compositionElement;
     this.compositionElement = null;
     this.inputTarget = null;
@@ -521,7 +615,10 @@ export class JigsawEditor extends EventEmitter {
       const id = element.getAttribute('data-editor-node-id');
       const node = id && this.document.root.getComplexNode(id);
       if (node) this.emit('changedFocus', node);
-    } else this.pendingInput = null;
+    } else if (!this.codeBlockComposition?.data) {
+      this.codeBlockComposition = null;
+      this.pendingInput = null;
+    }
   }
 
   private editingTarget(element: HTMLElement, range: Range): HTMLElement | null {
@@ -1132,7 +1229,7 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
-  private matchesRole(node: ComplexNode, role: 'section' | 'sectionHeading' | 'paragraph'): boolean {
+  private matchesRole(node: ComplexNode, role: 'section' | 'sectionHeading' | 'paragraph' | 'codeBlock'): boolean {
     const mapping = this.nodeConfig?.getMapping(role);
     return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
   }

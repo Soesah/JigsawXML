@@ -5,10 +5,10 @@
   <section>
     <heading>Eerste hoofdstuk</heading>
     <paragraph>Gebruik <code>Ctrl+B</code> voor <bold>vetgedrukte</bold>, <italic>cursieve</italic>, of <underline>onderstreepte</underline> tekst en een <link href="https://example.com">inline link</link>.</paragraph>
-    
-    <pre>function greet(name) {
+
+    <codeblock>function greet(name) {
   return "Hello, " + name;
-}</pre>
+}</codeblock>
 
     <image src="https://via.placeholder.com/600x200"/>
 
