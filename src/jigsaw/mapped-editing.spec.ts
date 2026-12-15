@@ -268,6 +268,136 @@ it('preserves table text inside the current paragraph when sibling blocks cannot
   expect(xml(editor)).toBe(before);
 });
 
+const nestedListSchema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
+    <xs:element ref="p"/><xs:element ref="ul"/><xs:element ref="ol"/>
+  </xs:choice></xs:complexType></xs:element>
+  <xs:element name="p" type="xs:string"/>
+  <xs:element name="ul" type="listType"/><xs:element name="ol" type="listType"/>
+  <xs:complexType name="listType"><xs:sequence><xs:element ref="li" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+  <xs:element name="li"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+    <xs:element ref="ul"/><xs:element ref="ol"/><xs:element name="strong" type="xs:string"/>
+  </xs:choice></xs:complexType></xs:element>
+</xs:schema>`;
+const nestedListConfig = { nodes: [
+  { node: 'p', name: 'Paragraph', roles: ['paragraph'] }, { node: 'ul', name: 'Bullets', roles: ['bulletList'] },
+  { node: 'ol', name: 'Numbers', roles: ['orderedList'] }, { node: 'li', name: 'Item', roles: ['listItem'] },
+  { node: 'strong', name: 'Bold', roles: ['bold'] },
+] };
+
+it('preserves nested list kinds, ordering and inline formatting as one edit', () => {
+  const editor = makeEditor('<doc><p>BeforeAfter</p></doc>', nestedListSchema, nestedListConfig);
+  const before = xml(editor);
+  const paragraph = editor.document.root.firstElementChild;
+  const element = select(paragraph, 'BeforeAfter', 6, 6);
+  const changes = jest.fn();
+  editor.on('changedDocument', changes);
+  pasteHTML(editor, element, '<ul><li><p>First <b>bold</b></p><ol><li>Nested</li>' +
+    '<li>Second<ul><li>Deep</li></ul></li></ol> tail</li><li>Last</li></ul>');
+  const expected = '<p>Before</p><ul><li>First <strong>bold</strong><ol><li>Nested</li>' +
+    '<li>Second<ul><li>Deep</li></ul></li></ol> tail</li><li>Last</li></ul><p>After</p>';
+  expect(xml(editor)).toContain(expected);
+  const last = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  expect(changes).toHaveBeenLastCalledWith(expect.objectContaining({ data: { id: last.uuid, offset: 4 } }));
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  expect(changes).toHaveBeenLastCalledWith(expect.objectContaining({ data: { id: paragraph.uuid, offset: 6 } }));
+  editor.redo();
+  expect(xml(editor)).toContain(expected);
+});
+
+it('maps list items with required paragraph wrappers and nested lists', () => {
+  const structured = nestedListSchema.replace(
+    /<xs:element name="li"><xs:complexType mixed="true">[\s\S]*?<\/xs:complexType><\/xs:element>/,
+    '<xs:element name="li"><xs:complexType><xs:sequence><xs:element ref="p"/>' +
+      '<xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="ul"/><xs:element ref="ol"/>' +
+      '</xs:choice></xs:sequence></xs:complexType></xs:element>');
+  const editor = makeEditor('<doc><p>Before</p></doc>', structured, nestedListConfig);
+  const paragraph = editor.document.root.firstElementChild;
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<ul><li>Parent<ol><li>Child</li></ol></li><li>Last</li></ul>');
+  expect(xml(editor)).toContain('<ul><li><p>Parent</p><ol><li><p>Child</p></li></ol></li><li><p>Last</p></li></ul>');
+});
+
+it('simplifies unsupported nesting while preserving text order and undo', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const original = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<ul><li><p>Parent</p><ol><li><b>Child</b><ul><li>Deep</li></ul></li></ol> after</li><li>Last</li></ul>');
+  const expected = '<ul><li>Parent\n<bold>Child</bold>\nDeep\n after</li><li>Last</li></ul>';
+  expect(xml(editor)).toContain(expected);
+  editor.undo();
+  expect(xml(editor)).toBe(original);
+  editor.redo();
+  expect(xml(editor)).toContain(expected);
+});
+
+it('preserves supported nesting when another nested list kind is not allowed', () => {
+  const bulletsOnly = nestedListSchema.replace(
+    '<xs:element ref="ul"/><xs:element ref="ol"/><xs:element name="strong" type="xs:string"/>',
+    '<xs:element ref="ul"/><xs:element name="strong" type="xs:string"/>');
+  const editor = makeEditor('<doc><p>Before</p></doc>', bulletsOnly, nestedListConfig);
+  const paragraph = editor.document.root.firstElementChild;
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<ul><li>Parent<ul><li>Kept</li></ul><ol><li>Flattened</li></ol> tail</li></ul>');
+  expect(xml(editor)).toContain('<ul><li>Parent<ul><li>Kept</li></ul>\nFlattened\n tail</li></ul>');
+});
+
+it('falls back to paragraphs when list roles are unavailable', () => {
+  const noLists = { nodes: [{ node: 'paragraph', name: 'Paragraph', roles: ['paragraph'] }] };
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'), schema, noLists);
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<ul><li>One<ul><li>Nested</li></ul></li><li>Two</li></ul>');
+  expect(xml(editor)).toContain('<paragraph>One\nNested</paragraph><paragraph>Two</paragraph>');
+});
+
+it('preserves nested list text inside table cells without creating invalid cell structures', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<table><tr><td>Start<ul><li>One<ol><li><b>Nested</b></li></ol></li><li>Two</li></ul>End</td></tr></table>');
+  expect(xml(editor)).toContain('<cell>Start\nOne\n<bold>Nested</bold>\nTwo\nEnd</cell>');
+});
+
+it('refuses unsafe destinations inside a nested list without changing the model', () => {
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const before = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<ul><li>One<ul><li><a href="javascript:alert(1)">Unsafe</a></li></ul></li></ul>');
+  expect(xml(editor)).toBe(before);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining('unsafe destination'),
+  }) }));
+});
+
+it('refuses nested-list text when no schema-valid representation can hold it', () => {
+  const restricted = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="p"><xs:simpleType><xs:restriction base="xs:string">
+      <xs:enumeration value="Before"/>
+    </xs:restriction></xs:simpleType></xs:element>
+  </xs:schema>`;
+  const mappings = { nodes: [{ node: 'p', name: 'Paragraph', roles: ['paragraph'] }] };
+  const editor = makeEditor('<doc><p>Before</p></doc>', restricted, mappings);
+  const before = xml(editor);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, select(editor.document.root.firstElementChild, 'Before', 6, 6),
+    '<ul><li>One<ul><li>Nested</li></ul></li></ul>');
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining('not allowed'),
+  }) }));
+});
+
 it('wraps pasted headings in schema-required sections', () => {
   const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
     articleSchema, articleConfig);

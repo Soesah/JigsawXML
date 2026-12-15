@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Rich paste preserves schema-compatible nested lists and simplifies unsupported nesting without dropping text.
 - Rich paste maps compatible tables, header cells and spans, with text-preserving fallback.
 - Added an accessible viewport-filling logo-menu toggle that keeps browser controls visible.
 - Automatically load XSD includes and imports with same-origin-only shared headers and redirect rejection.

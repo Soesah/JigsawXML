@@ -23,7 +23,7 @@ import { isProcessingInstruction, isElement, isText } from './document/elements/
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
-import { parseRichPaste, RichBlock, RichInline, RichPaste, RichPasteError } from './document/rich-paste';
+import { flattenRichListItem, parseRichPaste, RichBlock, RichInline, RichPaste, RichPasteError } from './document/rich-paste';
 import { planTable, TableAction, TableFailure, TablePlan } from './document/table-edit';
 import { validTableGeometry } from './document/table-cells';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
@@ -946,7 +946,7 @@ export class JigsawEditor extends EventEmitter {
         block.setChildNodes(content);
         return block;
       };
-      const makeBlock = (block: RichBlock, owner: ComplexNode): ComplexNode => {
+      const makeBlock = (block: RichBlock, owner: ComplexNode, simplifyNested: boolean): ComplexNode => {
         if (block.kind === 'text') return makeText(block.role, owner, block.children);
         if (block.kind === 'table') {
           if (!block.valid) return fail('the table has unsupported spans or sections.');
@@ -1002,10 +1002,30 @@ export class JigsawEditor extends EventEmitter {
         const list = mapped(block.role, owner);
         const items = block.items.map(parts => {
           const item = mapped('listItem', list);
-          const content = makeInline(item, parts);
-          if ((!item.mixed && content.some(isElement)) || !item.acceptsChildren(content)) {
-            return fail('a list item cannot contain the pasted content.');
+          const segments = simplifyNested ? [{ kind: 'inline' as const, children: flattenRichListItem(parts) }] : parts;
+          const content: ComplexNodes[] = [];
+          let previousFlattenedList = false;
+          const appendInline = (children: RichInline[]) => {
+            if (item.mixed || item.schema.valueType === SchemaType.String) {
+              content.push(...makeInline(item, children));
+            } else if (children.length) content.push(makeText('paragraph', item, children));
+          };
+          for (const segment of segments) {
+            if (segment.kind === 'inline') {
+              appendInline(previousFlattenedList && segment.children.length ? ['\n', ...segment.children] : segment.children);
+              if (segment.children.length) previousFlattenedList = false;
+            } else {
+              try {
+                content.push(makeBlock(segment, item, simplifyNested));
+                previousFlattenedList = false;
+              } catch (error) {
+                if (!(error instanceof RichPasteError)) throw error;
+                appendInline([...(content.length ? ['\n'] : []), ...flattenRichListItem([segment])]);
+                previousFlattenedList = true;
+              }
+            }
           }
+          if (!item.acceptsChildren(content)) return fail('a list item cannot contain the pasted content.');
           item.setChildNodes(content);
           return item;
         });
@@ -1014,7 +1034,7 @@ export class JigsawEditor extends EventEmitter {
         return list;
       };
       const buildBlocks = (owner: ComplexNode, index: number, level: number,
-        flattened: ReadonlySet<number>): [ComplexNode[], number] => {
+        flattened: ReadonlySet<number>, simplifiedLists: ReadonlySet<number>): [ComplexNode[], number] => {
         const output: ComplexNode[] = [];
         while (index < blocks.length) {
           const block = blocks[index];
@@ -1022,7 +1042,10 @@ export class JigsawEditor extends EventEmitter {
           const headingLevel = heading && block.kind === 'text' ? Number(block.role.slice(-1)) : 0;
           if (heading && headingLevel <= level) break;
           const headingMapping = heading && block.kind === 'text' ? this.nodeConfig.getMapping(block.role) : undefined;
-          if (block.kind === 'table' && flattened.has(index)) {
+          if (block.kind === 'list' && flattened.has(index)) {
+            block.items.forEach(item => output.push(makeText('paragraph', owner, flattenRichListItem(item))));
+            index++;
+          } else if (block.kind === 'table' && flattened.has(index)) {
             for (const group of block.groups) for (const row of group.rows) {
               const parts: RichInline[] = [];
               row.forEach((cell, cellIndex) => {
@@ -1039,7 +1062,7 @@ export class JigsawEditor extends EventEmitter {
               (!headingMapping || !this.mappedNode(headingMapping, owner, current))) {
             const section = mapped('section', owner);
             const title = makeText('sectionHeading', section, block.children);
-            const [body, next] = buildBlocks(section, index + 1, headingLevel, flattened);
+            const [body, next] = buildBlocks(section, index + 1, headingLevel, flattened, simplifiedLists);
             const parts = [title, ...body];
             if (!section.acceptsChildren(parts)) {
               const paragraph = mapped('paragraph', section);
@@ -1050,7 +1073,7 @@ export class JigsawEditor extends EventEmitter {
             output.push(section);
             index = next;
           } else {
-            output.push(makeBlock(block, owner));
+            output.push(makeBlock(block, owner, simplifiedLists.has(index)));
             index++;
           }
         }
@@ -1062,8 +1085,8 @@ export class JigsawEditor extends EventEmitter {
         fragment.setChildNodes(parts);
         return fragment;
       };
-      const plan = (flattened: ReadonlySet<number>) => {
-        const [inserted, consumed] = buildBlocks(blockParent, 0, 0, flattened);
+      const plan = (flattened: ReadonlySet<number>, simplifiedLists: ReadonlySet<number>) => {
+        const [inserted, consumed] = buildBlocks(blockParent, 0, 0, flattened, simplifiedLists);
         if (!inserted.length || consumed !== blocks.length) return fail('the pasted blocks cannot be placed here.');
         const fragments: ComplexNode[] = [];
         if (head[0].length) fragments.push(makeFragment(head[0], true));
@@ -1080,20 +1103,31 @@ export class JigsawEditor extends EventEmitter {
         if (!this.validStagedRoot(staged)) return fail('the result violates the schema or configured values.');
         return { children, inserted };
       };
-      const tryPlan = (flattened: ReadonlySet<number>) => {
-        try { return { result: plan(flattened) }; }
+      const tryPlan = (flattened: ReadonlySet<number>, simplifiedLists: ReadonlySet<number>) => {
+        try { return { result: plan(flattened, simplifiedLists) }; }
         catch (error) {
           if (!(error instanceof RichPasteError)) throw error;
           return { error };
         }
       };
       const headings = blocks.flatMap((block, index) =>
-        block.kind === 'table' || (block.kind === 'text' && /^heading[1-6]$/.test(block.role)) ? [index] : []);
-      const original = tryPlan(new Set());
+        block.kind === 'list' || block.kind === 'table' ||
+        (block.kind === 'text' && /^heading[1-6]$/.test(block.role)) ? [index] : []);
+      const simplifiedLists = new Set(blocks.flatMap((block, index) => block.kind === 'list' ? [index] : []));
+      const original = tryPlan(new Set(), new Set());
       let chosen = original.result;
+      if (!chosen && simplifiedLists.size) chosen = tryPlan(new Set(), simplifiedLists).result;
+      if (chosen && !original.result) {
+        for (const index of [...simplifiedLists].slice(0, Math.min(64, Math.max(1, Math.floor(50000 / blocks.length))))) {
+          simplifiedLists.delete(index);
+          const candidate = tryPlan(new Set(), simplifiedLists).result;
+          if (candidate) chosen = candidate;
+          else simplifiedLists.add(index);
+        }
+      }
       if (!chosen && headings.length) {
         let flattened = new Set(headings);
-        chosen = tryPlan(flattened).result;
+        chosen = tryPlan(flattened, simplifiedLists).result;
         // Each candidate validates the staged document; bound work on large clipboard fragments.
         const limit = Math.min(64, Math.max(1, Math.floor(50000 / blocks.length)));
         let attempts = 0;
@@ -1106,7 +1140,7 @@ export class JigsawEditor extends EventEmitter {
               const trial = new Set(headings);
               kept.forEach(index => trial.delete(index));
               attempts++;
-              const result = tryPlan(trial).result;
+              const result = tryPlan(trial, simplifiedLists).result;
               if (result) { chosen = result; flattened = trial; break; }
               candidates.push({ kept, next: i + 1 });
             }
@@ -1118,15 +1152,24 @@ export class JigsawEditor extends EventEmitter {
             if (attempts >= limit) break;
             flattened.delete(index);
             attempts++;
-            const candidate = tryPlan(flattened).result;
+            const candidate = tryPlan(flattened, simplifiedLists).result;
             if (candidate) chosen = candidate;
             else flattened.add(index);
+          }
+          for (const index of [...simplifiedLists]) {
+            if (attempts >= limit) break;
+            simplifiedLists.delete(index);
+            attempts++;
+            const candidate = tryPlan(flattened, simplifiedLists).result;
+            if (candidate) chosen = candidate;
+            else simplifiedLists.add(index);
           }
         }
       }
       if (!chosen) {
-        if (blocks.some(block => block.kind === 'table') &&
-            blocks.every(block => block.kind === 'table' || (block.kind === 'text' && block.role === 'paragraph'))) {
+        if (blocks.some(block => block.kind === 'table' || block.kind === 'list') &&
+            blocks.every(block => block.kind === 'table' || block.kind === 'list' ||
+              (block.kind === 'text' && block.role === 'paragraph'))) {
           const parts: RichInline[] = [];
           let hasLine = false;
           for (const block of blocks) {
@@ -1134,7 +1177,13 @@ export class JigsawEditor extends EventEmitter {
               if (hasLine) parts.push('\n');
               parts.push(...block.children);
               hasLine = true;
-            } else if (block.kind === 'table') {
+            } else if (block.kind === 'list') {
+              for (const item of block.items) {
+                if (hasLine) parts.push('\n');
+                parts.push(...flattenRichListItem(item));
+                hasLine = true;
+              }
+            } else {
               for (const group of block.groups) for (const row of group.rows) {
                 if (hasLine) parts.push('\n');
                 row.forEach((cell, index) => {

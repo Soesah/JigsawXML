@@ -497,7 +497,7 @@ not yet supported.
 ### Rich-text paste
 
 When the clipboard provides HTML, the editor maps supported paragraphs,
-headings, lists, tables, preformatted blocks, block quotes, links and inline formatting
+headings, nested lists, tables, preformatted blocks, block quotes, links and inline formatting
 to configured node roles. A heading can create a section and its required
 heading and body when the schema requires that structure. Pasted content is
 validated against the live schema and configured values, and is one undoable
@@ -513,14 +513,16 @@ underline, strikethrough, superscript and subscript styles are also recognized.
 Unmapped attributes and styles are ignored, including word-processor metadata;
 clipboard stylesheet and document metadata are not applied;
 formatting and links without an applicable role are reduced to their text.
-Unsupported structures and elements, including images and nested lists, are
+Unsupported structures and elements, including images, are
 refused with an edit error; the editor does not fetch clipboard resources.
 Some word-processor clipboard HTML therefore still requires plain-text paste.
 Clipboard links with unsafe URL schemes are refused.
 Tables use the configured table roles and preserve supported header cells and
 row/column spans when the schema permits. If a table cannot fit, its rows are
 reduced to paragraphs or text with tab-separated cells; if that cannot be
-placed safely either, the paste is refused.
+placed safely either, the paste is refused. Nested lists use configured list
+and item roles where the schema permits; otherwise their text is retained in
+order with line breaks. Lists inside pasted table cells are reduced to text.
 Unsupported HTML is never silently replaced by its plain-text representation.
 When HTML is unavailable, plain-text paste retains its existing behavior.
 Direct attribute values always accept plain text only.

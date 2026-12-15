@@ -195,6 +195,43 @@ test('inserts a paragraph near the caret without splitting existing content', as
 });
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`simplifies unsupported nested lists in the article using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await page.locator('jigsaw-xml').evaluate(async element => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml =
+        '<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph></section></article>';
+      await ready;
+    });
+    const paragraph = page.locator('.jigsaw-content .section > p').first();
+    await paragraph.evaluate(element => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 6); range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+      const data = new DataTransfer();
+      data.setData('text/plain', 'Parent\nChild\nLast');
+      data.setData('text/html', '<ul><li><p>Parent</p><ol><li><b>Child</b></li></ol></li><li>Last</li></ul>');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      element.dispatchEvent(event);
+    });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<ul><li>Parent\n<bold>Child<\/bold><\/li><li>Last<\/li><\/ul>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(paragraph).toHaveText('BeforeAfter');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/Parent\n<bold>Child<\/bold>/);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+
   test(`pastes merged tables into the article using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

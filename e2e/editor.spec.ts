@@ -99,6 +99,52 @@ for (const processor of ['fallback', 'native'] as const) {
         'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     });
 
+    test('pastes nested lists when the schema supports them', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
+          <xs:element ref="p"/><xs:element ref="ul"/><xs:element ref="ol"/>
+        </xs:choice></xs:complexType></xs:element>
+        <xs:element name="p" type="xs:string"/>
+        <xs:element name="ul" type="listType"/><xs:element name="ol" type="listType"/>
+        <xs:complexType name="listType"><xs:sequence><xs:element ref="li" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+        <xs:element name="li"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element ref="ul"/><xs:element ref="ol"/>
+        </xs:choice></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="doc"><div><xsl:apply-templates/></div></xsl:template>
+        <xsl:template match="p"><p><xsl:apply-templates/></p></xsl:template>
+        <xsl:template match="ul"><ul><xsl:apply-templates/></ul></xsl:template>
+        <xsl:template match="ol"><ol><xsl:apply-templates/></ol></xsl:template>
+        <xsl:template match="li"><li><xsl:apply-templates/></li></xsl:template>
+      </xsl:stylesheet>`;
+      const config = { nodes: [
+        { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+        { node: 'ul', name: 'Bullets', roles: ['bulletList'] },
+        { node: 'ol', name: 'Numbers', roles: ['orderedList'] },
+        { node: 'li', name: 'Item', roles: ['listItem'] },
+      ] };
+      await mount(page, { schema, stylesheet, config, xml: '<doc><p>BeforeAfter</p></doc>' });
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
+      await selectText(paragraph, 6, 6);
+      await paragraph.evaluate(element => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'Parent\nChild\nLast');
+        data.setData('text/html', '<ul><li><p>Parent</p><ol><li>Child</li></ol></li><li>Last</li></ul>');
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: data });
+        element.dispatchEvent(event);
+      });
+      const expected = '<p>Before</p><ul><li>Parent<ol><li>Child</li></ol></li><li>Last</li></ul><p>After</p>';
+      expect(await save(page)).toContain(expected);
+      await expect(page.locator('.jigsaw-content ul > li > ol > li')).toHaveText('Child');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<p>BeforeAfter</p>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain(expected);
+    });
+
     test('converts typed recipe list markers with undo and redo', async ({ localPage: page }) => {
       await mount(page, { xml: recipe('Hello <strong>bold</strong>') });
       const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();

@@ -2,14 +2,39 @@ import { InlineRole } from '../node-config/node-configuration';
 
 export type RichInline = string | { role: InlineRole | 'link'; children: RichInline[]; href?: string };
 export interface RichTableCell { header: boolean; colspan: number; rowspan: number; children: RichInline[] }
+export interface RichList {
+  kind: 'list';
+  role: 'bulletList' | 'orderedList';
+  items: ({ kind: 'inline'; children: RichInline[] } | RichList)[][];
+}
 export type RichBlock =
   | { kind: 'text'; role: 'paragraph' | 'codeBlock' | 'blockquote' | `heading${1 | 2 | 3 | 4 | 5 | 6}`; children: RichInline[] }
-  | { kind: 'list'; role: 'bulletList' | 'orderedList'; items: RichInline[][] }
+  | RichList
   | { kind: 'table'; groups: { header: boolean; rows: RichTableCell[][] }[]; valid: boolean };
 
 export interface RichPaste { inline?: RichInline[]; blocks?: RichBlock[] }
 
 export class RichPasteError extends Error {}
+
+export function flattenRichListItem(item: RichList['items'][number]): RichInline[] {
+  const parts: RichInline[] = [];
+  let previousList = false;
+  for (const part of item) {
+    if (part.kind === 'inline') {
+      if (previousList && part.children.length) parts.push('\n');
+      parts.push(...part.children);
+      if (part.children.length) previousList = false;
+    } else {
+      if (parts.length) parts.push('\n');
+      part.items.forEach((nested, index) => {
+        if (index) parts.push('\n');
+        parts.push(...flattenRichListItem(nested));
+      });
+      previousList = true;
+    }
+  }
+  return parts;
+}
 
 const inlineTags: Record<string, InlineRole> = {
   b: 'bold', strong: 'bold', i: 'italic', em: 'italic', u: 'underline',
@@ -83,6 +108,49 @@ export function parseRichPaste(html: string): RichPaste {
     }
     return result;
   };
+  const parseList = (element: HTMLElement, depth: number, inherited: InlineRole[]): RichList => {
+    if (depth > 32) return fail('content is nested too deeply.');
+    const styles = [...new Set([...inherited, ...styleRoles(element)])];
+    const items: RichList['items'] = [];
+    for (const item of Array.from(element.childNodes)) {
+      if (++count > 10000) return fail('content is too large.');
+      if (item.nodeType === Node.COMMENT_NODE || (item.nodeType === Node.TEXT_NODE &&
+          !/[^ \t\r\n]/.test(item.textContent ?? ''))) continue;
+      if (!(item instanceof HTMLElement) || item.localName !== 'li') return fail('lists must contain list items.');
+      const parts: RichList['items'][number] = [];
+      const visitItem = (nodes: NodeListOf<ChildNode>, level: number, active: InlineRole[]): void => {
+        if (level > 32) return fail('content is nested too deeply.');
+        let pending: ChildNode[] = [];
+        const flush = () => {
+          if (pending.some(node => node.nodeType !== Node.COMMENT_NODE &&
+              (node.nodeType !== Node.TEXT_NODE || /[^ \t\r\n]/.test(node.textContent ?? '')))) {
+            const holder = document.createElement('template');
+            pending.forEach(node => holder.content.append(node.cloneNode(true)));
+            parts.push({ kind: 'inline', children: decorate(inline(holder.content.childNodes, level), active) });
+          }
+          pending = [];
+        };
+        for (const child of Array.from(nodes)) {
+          if (++count > 10000) return fail('content is too large.');
+          if (child instanceof HTMLElement && ['ul', 'ol'].includes(child.localName)) {
+            flush();
+            parts.push(parseList(child, level + 1, active));
+          } else if (child instanceof HTMLElement && ['p', 'div'].includes(child.localName)) {
+            flush();
+            if (parts.length && parts[parts.length - 1].kind === 'inline') {
+              parts.push({ kind: 'inline', children: ['\n'] });
+            }
+            visitItem(child.childNodes, level + 1, [...new Set([...active, ...styleRoles(child)])]);
+          } else pending.push(child);
+        }
+        flush();
+      };
+      visitItem(item.childNodes, depth + 1, [...new Set([...styles, ...styleRoles(item)])]);
+      items.push(parts);
+    }
+    if (!items.length) return fail('an empty list cannot be mapped.');
+    return { kind: 'list', role: element.localName === 'ul' ? 'bulletList' : 'orderedList', items };
+  };
   const blocks: RichBlock[] = [];
   let pending: ChildNode[] = [];
   const flush = (styles: InlineRole[]) => {
@@ -111,18 +179,32 @@ export function parseRichPaste(html: string): RichPaste {
         const cellContent = (cell: HTMLElement): RichInline[] => {
           const parts: RichInline[] = [];
           let pendingNodes: ChildNode[] = [];
+          let previousList = false;
           const flushCell = () => {
             if (!pendingNodes.length) return;
             const holder = document.createElement('template');
             pendingNodes.forEach(item => holder.content.append(item.cloneNode(true)));
-            parts.push(...inline(holder.content.childNodes, depth + 1));
+            const content = inline(holder.content.childNodes, depth + 1);
+            if (previousList && content.length) parts.push('\n');
+            parts.push(...content);
+            if (content.length) previousList = false;
             pendingNodes = [];
           };
           for (const item of Array.from(cell.childNodes)) {
-            if (item instanceof HTMLElement && ['p', 'div'].includes(item.localName)) {
+            if (item instanceof HTMLElement && ['ul', 'ol'].includes(item.localName)) {
+              flushCell();
+              if (parts.length) parts.push('\n');
+              const list = parseList(item, depth + 1, []);
+              list.items.forEach((entry, index) => {
+                if (index) parts.push('\n');
+                parts.push(...flattenRichListItem(entry));
+              });
+              previousList = true;
+            } else if (item instanceof HTMLElement && ['p', 'div'].includes(item.localName)) {
               flushCell();
               if (parts.length) parts.push('\n');
               parts.push(...decorate(inline(item.childNodes, depth + 1), styleRoles(item)));
+              previousList = false;
             } else pendingNodes.push(item);
           }
           flushCell();
@@ -173,20 +255,7 @@ export function parseRichPaste(html: string): RichPaste {
         flush(inherited);
         const styles = [...new Set([...inherited, ...styleRoles(child)])];
         if (child.localName === 'ul' || child.localName === 'ol') {
-          const items: RichInline[][] = [];
-          for (const item of Array.from(child.childNodes)) {
-            if (item.nodeType === Node.COMMENT_NODE || (item.nodeType === Node.TEXT_NODE &&
-                !/[^ \t\r\n]/.test(item.textContent ?? ''))) continue;
-            if (!(item instanceof HTMLElement) || item.localName !== 'li') return fail('lists must contain plain list items.');
-            const significant = Array.from(item.childNodes).filter(node => node.nodeType !== Node.COMMENT_NODE &&
-              (node.nodeType !== Node.TEXT_NODE || /[^ \t\r\n]/.test(node.textContent ?? '')));
-            const wrapper = significant.length === 1 && significant[0] instanceof HTMLElement &&
-              ['p', 'div'].includes(significant[0].localName) ? significant[0] : null;
-            const itemStyles = [...new Set([...styles, ...styleRoles(item), ...(wrapper ? styleRoles(wrapper) : [])])];
-            items.push(decorate(inline(wrapper?.childNodes ?? item.childNodes), itemStyles));
-          }
-          if (!items.length) fail('an empty list cannot be mapped.');
-          blocks.push({ kind: 'list', role: child.localName === 'ul' ? 'bulletList' : 'orderedList', items });
+          blocks.push(parseList(child, depth + 1, inherited));
         } else {
           const role: Extract<RichBlock, { kind: 'text' }>['role'] =
             child.localName === 'p' ? 'paragraph' : child.localName === 'pre' ? 'codeBlock'

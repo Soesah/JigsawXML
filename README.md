@@ -33,7 +33,7 @@ The toolbar's Insert menu lists schema-valid additions for the current element
 and its ancestors, and is hidden when none are available. With an entire block
 selected, inserting a compatible text block or list replaces it without dropping
 its content, subject to schema and metadata checks.
-Rich clipboard HTML can be mapped to configured XML roles, including lists,
+Rich clipboard HTML can be mapped to configured XML roles, including nested lists,
 tables, inline formatting and headings in required section wrappers. Unmapped attributes
 are ignored; headings fall back to paragraphs when needed to preserve order,
 and unsupported structures may be refused to preserve content. See
