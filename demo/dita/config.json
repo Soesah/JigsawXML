@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    { "node": "topic", "name": "Topic", "attributes": [{ "attribute": "id", "name": "Topic ID" }] },
+    { "node": "title", "name": "Title", "roles": ["sectionHeading"] },
+    { "node": "shortdesc", "name": "Short description" },
+    { "node": "body", "name": "Body" },
+    { "node": "section", "name": "Section", "roles": ["section"] },
+    {
+      "node": "p",
+      "name": "Paragraph",
+      "roles": ["paragraph"],
+      "placeholder": { "en": "Write a paragraph", "nl": "Schrijf een alinea" }
+    },
+    { "node": "ul", "name": "Bulleted list", "roles": ["bulletList"] },
+    { "node": "ol", "name": "Numbered list", "roles": ["orderedList"] },
+    { "node": "li", "name": "List item", "roles": ["listItem"] },
+    { "node": "b", "name": "Bold", "roles": ["bold"] },
+    { "node": "i", "name": "Italic", "roles": ["italic"] },
+    { "node": "u", "name": "Underline", "roles": ["underline"] }
+  ]
+}

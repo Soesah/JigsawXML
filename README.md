@@ -94,15 +94,23 @@ npm ci
 npm run serve
 ```
 
-Open <http://127.0.0.1:8484/> to choose the recipe or article demo, or visit
-`/recipe/recipe-demo.html` and `/article/article-demo.html` directly. The recipe
+Open <http://127.0.0.1:8484/> to choose the recipe, article or DITA topic demo, or visit
+`/recipe/recipe-demo.html`, `/article/article-demo.html` or `/dita/dita-demo.html` directly. The recipe
 is synthetic and does not require the original recipe server. Save displays XML
 on the page; it does not persist data. The article demo includes node labels,
 placeholders, attribute help, formatting and table roles, and references an external sample image.
 Its `<codeblock>` maps directly to an editable `<pre>`, preserving line breaks
 and indentation. Each demo's source and fixtures are grouped
-under `demo/recipe/` and `demo/article/`; the editor library remains under
+under `demo/recipe/`, `demo/article/` and `demo/dita/`; the editor library remains under
 `src/jigsaw/`. Previous root-level demo and fixture URLs are no longer available.
+
+The DITA demo uses a small independently authored schema for selected topic
+elements, **not** the official schema or a complete DITA validator. The sample
+was checked against the [OASIS DITA 1.3 Base topic schema](https://docs.oasis-open.org/dita/dita/v1.3/os/part1-base/base-grammars/schema-url/base/xsd/basetopic.xsd).
+The official `basetopic.xsd` cannot currently be used in the editor: it uses
+`xs:redefine`, named `xs:group` and default attributes, which the editor rejects.
+Validate production documents separately against the appropriate official DITA
+grammar; acceptance by the demo schema does not establish DITA conformance.
 
 `npm test` runs the editor tests, `npm run typecheck` checks the standalone
 TypeScript code, and `npm run build` builds the demo into `dist/demo` and

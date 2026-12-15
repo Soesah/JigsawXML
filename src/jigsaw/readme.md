@@ -43,6 +43,11 @@ Table cells support context-menu merge/split and a schema-defined alignment attr
 Its sample image points to an external URL. Its `<codeblock>` maps directly to
 an editable `<pre>`; Enter inserts a line break without splitting the XML node.
 
+The DITA topic page (`/dita/dita-demo.html`) demonstrates selected topic elements
+with an independently authored, limited schema, not the OASIS DITA schema or
+complete DITA validation. See the [main README](../../README.md#run-the-demo)
+for the official grammar and current compatibility limitations.
+
 For CMS integration, `getCurrentXML()` reads the live model without saving.
 Listen for bubbling `documentchange` (`xml`, `revision`, `dirty`) and
 `dirtychange` (`dirty`, `revision`) events. After persisting a `save` event's

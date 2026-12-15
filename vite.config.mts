@@ -6,6 +6,7 @@ const demoAssets = [
   'recipe/recipe.xml', 'recipe/recipe.xsd', 'recipe/recipe.xsl',
   'recipe/config.json', 'recipe/recipe.css',
   'article/article.xml', 'article/article.xsd', 'article/article.xsl', 'article/article.css', 'article/config.json',
+  'dita/topic.xml', 'dita/topic-demo.xsd', 'dita/topic.xsl', 'dita/config.json',
 ];
 
 export default defineConfig({
@@ -28,6 +29,7 @@ export default defineConfig({
       fileURLToPath(new URL('./demo/index.html', import.meta.url)),
       fileURLToPath(new URL('./demo/recipe/recipe-demo.html', import.meta.url)),
       fileURLToPath(new URL('./demo/article/article-demo.html', import.meta.url)),
+      fileURLToPath(new URL('./demo/dita/dita-demo.html', import.meta.url)),
     ] },
   },
 });

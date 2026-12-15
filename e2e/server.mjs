@@ -6,7 +6,8 @@ import { extname, resolve, sep } from 'node:path';
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const demoFiles = new Set(['/index.html',
   '/recipe/recipe-demo.html', '/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/recipe.css', '/recipe/config.json',
-  '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css', '/article/config.json']);
+  '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css', '/article/config.json',
+  '/dita/dita-demo.html', '/dita/topic.xml', '/dita/topic-demo.xsd', '/dita/topic.xsl', '/dita/config.json']);
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.xml': 'application/xml', '.xsd': 'application/xml',

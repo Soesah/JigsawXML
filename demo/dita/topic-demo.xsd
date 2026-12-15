@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Independently authored demo subset, not an OASIS DITA schema or a complete DITA validator. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="topic">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="xs:string"/>
+        <xs:element name="shortdesc" type="inlineContent" minOccurs="0"/>
+        <xs:element name="body" minOccurs="0">
+          <xs:complexType>
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+              <xs:element ref="p"/>
+              <xs:element ref="section"/>
+              <xs:element ref="ul"/>
+              <xs:element ref="ol"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="id" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="section">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="xs:string" minOccurs="0"/>
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element ref="p"/>
+          <xs:element ref="ul"/>
+          <xs:element ref="ol"/>
+        </xs:choice>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="inlineContent" mixed="true">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="b" type="inlineContent"/>
+      <xs:element name="i" type="inlineContent"/>
+      <xs:element name="u" type="inlineContent"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:element name="p" type="inlineContent"/>
+  <xs:complexType name="listContent">
+    <xs:sequence>
+      <xs:element name="li" type="inlineContent" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:element name="ul" type="listContent"/>
+  <xs:element name="ol" type="listContent"/>
+</xs:schema>

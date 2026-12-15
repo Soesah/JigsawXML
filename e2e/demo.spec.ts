@@ -1,5 +1,51 @@
 import { expect, test } from '@playwright/test';
 
+for (const processor of ['fallback', 'native'] as const) {
+  test(`DITA topic demo edits, saves and reloads with ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/dita/dita-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await expect(page.locator('#demo-error')).toBeEmpty();
+    await expect(page.locator('.jigsaw-content h1')).toHaveText('Caring for houseplants');
+    const emptyParagraph = page.locator('.jigsaw-content .section').first().locator('p').last();
+    await expect(emptyParagraph).toHaveAttribute('contenteditable', 'true');
+    await expect(emptyParagraph).toBeEmpty();
+    await emptyParagraph.focus();
+    await page.keyboard.type('A');
+    await expect(emptyParagraph).toHaveText('A');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(emptyParagraph).toBeEmpty();
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(emptyParagraph).toHaveText('A');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const saved = await page.locator('#saved-xml').inputValue();
+    expect(saved).toContain('<topic id="caring-for-houseplants">');
+    expect(saved).toContain('<p>A</p>');
+    expect(saved).toContain('<b>dry</b>');
+    expect(saved).toContain('<shortdesc>');
+
+    const editor = page.locator('jigsaw-xml');
+    await editor.evaluate(async (element, xml) => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml = xml;
+      await ready;
+    }, saved);
+    await expect(emptyParagraph).toHaveText('A');
+    await editor.evaluate(async element => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml = '<topic id="minimal"><title>Minimal topic</title></topic>';
+      await ready;
+    });
+    await expect(page.locator('.jigsaw-content h1')).toHaveText('Minimal topic');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue('<topic id="minimal"><title>Minimal topic</title></topic>');
+  });
+}
+
 test('replaces and formats a selection across paragraphs with undo and redo', async ({ page }) => {
   await page.goto('/article/article-demo.html');
   await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');

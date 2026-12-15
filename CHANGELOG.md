@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added an article-styled DITA topic demo with an explicitly limited, independently authored example schema.
 - Removed the unused experimental `schema2` implementation and its tests.
 - Extended adjacent-block drag selection and editing to compatible mapped text blocks such as recipe steps, preserving separator whitespace.
 - Mouse drags can select adjacent paragraphs and editable list items for schema-checked editing.

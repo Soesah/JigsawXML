@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DITA topic demo</title>
+    <link rel="stylesheet" href="../article/article.css" />
+  </head>
+  <body>
+    <main>
+      <h1>DITA topic demo</h1>
+      <p><a href="../">All demos</a> | <a href="../article/article-demo.html">Article demo</a></p>
+      <p>This example uses a small, independently written schema for selected DITA topic elements.
+        It is not the OASIS schema and does not provide full DITA validation.
+        Save displays XML on the page without persisting it.</p>
+      <p id="demo-error" role="alert"></p>
+      <jigsaw-xml></jigsaw-xml>
+      <section id="saved-section" hidden>
+        <label for="saved-xml">Saved XML</label>
+        <textarea id="saved-xml" readonly rows="14" spellcheck="false"></textarea>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
