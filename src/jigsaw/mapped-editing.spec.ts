@@ -61,6 +61,177 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const pasteHTML = (editor: JigsawEditor, element: HTMLElement, html: string) => {
+  const preventDefault = jest.fn();
+  editor.handlePaste({
+    currentTarget: element, preventDefault, stopPropagation() {},
+    clipboardData: { types: ['text/plain', 'text/html'], getData: (type: string) => type === 'text/html' ? html : 'plain' },
+  } as unknown as ClipboardEvent);
+  expect(preventDefault).toHaveBeenCalled();
+};
+
+it('pastes rich inline content using roles as one undoable edit', () => {
+  const editor = makeEditor(recipe('<paragraph>abcd</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'abcd', 1, 3);
+  pasteHTML(editor, element, '<strong>X</strong><span style="font-style: italic">Y</span>');
+  expect(xml(editor)).toContain('<paragraph>a<strong>X</strong><emphasis>Y</emphasis>d</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>abcd</paragraph>');
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>a<strong>X</strong><emphasis>Y</emphasis>d</paragraph>');
+});
+
+it('pastes paragraphs and lists in schema order without losing surrounding content', () => {
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<p>One <b>bold</b></p><ul><li>First</li><li><i>Second</i></li></ul>');
+  expect(xml(editor)).toContain('<paragraph>Before</paragraph><paragraph>One <strong>bold</strong></paragraph>' +
+    '<list><item>First</item><item><emphasis>Second</emphasis></item></list>');
+  editor.undo();
+  expect(xml(editor)).toContain('<description><paragraph>Before</paragraph></description>');
+  editor.redo();
+  expect(xml(editor)).toContain('<item><emphasis>Second</emphasis></item>');
+});
+
+it('wraps pasted headings in schema-required sections', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<h2>New heading</h2><p>Body</p>');
+  expect(xml(editor)).toContain('<paragraph>Before</paragraph><section><heading>New heading</heading>' +
+    '<paragraph>Body</paragraph></section>');
+  editor.undo();
+  expect(xml(editor)).not.toContain('New heading');
+  editor.redo();
+  expect(xml(editor)).toContain('<heading>New heading</heading>');
+});
+
+it('creates required body content and nested sections for heading-only rich text', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<h1>Parent</h1><h2>Child</h2>');
+  expect(xml(editor)).toContain('<section><heading>Parent</heading><paragraph/><section><heading>Child</heading><paragraph/></section></section>');
+});
+
+it('retains the document when rich blocks cannot fit the schema at the caret', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph><codeblock>After</codeblock></section></article>',
+    articleSchema, articleConfig);
+  const original = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Before', 6, 6);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, element, '<h2>Heading</h2><p>Body</p>');
+  expect(xml(editor)).toBe(original);
+  expect(editor.canUndo).toBe(false);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining('do not fit the schema'),
+  }) }));
+});
+
+it('maps preformatted code without introducing an inline code element', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<pre><code>line 1\n  line 2</code></pre><p>After</p>');
+  expect(xml(editor)).toContain('<codeblock>line 1\n  line 2</codeblock><paragraph>After</paragraph>');
+});
+
+it('refuses rich paste at a UTF-16 surrogate boundary', () => {
+  const editor = makeEditor(recipe('<paragraph>A😀B</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'A😀B', 2, 2);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, element, '<b>X</b>');
+  expect(xml(editor)).toContain('<paragraph>A😀B</paragraph>');
+  expect(editor.canUndo).toBe(false);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining('cannot preserve'),
+  }) }));
+});
+
+it('rejects unknown clipboard styling rather than silently dropping it', () => {
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Before', 6, 6);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, element, '<span style="font-weight:bold;mso-list:l0">Text</span>');
+  expect(xml(editor)).toContain('<paragraph>Before</paragraph>');
+  expect(editor.canUndo).toBe(false);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining("unsupported style 'mso-list'"),
+  }) }));
+});
+
+it('preserves pasted links and their configured destination attributes', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Text</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Text', 4, 4);
+  pasteHTML(editor, element, '<a href="https://example.com/?a=1&amp;b=2">Link</a>');
+  expect(xml(editor)).toContain('<paragraph>Text<link href="https://example.com/?a=1&amp;b=2">Link</link></paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>Text</paragraph>');
+});
+
+it('refuses rich paste that would discard an attributed inline element', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph><link href="old">Text</link></paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.innerHTML = '<a>Text</a>';
+  element.firstElementChild!.setAttribute('data-editor-node-id', paragraph.firstElementChild.uuid);
+  document.body.append(element);
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, element, '<b>Replacement</b>');
+  expect(xml(editor)).toContain('<link href="old">Text</link>');
+  expect(editor.canUndo).toBe(false);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining('protected XML attributes'),
+  }) }));
+});
+
+it('rejects unsupported rich content without falling back or changing XML', () => {
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Before', 2, 4);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, element, '<p>Safe <img src="https://invalid.example/a.png"></p>');
+  expect(xml(editor)).toContain('<paragraph>Before</paragraph>');
+  expect(editor.canUndo).toBe(false);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining('unsupported element <img>'),
+  }) }));
+});
+
+it('rejects rich edits atomically when a change hook fails', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Text</paragraph></section></article>',
+    articleSchema, articleConfig);
+  editor.changeHooks = [{ element: { name: 'section' }, child: { name: 'paragraph' },
+    apply: () => { throw new Error('Rejected'); } }];
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Text', 0, 4);
+  pasteHTML(editor, element, '<strong>Change</strong>');
+  expect(xml(editor)).toContain('<paragraph>Text</paragraph>');
+  expect(editor.canUndo).toBe(false);
+});
+
 it('inserts an empty Cook, accepts a caret and text, and preserves save and undo', () => {
   const editor = makeEditor(recipe('<paragraph>Hello</paragraph>'));
   expect(editor.insertChild(editor.document.root, 'cook')).toBe(true);

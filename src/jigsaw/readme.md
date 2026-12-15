@@ -461,8 +461,8 @@ composition remain unchanged. Restricted-choice controls keep their Up/Down
 menu behavior; read-only and hidden targets are skipped. The Attributes panel
 retains its own keyboard controls.
 
-Mapped XSD string and mixed-content elements support text editing and
-plain-text paste. Enter splits a compatible mixed-content block; Backspace and
+Mapped XSD string and mixed-content elements support text editing and paste.
+Enter splits a compatible mixed-content block; Backspace and
 Delete merge adjacent compatible blocks at their boundaries when the schema
 allows it. When a focused child cannot split, Enter also tries its ancestors;
 a mapped list item can split into two items if both halves satisfy the schema.
@@ -476,6 +476,29 @@ or unavailable destinations prevent automatic cleanup; ordinary text deletion
 still applies when valid.
 Undo and redo cover accepted text and structural edits, including keyboard
 shortcuts.
+
+### Rich-text paste
+
+When the clipboard provides HTML, the editor maps supported paragraphs,
+headings, lists, preformatted blocks, block quotes, links and inline formatting
+to configured node roles. A heading can create a section and its required
+heading and body when the schema requires that structure. Pasted content is
+validated against the live schema and configured values, and is one undoable
+change. Existing text around the selection is retained when it can be placed
+without losing XML metadata or violating the schema.
+
+Supported inline HTML includes `b`/`strong`, `i`/`em`, `u`, `s`/`strike`/`del`,
+`code`, `sup`, `sub`, `a`, `span` and `br`. Inline bold, italic, underline,
+strikethrough, superscript and subscript styles are also recognized. Other
+attributes, styles or elements, including images and nested lists, are refused
+with an edit error; the editor does not fetch clipboard resources. This means
+some word-processor clipboard HTML requires pasting as plain text instead.
+Unsupported HTML is never silently replaced by its plain-text representation.
+When HTML is unavailable, plain-text paste retains its existing behavior.
+Direct attribute values always accept plain text only.
+
+### Keyboard and insertion
+
 Within the editor, Ctrl/Cmd+F opens Find and replace, Alt+F10 focuses the
 toolbar and Escape returns to the saved document selection when its menus are
 closed. Ctrl/Cmd+Shift+X toggles mapped strikethrough; Ctrl/Cmd+Shift+7 or 8

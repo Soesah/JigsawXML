@@ -30,6 +30,9 @@ The toolbar's Insert menu lists schema-valid additions for the current element
 and its ancestors, and is hidden when none are available. With an entire block
 selected, inserting a compatible text block or list replaces it without dropping
 its content, subject to schema and metadata checks.
+Rich clipboard HTML can be mapped to configured XML roles, including lists,
+inline formatting and headings in required section wrappers. Unsupported markup
+is refused rather than silently flattened; see [rich-text paste](src/jigsaw/readme.md#rich-text-paste).
 The Delete menu lists only removable elements in that same context. Toolbar,
 breadcrumb and right-click deletion actions respect required nodes and minimum
 occurrences, and are checked again when invoked.

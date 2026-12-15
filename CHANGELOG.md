@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added schema-checked rich-text paste using configured roles, including required section wrappers, with atomic undo and explicit refusal of unsupported markup.
 - Moved disabled table and section menu explanations behind inline help icons.
 - Removed the block-style selector; inserting a compatible block over a fully selected block replaces it without discarding its content.
 - Replaced the CMS chooser event with capability-gated link and image search shown above manual URL entry; dialog actions now have button styling.

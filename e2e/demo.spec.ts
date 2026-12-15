@@ -92,6 +92,78 @@ test('inserts a paragraph near the caret without splitting existing content', as
   await expect(page.locator('#saved-xml')).toHaveValue(/inline link<\/link>\.<\/paragraph><paragraph\/>/);
 });
 
+for (const processor of ['fallback', 'native'] as const) {
+  test(`pastes rich text into schema-required article sections using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await page.locator('jigsaw-xml').evaluate(async element => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml =
+        '<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>';
+      await ready;
+    });
+    const paragraph = page.locator('.jigsaw-content .section > p').first();
+    await paragraph.click();
+    await paragraph.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element); range.collapse(false);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+      const data = new DataTransfer();
+      data.setData('text/plain', 'New heading\nBody bold\nFirst\nSecond');
+      data.setData('text/html', '<h2>New heading</h2><p>Body <strong>bold</strong></p><ul><li>First</li><li>Second</li></ul>');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      element.dispatchEvent(event);
+    });
+    const nested = page.locator('.jigsaw-content .section > .section');
+    await expect(nested.locator(':scope > h2')).toHaveText('New heading');
+    await expect(nested.locator(':scope > p strong')).toHaveText('bold');
+    await expect(nested.locator('li')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(nested).toHaveCount(0);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(nested.locator('li')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<section><heading>New heading<\/heading><paragraph>Body <bold>bold<\/bold><\/paragraph><ul><li>First<\/li><li>Second<\/li><\/ul><\/section>/);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+}
+
+test('refuses unsupported rich content without fetching resources or changing XML', async ({ page }) => {
+  let requests = 0;
+  await page.route('https://invalid.example/**', route => { requests++; return route.abort(); });
+  await page.goto('/recipe/recipe-demo.html');
+  const paragraph = page.locator('.jigsaw-content .description > p').first();
+  await paragraph.click();
+  const result = await paragraph.evaluate(element => {
+    const editor = element.closest('jigsaw-xml') as HTMLElement & { getCurrentXML(): string };
+    const before = editor.getCurrentXML();
+    let detail: { phase?: string; message?: string } | undefined;
+    editor.addEventListener('error', event => { if (event instanceof CustomEvent) detail = event.detail; }, { once: true });
+    const range = document.createRange();
+    range.selectNodeContents(element); range.collapse(false);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges(); selection.addRange(range);
+    const data = new DataTransfer();
+    data.setData('text/plain', 'replacement');
+    data.setData('text/html', '<p>replacement<img src="https://invalid.example/clipboard.png"></p>');
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    element.dispatchEvent(event);
+    return { before, after: editor.getCurrentXML(), detail };
+  });
+  expect(result.after).toBe(result.before);
+  expect(result.detail?.phase).toBe('edit');
+  expect(result.detail?.message).toContain('unsupported element <img>');
+  expect(requests).toBe(0);
+});
+
 test.describe('context menu help on touch screens', () => {
   test.use({ hasTouch: true });
 

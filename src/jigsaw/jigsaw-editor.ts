@@ -22,6 +22,7 @@ import { isProcessingInstruction, isElement, isText } from './document/elements/
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
+import { parseRichPaste, RichBlock, RichInline, RichPaste, RichPasteError } from './document/rich-paste';
 import { planTable, TableAction, TableFailure, TablePlan } from './document/table-edit';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { markBuiltinAttributeDispatch } from './util/xslt-attribute-dispatch';
@@ -665,6 +666,17 @@ export class JigsawEditor extends EventEmitter {
       return;
     }
     element = target;
+    const html = Array.from(evt.clipboardData?.types ?? []).includes('text/html')
+      ? evt.clipboardData!.getData('text/html') : '';
+    if (html) {
+      try {
+        this.pasteRichContent(element, range, parseRichPaste(html));
+      } catch (error) {
+        if (!(error instanceof RichPasteError)) throw error;
+        this.emit('editError', error);
+      }
+      return;
+    }
     this.pendingInput = this.snapshot();
     range.deleteContents();
     const inserted = document.createTextNode(text);
@@ -675,6 +687,198 @@ export class JigsawEditor extends EventEmitter {
     selection.addRange(range);
     this.inputTarget = null;
     this.commitInput(element, 'insertFromPaste');
+  }
+
+  private pasteRichContent(element: HTMLElement, range: Range, paste: RichPaste): void {
+    const fail = (message: string): never => { throw new RichPasteError(`Rich paste: ${message}`); };
+    if (this.runningHooks || this.composing) return fail('another edit is in progress.');
+    const id = element.getAttribute('data-editor-node-id');
+    const current = id && this.document.root.getComplexNode(id);
+    if (!current || !this.matchesRenderedModel(current, element)) {
+      return fail('the selection cannot be safely mapped to XML.');
+    }
+    const before = range.cloneRange();
+    before.selectNodeContents(element);
+    before.setEnd(range.startContainer, range.startOffset);
+    const start = before.toString().length;
+    const end = start + range.toString().length;
+    const tail = this.splitChildren(current, end);
+    if (!tail) return fail('the selection cannot preserve the existing XML.');
+    const prefix = new ComplexNode(current.name, null, current.schema, 0, current.namespaceURI);
+    prefix.setChildNodes(tail[0]);
+    const head = this.splitChildren(prefix, start);
+    const containsAttributes = (node: ComplexNodes): boolean => isElement(node) &&
+      (node.attributes.length > 0 || node.childNodes.some(containsAttributes));
+    if (!head || head[1].some(containsAttributes)) return fail('the selection contains protected XML attributes.');
+
+    const mapped = (role: InlineRole | BlockRole | 'bulletList' | 'orderedList' | 'listItem' |
+      'section' | 'sectionHeading', parent: ComplexNode): ComplexNode => {
+      const mapping = this.nodeConfig.getMapping(role);
+      if (!mapping) return fail(`the '${role}' role is not configured.`);
+      if (this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined) {
+        return fail(`the '${role}' role uses an insertion template.`);
+      }
+      return this.mappedNode(mapping, parent, current) ?? fail(`'${role}' is not allowed in this location.`);
+    };
+    const makeInline = (parent: ComplexNode, parts: RichInline[]): ComplexNodes[] => parts.map(part => {
+      if (typeof part === 'string') {
+        if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(part)) {
+          return fail('text contains invalid XML characters.');
+        }
+        return new ComplexText(part, parent, 0);
+      }
+      let child: ComplexNode;
+      if (part.role === 'link') {
+        const mapping = this.nodeConfig.getMapping('link');
+        const attribute = this.nodeConfig.getLinkAttribute();
+        if (!mapping || !attribute) return fail("the 'link' role is not configured.");
+        const definitions = this.document.schema.childElements(parent.schema).filter(schema =>
+          schema.name === mapping.name && schema.namespaceURI === mapping.namespaceURI);
+        if (definitions.length !== 1 || this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined) {
+          return fail('a link is not allowed in this location.');
+        }
+        const prefix = mapping.namespaceURI && parent.namespaceURI === mapping.namespaceURI && parent.name.includes(':')
+          ? `${parent.name.split(':')[0]}:` : '';
+        child = new ComplexNode(`${prefix}${mapping.name}`, parent, definitions[0], 0, mapping.namespaceURI);
+        const fields = attributeFields(child, this.nodeConfig);
+        const url = fields.find(field => field.name === attribute.name && field.namespaceURI === attribute.namespaceURI);
+        if (!url?.editable || fields.some(field => field.required && field !== url)) {
+          return fail('the link destination cannot be set safely.');
+        }
+        const result = buildAttributes(child, fields.filter(field => field.editable).map(field => ({
+          name: field.name, namespaceURI: field.namespaceURI, present: field === url || field.present,
+          value: field === url ? part.href ?? '' : field.value,
+        })), this.nodeConfig);
+        if ('error' in result) return fail(result.error);
+        child.setAttributes(result.attributes);
+      } else child = mapped(part.role, parent);
+      const children = makeInline(child, part.children);
+      if ((!child.mixed && child.schema.valueType !== SchemaType.String) || !child.acceptsChildren(children)) {
+        return fail(`'${part.role}' cannot contain the pasted content.`);
+      }
+      child.setChildNodes(children);
+      return child;
+    });
+
+    const paragraph = this.nodeConfig.getMapping('paragraph');
+    const listItem = this.nodeConfig.getMapping('listItem');
+    const acceptsParagraphFragment = [paragraph, listItem].some(mapping => mapping &&
+      mapping.name === current.schema.name && mapping.namespaceURI === current.namespaceURI);
+    const inline = paste.inline ?? (acceptsParagraphFragment && paste.blocks?.length === 1 &&
+      paste.blocks[0].kind === 'text' && paste.blocks[0].role === 'paragraph' ? paste.blocks[0].children : undefined);
+    let parent: ComplexNode;
+    let children: ComplexNodes[];
+    let focus: ComplexNode;
+    let offset: number;
+    if (inline) {
+      if (!inline.length && range.collapsed) return;
+      const inserted = makeInline(current, inline);
+      children = [...head[0], ...inserted, ...tail[1]];
+      if ((!current.mixed && inserted.some(isElement)) || !current.acceptsChildren(children)) {
+        return fail('inline content is not allowed in this element.');
+      }
+      parent = current;
+      focus = current;
+      offset = start + inserted.reduce((sum, child) =>
+        sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
+    } else {
+      const blockParent = current.parentNode;
+      if (!blockParent || blockParent.mixed || current.hasAttributes || this.isTableStructure(current)) {
+        return fail('blocks cannot replace this element without losing XML.');
+      }
+      const blocks = paste.blocks ?? [];
+      const makeText = (role: BlockRole | 'sectionHeading', owner: ComplexNode, parts: RichInline[]) => {
+        const block = mapped(role, owner);
+        const content = makeInline(block, parts);
+        if ((!block.mixed && content.some(isElement)) || !block.acceptsChildren(content)) {
+          return fail(`'${role}' cannot contain the pasted content.`);
+        }
+        block.setChildNodes(content);
+        return block;
+      };
+      const makeBlock = (block: RichBlock, owner: ComplexNode): ComplexNode => {
+        if (block.kind === 'text') return makeText(block.role, owner, block.children);
+        const list = mapped(block.role, owner);
+        const items = block.items.map(parts => {
+          const item = mapped('listItem', list);
+          const content = makeInline(item, parts);
+          if ((!item.mixed && content.some(isElement)) || !item.acceptsChildren(content)) {
+            return fail('a list item cannot contain the pasted content.');
+          }
+          item.setChildNodes(content);
+          return item;
+        });
+        if (!list.acceptsChildren(items)) return fail('the list is not allowed by the schema.');
+        list.setChildNodes(items);
+        return list;
+      };
+      const buildBlocks = (owner: ComplexNode, index: number, level: number): [ComplexNode[], number] => {
+        const output: ComplexNode[] = [];
+        while (index < blocks.length) {
+          const block = blocks[index];
+          const heading = block.kind === 'text' && /^heading[1-6]$/.test(block.role);
+          const headingLevel = heading && block.kind === 'text' ? Number(block.role.slice(-1)) : 0;
+          if (heading && headingLevel <= level) break;
+          const headingMapping = heading && block.kind === 'text' ? this.nodeConfig.getMapping(block.role) : undefined;
+          if (heading && block.kind === 'text' &&
+              (!headingMapping || !this.mappedNode(headingMapping, owner, current))) {
+            const section = mapped('section', owner);
+            const title = makeText('sectionHeading', section, block.children);
+            const [body, next] = buildBlocks(section, index + 1, headingLevel);
+            const parts = [title, ...body];
+            if (!section.acceptsChildren(parts)) {
+              const paragraph = mapped('paragraph', section);
+              parts.splice(1, 0, paragraph);
+            }
+            if (!section.acceptsChildren(parts)) return fail('a heading cannot form a valid section.');
+            section.setChildNodes(parts);
+            output.push(section);
+            index = next;
+          } else {
+            output.push(makeBlock(block, owner));
+            index++;
+          }
+        }
+        return [output, index];
+      };
+      const [inserted, consumed] = buildBlocks(blockParent, 0, 0);
+      if (!inserted.length || consumed !== blocks.length) return fail('the pasted blocks cannot be placed here.');
+      const fragments: ComplexNode[] = [];
+      const makeFragment = (parts: ComplexNodes[], retainId: boolean) => {
+        const fragment = new ComplexNode(current.name, blockParent, current.schema, 0, current.namespaceURI);
+        if (retainId) fragment.uuid = current.uuid;
+        fragment.setChildNodes(parts);
+        return fragment;
+      };
+      if (head[0].length) fragments.push(makeFragment(head[0], true));
+      fragments.push(...inserted);
+      if (tail[1].length) fragments.push(makeFragment(tail[1], !head[0].length));
+      children = [...blockParent.childNodes];
+      children.splice(current.index, 1, ...fragments);
+      if (!blockParent.acceptsChildren(children) && !head[0].length && !tail[1].length && !current.childNodes.length) {
+        children.splice(current.index, 0, current);
+      }
+      if (!blockParent.acceptsChildren(children)) return fail('the pasted blocks do not fit the schema at this position.');
+      parent = blockParent;
+      const last = inserted[inserted.length - 1];
+      const lastEditable = (node: ComplexNode): ComplexNode =>
+        node.elementChildNodes.length ? lastEditable(node.elementChildNodes[node.elementChildNodes.length - 1]) : node;
+      focus = lastEditable(last);
+      offset = this.textValue(focus).length;
+    }
+    const stage = (root: ComplexNode) => this.stageChildren(root.getComplexNode(parent.uuid)!, children);
+    const staged = this.cloneNode(this.document.root, null);
+    stage(staged);
+    if (!this.validStagedRoot(staged)) return fail('the result violates the schema or configured values.');
+    const derived = this.structuralChangeHooks(stage);
+    if (!derived) return;
+    this.recordHistory(this.snapshot());
+    this.pendingInput = null;
+    parent.setChildNodes(children);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedFocus', focus);
+    this.emit('changedDocument', { id: focus.uuid, offset });
   }
 
   private inlinePlan(role: InlineRole): InlinePlan | null {
