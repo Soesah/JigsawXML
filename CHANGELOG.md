@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added a node-level link role and accessible, schema-checked link dialog for insertion, editing and content-preserving removal.
 - Typing `- ` or `1. ` at the start of a mapped paragraph creates a schema-checked bullet or ordered list.
 - Inline context removal and active toolbar controls unwrap formatting without discarding text or nested markup.
 - Added table picker, merge and directional split submenus, row/column breadcrumb actions, and schema-checked insertion across spans.

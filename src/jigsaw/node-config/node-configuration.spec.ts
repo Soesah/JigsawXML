@@ -63,6 +63,18 @@ describe('editor configuration', () => {
     expect(config.getMapping('paragraph')).toEqual({ name: 'p', namespaceURI: null });
   });
 
+  it('resolves link roles and their URL attribute without top-level mappings', () => {
+    const config = new NodeConfiguration({ nodes: [{
+      node: 'a', name: 'Link', roles: ['link'], linkAttribute: { name: 'target', namespaceURI: 'urn:links' },
+    }] });
+    expect(config.getMapping('link')).toEqual({ name: 'a', namespaceURI: null });
+    expect(config.getLinkAttribute()).toEqual({ name: 'target', namespaceURI: 'urn:links' });
+    expect(new NodeConfiguration([{ node: 'a', name: 'Link', roles: ['link'] }]).getLinkAttribute())
+      .toEqual({ name: 'href', namespaceURI: null });
+    expect(() => new NodeConfiguration([{ node: 'a', name: 'Link', linkAttribute: { name: 'href' } }]))
+      .toThrow(/linkAttribute/);
+  });
+
   it('derives a complete table configuration from node roles', () => {
     const roles = [
       ['grid', 'table'], ['head', 'tableHeader'], ['body', 'tableBody'],

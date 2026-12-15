@@ -113,6 +113,66 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('<ordered-list><item>Hello <strong>bold</strong></item></ordered-list>');
     });
 
+    test('protects nested links, validates destinations and localizes the dialog', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element ref="link"/><xs:element ref="strong"/>
+        </xs:choice></xs:complexType></xs:element>
+        <xs:element name="strong" type="xs:string"/>
+        <xs:element name="link"><xs:complexType mixed="true"><xs:sequence>
+          <xs:element ref="strong" minOccurs="0"/>
+        </xs:sequence><xs:attribute name="href" use="required"><xs:simpleType>
+          <xs:restriction base="xs:string"><xs:minLength value="3"/></xs:restriction>
+        </xs:simpleType></xs:attribute></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="doc"><p><xsl:apply-templates/></p></xsl:template>
+        <xsl:template match="link"><a><xsl:apply-templates/></a></xsl:template>
+        <xsl:template match="strong"><strong><xsl:apply-templates/></strong></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { schema, stylesheet, xml: '<doc><link href="old">Hello <strong>world</strong></link></doc>',
+        config: { nodes: [{ node: 'link', name: 'Link', roles: ['link'] }] } });
+      const link = page.locator('.jigsaw-content a');
+      await selectText(link.locator('strong'), 2, 2);
+      await page.getByRole('button', { name: 'Edit link', exact: true }).click();
+      let dialog = page.getByRole('dialog', { name: 'Edit link' });
+      await expect(dialog.getByLabel('URL')).toBeFocused();
+      await expect(dialog.getByLabel('Link text')).toBeDisabled();
+      await expect(dialog).toContainText('nested markup or XML content');
+      await dialog.getByLabel('URL').fill('x');
+      await dialog.getByRole('button', { name: 'Edit link', exact: true }).click();
+      await expect(dialog.getByRole('alert')).toContainText('at least');
+      expect(await save(page)).toContain('<link href="old">Hello <strong>world</strong></link>');
+      expect(await page.evaluate(() => window.harness.errors.at(-1)))
+        .toMatchObject({ phase: 'edit', message: expect.stringContaining('at least') });
+      await dialog.getByLabel('URL').fill('new');
+      await dialog.getByRole('button', { name: 'Edit link', exact: true }).click();
+      expect(await save(page)).toContain('<link href="new">Hello <strong>world</strong></link>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<link href="old">Hello <strong>world</strong></link>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await selectText(link.locator('strong'), 1, 1);
+      await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
+      await page.getByRole('button', { name: 'Attributen', exact: true }).click();
+      dialog = page.getByRole('dialog', { name: 'Link bewerken' });
+      await expect(dialog.getByLabel('Linktekst')).toBeDisabled();
+      await expect(dialog).toContainText('opmaak of XML-inhoud');
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      expect(await link.locator('strong').evaluate(element => {
+        const anchor = document.getSelection()?.anchorNode;
+        return !!anchor && element.contains(anchor) && !!document.activeElement?.contains(element);
+      })).toBe(true);
+      await link.locator('strong').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Link bewerken' }).click();
+      dialog = page.getByRole('dialog', { name: 'Link bewerken' });
+      await dialog.getByRole('button', { name: 'Link verwijderen' }).click();
+      expect(await save(page)).toBe('<doc>Hello <strong>world</strong></doc>');
+      await page.getByRole('button', { name: 'Ongedaan maken', exact: true }).click();
+      expect(await save(page)).toContain('<link href="new">Hello <strong>world</strong></link>');
+    });
+
     test('applies host-derived readonly attributes atomically with text edits', async ({ localPage: page }) => {
       await mount(page);
       await page.locator('jigsaw-xml').evaluate(element => {

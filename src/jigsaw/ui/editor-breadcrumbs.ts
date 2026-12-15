@@ -7,7 +7,7 @@ import { TableAction } from '../document/table-edit';
 import { tableFailureKey } from './editor-toolbar';
 
 export type ContextAction =
-  | { type: 'attributes' | 'delete' | 'unwrap'; target: ComplexNode }
+  | { type: 'attributes' | 'delete' | 'unwrap' | 'link'; target: ComplexNode }
   | { type: 'table'; target: ComplexNode; action: TableAction }
   | { type: 'insert'; target: ComplexNode; name: string };
 
@@ -29,7 +29,9 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     if (role) control.setAttribute('role', role);
     container.append(control);
   };
-  if (includeAttributes && attributePanelTargets(editor, target).length) {
+  if (editor.isLinkNode(target)) {
+    add(() => label("editLink"), { type: 'link', target });
+  } else if (includeAttributes && attributePanelTargets(editor, target).length) {
     add(() => label("attributes"), { type: 'attributes', target });
   }
   for (const name of editor.getInsertableNames(target)) {

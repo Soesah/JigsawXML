@@ -39,6 +39,9 @@ in-field movement, selections and modified shortcuts remain available.
 The toolbar's Attributes button toggles a panel over the right side of the
 document inside the editor. Valid edits are applied immediately; invalid values
 remain in the panel until corrected and do not change the XML.
+For nodes with the `link` role, the toolbar and Attributes action open a link
+dialog instead. It edits the schema-checked destination and plain link text;
+nested markup is preserved. See [links](src/jigsaw/readme.md#links).
 Node configuration can supply labeled value choices, including restrictive
 category selects or advisory suggestions. Existing unlisted values remain
 intact and are clearly marked. See [value configuration](src/jigsaw/readme.md#labeled-values-and-restrictions).

@@ -142,7 +142,11 @@ export class EditorControls {
       case 'undo': this.runHistory('undo'); break;
       case 'redo': this.runHistory('redo'); break;
       case 'attributes': {
-        if (this.attributePanel) this.closeAttributePanel();
+        const link = this.editor.linkContext(context);
+        if (link) {
+          this.closeAttributePanel(false);
+          this.openLink(link);
+        } else if (this.attributePanel) this.closeAttributePanel();
         else {
           const live = this.editor.document.root.getComplexNode(context.uuid);
           if (live && attributePanelTargets(this.editor, live).length) this.openAttributes(live);
@@ -150,6 +154,7 @@ export class EditorControls {
         }
         break;
       }
+      case 'link': this.openLink(this.editor.linkContext(context)); break;
       case 'find': this.openFind(); break;
       case 'save': this.editor.save(); break;
       case 'inline': this.editor.applyInline(action.role); break;
@@ -354,6 +359,7 @@ export class EditorControls {
 
   private performContextAction(action: ContextAction): void {
     if (action.type === 'attributes') { this.openAttributes(action.target); return; }
+    if (action.type === 'link') { this.openLink(action.target); return; }
     const root = this.breadcrumbs.getRootNode();
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     const restoreFocus = this.breadcrumbs.contains(active);
@@ -791,6 +797,11 @@ export class EditorControls {
       this.editor.emit('editError', 'This element is no longer available.');
       return;
     }
+    const link = this.editor.linkContext(target);
+    if (link) {
+      this.openLink(link);
+      return;
+    }
     const targets = attributePanelTargets(this.editor, target);
     if (!targets.length) {
       this.editor.emit('editError', this.label("noAttributesHere"));
@@ -835,11 +846,92 @@ export class EditorControls {
     if (initial === focusInput && focusInput instanceof HTMLInputElement && focusInput.type === 'text') focusInput.select();
   }
 
+  private openLink(target: ComplexNode | null): void {
+    if (target && this.editor.document.root.getComplexNode(target.uuid) !== target) {
+      this.editor.emit('editError', 'This link is no longer available.');
+      return;
+    }
+    const insertion = target ? null : this.editor.prepareLinkInsertion();
+    if (!target && !insertion) {
+      this.editor.emit('editError', 'Select plain text in a supported location to insert a link.');
+      return;
+    }
+    const attribute = this.editor.nodeConfig.getLinkAttribute();
+    const field = target && attributeFields(target, this.editor.nodeConfig).find(candidate =>
+      candidate.name === attribute?.name && candidate.namespaceURI === attribute.namespaceURI);
+    if (target && (!field || field.hidden)) {
+      this.editor.emit('editError', 'The link destination is unavailable.');
+      return;
+    }
+    this.rememberSelection();
+    const selection = this.savedSelection;
+    const signature = target ? this.editor.linkSignature(target) : '';
+    const { dialog, body, close } = this.dialog(target ? 'editLink' : 'insertLink');
+    const form = node('form', undefined, 'jigsaw-dialog-form');
+    const urlLabel = node('label');
+    const urlCaption = this.translatedNode('span', 'linkUrl');
+    const url = node('input');
+    url.type = 'text';
+    url.value = field?.value ?? '';
+    url.disabled = !!field && !field.editable;
+    urlLabel.append(urlCaption, url);
+    const textLabel = node('label');
+    const textCaption = this.translatedNode('span', 'linkText');
+    const text = node('input');
+    text.type = 'text';
+    text.value = target ? this.editor.textValue(target)
+      : insertion!.source.value.slice(insertion!.start, insertion!.end);
+    text.disabled = !!target && !this.editor.linkTextEditable(target);
+    textLabel.append(textCaption, text);
+    const notice = this.translatedNode('p', 'linkTextProtected');
+    notice.hidden = !text.disabled;
+    if (text.disabled) {
+      notice.id = `jigsaw-link-notice-${++nextAttributeInputId}`;
+      text.setAttribute('aria-describedby', notice.id);
+    }
+    const error = node('p');
+    error.setAttribute('role', 'alert');
+    const actions = node('div', undefined, 'jigsaw-dialog-buttons');
+    const submit = this.button(this.label(target ? 'editLink' : 'insertLink'), () => {});
+    submit.type = 'submit';
+    submit.disabled = url.disabled;
+    this.localized.set(submit, () => { submit.textContent = this.label(target ? 'editLink' : 'insertLink'); });
+    const apply = (remove: boolean) => {
+      dialog.close();
+      const result = remove && target ? this.editor.removeLink(target, signature, selection)
+        : target ? this.editor.editLink(target, url.value, text.value, signature, selection)
+          : this.editor.insertLink(insertion!, url.value, text.value, selection);
+      if (result) {
+        error.textContent = result;
+        this.editor.emit('editError', result);
+        dialog.showModal();
+        (url.disabled ? text : url).focus();
+        return;
+      }
+      dialog.remove();
+      this.restoreSelection();
+    };
+    form.addEventListener('submit', event => { event.preventDefault(); apply(false); });
+    actions.append(submit);
+    if (target) {
+      const remove = this.button(this.label('removeLink'), () => apply(true));
+      this.localized.set(remove, () => { remove.textContent = this.label('removeLink'); });
+      actions.append(remove);
+    }
+    const cancel = this.button(this.label('close'), close);
+    this.localized.set(cancel, () => { cancel.textContent = this.label('close'); });
+    actions.append(cancel);
+    form.append(urlLabel, textLabel, notice, error, actions);
+    body.append(form);
+    dialog.showModal();
+    (url.disabled ? text : url).focus();
+  }
+
   private renderAttributeSections(body: HTMLElement, target: ComplexNode,
     focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
     const sections: HTMLElement[] = [];
     let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
-    for (const owner of attributePanelTargets(this.editor, target)) {
+    for (const owner of attributePanelTargets(this.editor, target).filter(owner => !this.editor.isLinkNode(owner))) {
       let state = this.attributeSections.get(owner.uuid);
       if (state && !state.reconcile?.(owner)) {
         if (state.section.querySelector('[aria-invalid="true"]')) {

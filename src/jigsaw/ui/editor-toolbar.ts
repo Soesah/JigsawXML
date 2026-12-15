@@ -10,7 +10,7 @@ import { TableAction, TableFailure } from '../document/table-edit';
 
 type Locale = 'en' | 'nl';
 export type ToolbarAction =
-  | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' }
+  | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' | 'link' }
   | { type: 'inline'; role: InlineRole }
   | { type: 'insert'; target: ComplexNode; name: string }
   | { type: 'delete' | 'unwrap'; target: ComplexNode }
@@ -70,6 +70,11 @@ export class EditorToolbar extends HTMLElement {
       if (!mappedSchema(role)) continue;
       const control = button(this.roleLabel(role), () => this.action({ type: 'inline', role }), true, role);
       control.dataset.inline = role;
+      formatting.append(control);
+    }
+    if (editor.nodeConfig.getMapping('link')) {
+      const control = button(this.label('link'), () => this.action({ type: 'link' }), true, 'link');
+      control.dataset.action = 'link';
       formatting.append(control);
     }
     if (formatting.childElementCount) this.toolbar.append(formatting);
@@ -315,6 +320,14 @@ export class EditorToolbar extends HTMLElement {
       control.disabled = !editor.canApplyInline(role);
       control.setAttribute('aria-pressed', String(editor.isInlineActive(role)));
     });
+    const link = this.toolbar.querySelector<HTMLButtonElement>('[data-action="link"]');
+    if (link) {
+      const active = !!editor.linkContext(context);
+      link.disabled = !active && !editor.canInsertLink();
+      link.setAttribute('aria-pressed', String(active));
+      link.title = this.label(active ? 'editLink' : 'insertLink');
+      link.setAttribute('aria-label', link.title);
+    }
     const undo = this.toolbar.querySelector<HTMLButtonElement>('[data-action="undo"]');
     const redo = this.toolbar.querySelector<HTMLButtonElement>('[data-action="redo"]');
     if (undo) undo.disabled = !editor.canUndo;

@@ -16,6 +16,8 @@ export interface NodeConfig extends ValueConfiguration {
   node: string;
   name: string;
   roles?: EditorRole[];
+  /** URL attribute for the link role; defaults to the unqualified href attribute. */
+  linkAttribute?: { name: string; namespaceURI?: string | null };
   help?: string;
   namespaceURI?: string | null;
   insertTemplate?: string | string[];
@@ -43,7 +45,7 @@ export type BlockRole = typeof blockRoles[number];
 export type TextEditorRole = InlineRole | BlockRole | typeof listRoles[number];
 export type TableRole = typeof tableRoles[number];
 export type SectionRole = typeof sectionRoles[number];
-export type EditorRole = TextEditorRole | TableRole | SectionRole;
+export type EditorRole = TextEditorRole | TableRole | SectionRole | 'link';
 export interface ElementMapping {
   name: string;
   namespaceURI: string | null;
@@ -138,8 +140,15 @@ export class NodeConfiguration {
       return { values: entry.values.map(choice => ({ name: choice.name, value: choice.value })),
         restrictValues: entry.restrictValues ?? true };
     };
-    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles];
+    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles, 'link'];
     this.config = (nodes as NodeConfig[]).map(entry => {
+      if (entry.linkAttribute !== undefined && (!Array.isArray(entry.roles) || !entry.roles.includes('link') ||
+          !entry.linkAttribute || typeof entry.linkAttribute !== 'object' || Array.isArray(entry.linkAttribute) ||
+          typeof entry.linkAttribute.name !== 'string' || !entry.linkAttribute.name || entry.linkAttribute.name.includes(':') ||
+          (entry.linkAttribute.namespaceURI !== undefined && entry.linkAttribute.namespaceURI !== null &&
+            typeof entry.linkAttribute.namespaceURI !== 'string'))) {
+        throw new Error('Editor linkAttribute requires a link role and a local attribute name with optional namespaceURI.');
+      }
       if (entry.roles !== undefined) {
         if (!Array.isArray(entry.roles) || !entry.roles.length || !entry.node || entry.node.includes(':') ||
             entry.roles.some(role => typeof role !== 'string' || !supportedRoles.includes(role))) {
@@ -169,7 +178,8 @@ export class NodeConfiguration {
           placeholder[locale] = value;
         }
       }
-      return { ...entry, roles: entry.roles && [...entry.roles], placeholder, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
+      return { ...entry, roles: entry.roles && [...entry.roles], linkAttribute: entry.linkAttribute && { ...entry.linkAttribute },
+        placeholder, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
         ...attribute, ...options(attribute, `${key}\0${attribute.namespaceURI || ''}\0${attribute.attribute}`),
       })) };
     });
@@ -211,6 +221,11 @@ export class NodeConfiguration {
   }
 
   public getMapping(role: EditorRole): ElementMapping | undefined { return this.roles[role]; }
+
+  public getLinkAttribute(): ElementMapping | undefined {
+    const entry = this.config.find(node => node.roles?.includes('link'));
+    return entry ? { name: entry.linkAttribute?.name ?? 'href', namespaceURI: entry.linkAttribute?.namespaceURI || null } : undefined;
+  }
 
   public getTableMapping(): TableMapping | undefined {
     const { table, tableHeader, tableBody, tableRow, tableHeaderCell, tableCell } = this.roles;

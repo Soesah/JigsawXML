@@ -100,6 +100,15 @@ type InlinePlan =
   | { kind: 'unwrap'; parent: ComplexNode; children: ComplexNodes[]; start: number; end: number;
       caretBoundary?: { id: string; side: 'before' | 'after' } };
 
+export interface LinkInsertion {
+  parent: ComplexNode;
+  source: ComplexText;
+  start: number;
+  end: number;
+  link: ComplexNode;
+  original: string;
+}
+
 export class JigsawEditor extends EventEmitter {
   public document!: ComplexDocument;
   public nodeConfig!: NodeConfiguration;
@@ -1372,8 +1381,205 @@ export class JigsawEditor extends EventEmitter {
 
   public canRemoveNode(node: ComplexNode): boolean {
     const current = this.liveNode(node);
-    return !!current?.canBeRemoved() && !this.isInlineNode(current) &&
+    return !!current?.canBeRemoved() && !this.isInlineNode(current) && !this.isLinkNode(current) &&
       !current.hasXMLMetadata && !this.isTableStructure(current);
+  }
+
+  public isLinkNode(node: ComplexNode): boolean {
+    const mapping = this.nodeConfig?.getMapping('link');
+    return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+  }
+
+  public linkContext(context: ComplexNode): ComplexNode | null {
+    const current = this.liveNode(context);
+    return current ? [...current.getPath()].reverse().find(node => this.isLinkNode(node)) ?? null : null;
+  }
+
+  public linkSignature(node: ComplexNode): string {
+    return new XMLSerializer().serializeToString(node.buildXML(new Document(), false));
+  }
+
+  public linkTextEditable(node: ComplexNode): boolean {
+    return node.childNodes.length <= 1 && node.childNodes.every(isText) &&
+      (node.schema.valueType === SchemaType.String || node.mixed);
+  }
+
+  public prepareLinkInsertion(): LinkInsertion | null {
+    const mapping = this.nodeConfig.getMapping('link');
+    const attribute = this.nodeConfig.getLinkAttribute();
+    const selection = document.getSelection();
+    if (!mapping || !attribute || this.composing || this.runningHooks || !selection?.rangeCount || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    if (!(range.startContainer instanceof Text) || range.startContainer !== range.endContainer) return null;
+    const element = range.startContainer.parentElement?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]');
+    const id = element?.getAttribute('data-editor-node-id');
+    const parent = id && this.document.root.getComplexNode(id);
+    if (!parent || !element || !parent.mixed || this.linkContext(parent) || !this.matchesRenderedModel(parent, element)) return null;
+    const prefix = range.cloneRange();
+    prefix.selectNodeContents(element);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const start = prefix.toString().length;
+    const end = start + range.toString().length;
+    let position = 0;
+    let source: ComplexText | undefined;
+    let offset = 0;
+    for (const child of parent.childNodes) {
+      const length = isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0;
+      if (isText(child) && start >= position && end <= position + length) {
+        source = child; offset = position; break;
+      }
+      position += length;
+    }
+    if (!source || source.cdata || start === end ||
+        (start > offset && /[\uD800-\uDBFF]/.test(source.value[start - offset - 1]) &&
+          /[\uDC00-\uDFFF]/.test(source.value[start - offset])) ||
+        (end < offset + source.value.length && /[\uD800-\uDBFF]/.test(source.value[end - offset - 1]) &&
+          /[\uDC00-\uDFFF]/.test(source.value[end - offset]))) return null;
+    const definitions = this.document.schema.childElements(parent.schema).filter(schema =>
+      schema.name === mapping.name && schema.namespaceURI === mapping.namespaceURI);
+    if (definitions.length !== 1) return null;
+    const prefixName = mapping.namespaceURI && parent.namespaceURI === mapping.namespaceURI && parent.name.includes(':')
+      ? `${parent.name.split(':')[0]}:` : '';
+    const link = new ComplexNode(`${prefixName}${mapping.name}`, parent, definitions[0], source.index, mapping.namespaceURI);
+    const fields = attributeFields(link, this.nodeConfig);
+    const url = fields.find(field => field.name === attribute.name && field.namespaceURI === attribute.namespaceURI);
+    if (!url?.editable || fields.some(field => field.required && field !== url) ||
+        (!link.mixed && link.schema.valueType !== SchemaType.String)) return null;
+    const children = [...parent.childNodes];
+    children.splice(source.index, 1, link);
+    if (!parent.acceptsChildren(children)) return null;
+    return { parent, source, start: start - offset, end: end - offset, link, original: this.linkSignature(parent) };
+  }
+
+  public canInsertLink(): boolean { return !!this.prepareLinkInsertion(); }
+
+  public insertLink(plan: LinkInsertion, url: string, text: string, selection: EditorSelection | null): string | null {
+    if (this.runningHooks || this.composing || !this.liveNode(plan.parent) ||
+        !plan.parent.childNodes.includes(plan.source) || this.linkSignature(plan.parent) !== plan.original) {
+      return 'This selection has changed. Reopen the link dialog.';
+    }
+    const attribute = this.nodeConfig.getLinkAttribute()!;
+    const fields = attributeFields(plan.link, this.nodeConfig).filter(field => field.editable);
+    const values = fields.map(field => ({
+      name: field.name, namespaceURI: field.namespaceURI,
+      present: field.name === attribute.name && field.namespaceURI === attribute.namespaceURI ? true : field.present,
+      value: field.name === attribute.name && field.namespaceURI === attribute.namespaceURI ? url : field.value,
+    }));
+    const result = buildAttributes(plan.link, values, this.nodeConfig);
+    if ('error' in result) return result.error;
+    if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(text)) return 'This value contains invalid XML characters.';
+    const valueError = this.nodeValueError(plan.link, text);
+    if (valueError) return `Element '${plan.link.name}' ${valueError}.`;
+    plan.link.setAttributes(result.attributes);
+    plan.link.setChildNodes(text ? [new ComplexText(text, plan.link, 0)] : []);
+    const children = [...plan.parent.childNodes];
+    const replacement: ComplexNodes[] = [];
+    if (plan.start) replacement.push(new ComplexText(plan.source.value.slice(0, plan.start), plan.parent, 0));
+    replacement.push(plan.link);
+    if (plan.end < plan.source.value.length) replacement.push(new ComplexText(plan.source.value.slice(plan.end), plan.parent, 0));
+    children.splice(plan.source.index, 1, ...replacement);
+    const stage = (root: ComplexNode) => this.stageChildren(root.getComplexNode(plan.parent.uuid)!, children);
+    const staged = this.cloneNode(this.document.root, null);
+    stage(staged);
+    if (!this.validStagedRoot(staged)) return 'This link is not allowed by the schema or configured values.';
+    const derived = this.prepareChangeHooks(stage);
+    if ('error' in derived) return derived.error.message;
+    const snapshot = this.snapshot(); snapshot.selection = selection;
+    this.recordHistory(snapshot);
+    plan.parent.setChildNodes(children);
+    this.applyChangeHooks(derived.changes);
+    this.emit('editError', null);
+    this.emit('changedFocus', plan.link);
+    this.emit('changedDocument', { id: plan.link.uuid, offset: text.length });
+    return null;
+  }
+
+  public editLink(node: ComplexNode, url: string, text: string, original: string,
+    selection: EditorSelection | null): string | null {
+    if (this.runningHooks || this.composing) return 'This link cannot be edited while another edit is active.';
+    if (!this.liveNode(node) || !this.isLinkNode(node) || this.linkSignature(node) !== original) {
+      return 'This link has changed. Reopen the dialog.';
+    }
+    const attribute = this.nodeConfig.getLinkAttribute()!;
+    const fields = attributeFields(node, this.nodeConfig).filter(field => field.editable);
+    if (!fields.some(field => field.name === attribute.name && field.namespaceURI === attribute.namespaceURI)) {
+      return 'The link destination is not editable.';
+    }
+    const values = fields.map(field => ({
+      name: field.name, namespaceURI: field.namespaceURI,
+      present: field.name === attribute.name && field.namespaceURI === attribute.namespaceURI ? true : field.present,
+      value: field.name === attribute.name && field.namespaceURI === attribute.namespaceURI ? url : field.value,
+    }));
+    const result = buildAttributes(node, values, this.nodeConfig);
+    if ('error' in result) return result.error;
+    const textChanged = text !== this.textValue(node);
+    if (textChanged && !this.linkTextEditable(node)) return 'This link text cannot be changed without losing XML content.';
+    if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(text)) return 'This value contains invalid XML characters.';
+    const error = this.nodeValueError(node, text);
+    if (error) return `Element '${node.name}' ${error}.`;
+    if (!result.changed && !textChanged) return null;
+    const stage = (root: ComplexNode) => {
+      const current = root.getComplexNode(node.uuid)!;
+      current.setAttributes(result.attributes);
+      if (textChanged) {
+        const old = current.childNodes.find(isText);
+        current.setChildNodes([new ComplexText(text, current, 0, old?.cdata)]);
+      }
+    };
+    const staged = this.cloneNode(this.document.root, null);
+    stage(staged);
+    if (!this.validStagedRoot(staged)) return 'This link is not allowed by the schema or configured values.';
+    const derived = this.prepareChangeHooks(stage);
+    if ('error' in derived) return derived.error.message;
+    const snapshot = this.snapshot(); snapshot.selection = selection;
+    this.recordHistory(snapshot);
+    node.setAttributes(result.attributes);
+    if (textChanged) {
+      const old = node.childNodes.find(isText);
+      node.setChildNodes([new ComplexText(text, node, 0, old?.cdata)]);
+    }
+    this.applyChangeHooks(derived.changes);
+    this.emit('editError', null);
+    const focus = selection && selection.id !== node.uuid && node.getComplexNode(selection.id)
+      ? selection : { id: node.uuid, offset: Math.min(selection?.id === node.uuid ? selection.offset : 0, text.length) };
+    this.emit('changedFocus', this.document.root.getComplexNode(focus.id) ?? node);
+    this.emit('changedDocument', focus);
+    return null;
+  }
+
+  public removeLink(node: ComplexNode, original: string, selection: EditorSelection | null): string | null {
+    if (this.runningHooks || this.composing || !this.liveNode(node) || !this.isLinkNode(node) ||
+        this.linkSignature(node) !== original || !node.parentNode) return 'This link is no longer available.';
+    const attribute = this.nodeConfig.getLinkAttribute()!;
+    const field = attributeFields(node, this.nodeConfig).find(candidate =>
+      candidate.name === attribute.name && candidate.namespaceURI === attribute.namespaceURI);
+    if (!field?.editable) return 'The link destination is not editable.';
+    if (node.attributes.some(attr => attr.name.split(':').pop() !== attribute.name || attr.namespaceURI !== attribute.namespaceURI)) {
+      return 'This link has other attributes that cannot be preserved when removing it.';
+    }
+    const parent = node.parentNode;
+    const before = parent.childNodes.slice(0, node.index).reduce((sum, child) =>
+      sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
+    const children = [...parent.childNodes];
+    children.splice(node.index, 1, ...node.childNodes);
+    const stage = (root: ComplexNode) => this.stageChildren(root.getComplexNode(parent.uuid)!, children);
+    const staged = this.cloneNode(this.document.root, null);
+    stage(staged);
+    if (!parent.acceptsChildren(children) || !this.validStagedRoot(staged)) {
+      return 'This link cannot be removed without violating the schema.';
+    }
+    const derived = this.prepareChangeHooks(stage);
+    if ('error' in derived) return derived.error.message;
+    const snapshot = this.snapshot(); snapshot.selection = selection;
+    this.recordHistory(snapshot);
+    parent.setChildNodes(children);
+    this.applyChangeHooks(derived.changes);
+    this.emit('editError', null);
+    const focus = selection && selection.id !== node.uuid && this.document.root.getComplexNode(selection.id)
+      ? selection : { id: parent.uuid, offset: before + Math.min(selection?.id === node.uuid ? selection.offset : 0, this.textValue(parent).length - before) };
+    this.emit('changedFocus', this.document.root.getComplexNode(focus.id) ?? parent);
+    this.emit('changedDocument', focus);
+    return null;
   }
 
   public isInlineNode(node: ComplexNode): boolean {

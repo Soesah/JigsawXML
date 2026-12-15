@@ -1,6 +1,69 @@
 import { expect, test } from '@playwright/test';
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`inserts and edits article links using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const paragraph = page.locator('.jigsaw-content .section > p').first();
+    await paragraph.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 0); range.setEnd(element.firstChild!, 7);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await page.getByRole('button', { name: 'Insert link', exact: true }).click();
+    let dialog = page.getByRole('dialog', { name: 'Insert link' });
+    await expect(dialog.getByLabel('URL')).toBeFocused();
+    await expect(dialog.getByLabel('Link text')).toHaveValue('Gebruik');
+    await dialog.getByLabel('URL').fill('https://example.org');
+    await dialog.getByLabel('Link text').fill('Read');
+    await dialog.getByRole('button', { name: 'Insert link', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<link href="https:\/\/example.org">Read<\/link>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).not.toHaveValue(/https:\/\/example.org/);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    const link = page.locator('.jigsaw-content .section > p a').first();
+    await link.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 2); range.collapse(true);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await page.getByRole('button', { name: 'Edit link', exact: true }).click();
+    dialog = page.getByRole('dialog', { name: 'Edit link' });
+    await dialog.getByLabel('URL').fill('relative/path');
+    await dialog.getByLabel('Link text').fill('Changed');
+    await dialog.getByRole('button', { name: 'Edit link', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<link href="relative\/path">Changed<\/link>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<link href="https:\/\/example.org">Read<\/link>/);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit link', exact: true }).click();
+    dialog = page.getByRole('dialog', { name: 'Edit link' });
+    await dialog.getByRole('button', { name: 'Remove link', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<paragraph>Changed <code>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<link href="relative\/path">Changed<\/link>/);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
   test(`converts typed article list markers using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
@@ -791,12 +854,23 @@ test('loads article configuration and applies its labels, placeholders and forma
     document.dispatchEvent(new Event('selectionchange'));
   });
   await page.getByRole('button', { name: 'Attributes', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Attributes' }).getByLabel('Destination URL', { exact: true }))
+  await expect(page.getByRole('dialog', { name: 'Edit link' }).getByLabel('URL', { exact: true }))
     .toHaveValue('https://example.com');
+  await page.keyboard.press('Escape');
   await page.locator('.jigsaw-content .image-wrapper').click({ button: 'right' });
   await page.getByRole('menu').getByRole('menuitem', { name: 'Attributes', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Attributes' }).getByLabel('Image URL', { exact: true }))
     .toHaveValue('https://via.placeholder.com/600x200');
+  await link.evaluate(element => {
+    element.focus();
+    const range = document.createRange();
+    range.selectNodeContents(element); range.collapse(true);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await expect(page.getByRole('dialog', { name: 'Attributes' }).getByLabel('Destination URL')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit link' }).getByLabel('URL')).toHaveValue('https://example.com');
 });
 
 test('does not serve removed root-level demo URLs', async ({ request }) => {

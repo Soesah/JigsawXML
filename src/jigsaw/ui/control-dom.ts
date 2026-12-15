@@ -124,6 +124,7 @@ export function createIcon(name: string): SVGSVGElement {
     bold: 'M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z',
     italic: 'M10 4h8M6 20h8M14 4l-4 16',
     underline: 'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',
+    link: 'M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2',
     strikethrough: 'M5 12h14M16 7c-.8-2-2.4-3-4.5-3-2.5 0-4 1.3-4 3.2 0 1.3.8 2.2 2.4 2.8M8 17c.7 2 2.4 3 4.7 3 2.3 0 3.8-1.2 3.8-3 0-1.2-.8-2-2.3-2.6',
     code: 'm8 7-5 5 5 5m8-10 5 5-5 5m-2-12-4 14',
     superscript: 'm4 10 8 10M12 10 4 20m11-14c0-2 4-2 4 0 0 1-1 2-4 5h4',

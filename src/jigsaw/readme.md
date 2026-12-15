@@ -226,6 +226,7 @@ The `config` property can contain an array of node entries or an object with a
     { "node": "paragraph", "name": "Paragraph", "roles": ["paragraph"] },
     { "node": "strong", "name": "Strong", "roles": ["bold"] },
     { "node": "emphasis", "name": "Emphasis", "roles": ["italic"] },
+    { "node": "link", "name": "Link", "roles": ["link"] },
     { "node": "list", "name": "List", "roles": ["bulletList"] },
     { "node": "ordered-list", "name": "Ordered list", "roles": ["orderedList"] },
     { "node": "item", "name": "Item", "roles": ["listItem"] }
@@ -245,6 +246,25 @@ roles appear. Unknown or duplicate roles, malformed entries and element names ab
 the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
 `demo/recipe/config.json` and `demo/recipe/recipe.xsd` provide a working example.
+
+### Links
+
+The `link` role enables a link dialog in the toolbar and link context menus.
+Select plain text within one mapped text node to insert a link, or place the
+caret in an existing link to edit or remove it. The Attributes action also
+opens this dialog inside a link. URL and text changes are applied together as
+one schema-checked undo step. Removal unwraps the link without dropping its
+content; it is refused when other attributes cannot be preserved.
+
+The destination defaults to the unqualified `href` attribute. For another
+attribute, set `linkAttribute` on the same node entry, for example
+`"linkAttribute": { "name": "target", "namespaceURI": "urn:links" }`.
+The attribute must be declared and editable in the schema and configuration.
+Link text containing nested elements or multiple XML text/metadata nodes is
+read-only in the dialog; its destination can still be edited. The destination
+is checked against the supported XSD restrictions and configured choices, not
+against a separate URL or scheme policy. XML and stylesheets are trusted
+integration inputs, not sanitized HTML.
 
 ### Table commands
 

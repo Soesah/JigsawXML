@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
+import { ComplexText } from './document/elements/complex-text';
 import { JigsawEditor } from './jigsaw-editor';
 import { NodeConfiguration } from './node-config/node-configuration';
 import { parseXMLDocument } from './util/dom.util';
@@ -426,6 +427,123 @@ it('converts an allowed block to a mapped list and restores it on undo', () => {
   expect(xml(editor)).toContain('<paragraph>Hello <strong>world</strong></paragraph>');
   const title = editor.document.root.firstElementChild;
   expect(editor.convertBlock('bulletList', title)).toBe(false);
+});
+
+it('inserts a link from selected plain text and restores it through history', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Hello world</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  select(paragraph, 'Hello world', 6, 11);
+  const selection = editor.captureSelection();
+  const plan = editor.prepareLinkInsertion()!;
+  expect(plan).toBeTruthy();
+  expect(editor.insertLink(plan, 'https://example.com', 'Earth', selection)).toBeNull();
+  expect(xml(editor)).toContain('<paragraph>Hello <link href="https://example.com">Earth</link></paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>Hello world</paragraph>');
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>Hello <link href="https://example.com">Earth</link></paragraph>');
+});
+
+it('refuses stale link selections and selections spanning inline markup', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Hello <bold>world</bold></paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Hello <b>world</b>', 0, 5);
+  const plan = editor.prepareLinkInsertion()!;
+  const first = paragraph.childNodes[0];
+  if (!(first instanceof ComplexText)) throw new Error('Expected text');
+  first.value = 'Changed ';
+  expect(editor.insertLink(plan, 'new', 'Hello', null)).toMatch(/changed/);
+  const range = document.createRange();
+  range.setStart(element.firstChild!, 0);
+  range.setEnd(element.querySelector('b')!.firstChild!, 3);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  expect(editor.prepareLinkInsertion()).toBeNull();
+  expect(editor.canUndo).toBe(false);
+});
+
+it('edits and removes a link as individual undoable operations', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>A <link href="old">old text</link> B</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const link = paragraph.firstElementChild;
+  expect(editor.editLink(link, 'new', 'new text', editor.linkSignature(link), null)).toBeNull();
+  expect(xml(editor)).toContain('<link href="new">new text</link>');
+  expect(editor.removeLink(link, editor.linkSignature(link), null)).toBeNull();
+  expect(xml(editor)).toContain('<paragraph>A new text B</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<link href="new">new text</link>');
+  editor.undo();
+  expect(xml(editor)).toContain('<link href="old">old text</link>');
+  editor.redo();
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>A new text B</paragraph>');
+});
+
+it('protects nested link markup while allowing URL edits and safe removal', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element ref="link"/><xs:element ref="strong"/>
+    </xs:choice></xs:complexType></xs:element>
+    <xs:element name="strong" type="xs:string"/>
+    <xs:element name="link"><xs:complexType mixed="true"><xs:sequence>
+      <xs:element ref="strong" minOccurs="0"/>
+    </xs:sequence><xs:attribute name="href" type="xs:string" use="required"/></xs:complexType></xs:element>
+  </xs:schema>`;
+  const editor = makeEditor('<doc><link href="old">Hello <strong>world</strong></link></doc>', xsd,
+    { nodes: [{ node: 'link', name: 'Link', roles: ['link'] }] });
+  const link = editor.document.root.firstElementChild;
+  const selection = { id: link.firstElementChild.uuid, offset: 2 };
+  const changed = jest.fn();
+  editor.on('changedDocument', changed);
+  expect(editor.linkTextEditable(link)).toBe(false);
+  expect(editor.editLink(link, 'new', 'flattened', editor.linkSignature(link), null)).toMatch(/without losing/);
+  expect(editor.editLink(link, 'new', 'Hello world', editor.linkSignature(link), selection)).toBeNull();
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: selection }));
+  expect(xml(editor)).toContain('<link href="new">Hello <strong>world</strong></link>');
+  expect(editor.removeLink(link, editor.linkSignature(link), selection)).toBeNull();
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: selection }));
+  expect(xml(editor)).toBe('<doc>Hello <strong>world</strong></doc>');
+});
+
+it('rejects link edits atomically if a change hook fails', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph><link href="old">Text</link></paragraph></section></article>',
+    articleSchema, articleConfig);
+  const link = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+  editor.changeHooks = [{ element: { name: 'section' }, child: { name: 'paragraph' },
+    apply: () => { throw new Error('Rejected'); } }];
+  expect(editor.editLink(link, 'new', 'Changed', editor.linkSignature(link), null)).toContain('Rejected');
+  expect(xml(editor)).toContain('<link href="old">Text</link>');
+  expect(editor.canUndo).toBe(false);
+});
+
+it('preserves CDATA when editing link text and refuses removal of read-only destinations', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph><link href="old"><![CDATA[Text]]></link></paragraph></section></article>',
+    articleSchema, articleConfig);
+  const link = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+  expect(editor.linkTextEditable(link)).toBe(true);
+  expect(editor.editLink(link, 'new', 'More', editor.linkSignature(link), null)).toBeNull();
+  expect(xml(editor)).toContain('<link href="new"><![CDATA[More]]></link>');
+  editor.nodeConfig = new NodeConfiguration({ nodes: [{
+    node: 'link', name: 'Link', roles: ['link'], attributes: [{ attribute: 'href', name: 'URL', readOnly: true }],
+  }] });
+  expect(editor.removeLink(link, editor.linkSignature(link), null)).toMatch(/not editable/);
+  expect(xml(editor)).toContain('<link href="new"><![CDATA[More]]></link>');
+});
+
+it('refuses invalid, stale or metadata-losing link edits atomically', () => {
+  const xsd = articleSchema.replace('name="href" type="xs:anyURI" use="required"',
+    'name="href" use="required"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="2"/></xs:restriction></xs:simpleType></xs:attribute><xs:attribute name="extra" type="xs:string"');
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph><link href="old" extra="keep">Text</link></paragraph></section></article>',
+    xsd, articleConfig);
+  const link = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+  const signature = editor.linkSignature(link);
+  expect(editor.editLink(link, 'x', 'Text', signature, null)).toMatch(/at least/);
+  expect(editor.removeLink(link, signature, null)).toMatch(/other attributes/);
+  expect(editor.editLink(link, 'new', 'Text', 'stale', null)).toMatch(/changed/);
+  expect(xml(editor)).toContain('<link href="old" extra="keep">Text</link>');
+  expect(editor.canUndo).toBe(false);
 });
 
 it.each([

@@ -29,6 +29,7 @@
     {
       "node": "link",
       "name": "Link",
+      "roles": ["link"],
       "attributes": [{ "attribute": "href", "name": "Destination URL", "help": "Enter the link destination." }]
     },
     {
