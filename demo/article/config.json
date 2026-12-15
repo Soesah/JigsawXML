@@ -27,6 +27,7 @@
     { "node": "bold", "name": "Bold", "roles": ["bold"] },
     { "node": "italic", "name": "Italic", "roles": ["italic"] },
     { "node": "underline", "name": "Underline", "roles": ["underline"] },
+    { "node": "code", "name": "Code" },
     {
       "node": "link",
       "name": "Link",
