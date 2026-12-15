@@ -94,7 +94,6 @@ array or a promise of an array. A missing or failed provider is reported in the
 dialog. Late results are ignored when the
 dialog closes, a newer request starts, or the URL/search text changes. Result
 URLs still pass the XML schema and configured-value checks on submit.
-The former `jigsaw-picker-open` chooser event is no longer dispatched.
 
 Assign `"roles": ["image"]` to an image node; its source defaults to the
 unqualified `src` attribute. Override it with `imageAttribute: { name,
@@ -106,8 +105,8 @@ available through its Attributes button. The editor does not sanitize URLs or
 HTML, or fetch CMS assets on the host's behalf.
 
 For TypeScript consumers, the element class and event map are exported as
-`JigsawXML` and `JigsawXMLEventMap`. The former `JigsawElement` and
-`JigsawElementEventMap` exports remain as deprecated aliases.
+`JigsawXML` and `JigsawXMLEventMap`. `JigsawElement` and
+`JigsawElementEventMap` are also exported as aliases.
 
 ### Host change hooks
 

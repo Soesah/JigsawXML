@@ -21,8 +21,8 @@ The `config` property can contain an array of node entries or an object with a
 
 Use the element's local name in `node` and an optional `namespaceURI` (omit or
 use `null` for no namespace). A node can have multiple roles, but each role may
-be assigned only once. The removed top-level `mappings` and `table` properties
-are rejected: migrate their entries to node `roles` before upgrading.
+be assigned only once. Assign roles on node entries; top-level `mappings` and
+`table` properties are not supported.
 Unknown or duplicate roles, malformed entries and role mappings to elements
 absent from the XSD fail initialization. Controls are shown only for configured
 roles and operations are checked against the live model and schema. An editable XSL

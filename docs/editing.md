@@ -11,8 +11,7 @@ viewport while keeping browser controls visible. Use **Exit fullscreen** or Esca
 depends on browser popover support and the host page.
 The paragraph role resolves a required choice when exactly one viable branch
 contains it, and lets list buttons turn compatible lists back into paragraphs.
-**Configuration migration:** top-level `mappings` and `table` are no longer
-accepted. Assign their semantic roles to node entries instead; see the
+Assign semantic roles to node entries; see the
 [semantic role reference](roles.md#semantic-node-roles).
 Configured tables also offer a size picker and schema-checked row and column
 insertion and deletion. These operations adjust spanning cells when allowed by
@@ -62,7 +61,7 @@ Configured element and attribute help expands inline in context menus; attribute
 help is also available beside full-width fields in the Attributes panel.
 Raw attribute output and provably built-in attribute-template dispatch are
 automatically mapped where their source is unambiguous, including recipe
-servings, time and category; explicit markers remain supported.
+servings, time and category; explicit markers are also supported.
 Values are editable as borderless contenteditable text (or restricted-choice menus), with
 schema/configured-choice checks and caret-aware history.
 Choice menus include an action to open the owning element's attributes panel.
@@ -71,8 +70,8 @@ The active document editing target uses a thin, subtly rounded dashed green
 outline, without a focus background fill. `--document-focus` can adapt its color to host-rendered content;
 light/dark defaults and a forced-color system highlight are included.
 Blocked edits show an accessible warning at the editor's bottom right for two
-seconds; unexpected edit failures use an error notification. Public error events
-continue to be emitted.
+seconds; unexpected edit failures use an error notification. The editor also
+emits public error events.
 The optional live word count appears at the end of the breadcrumb bar; save
 status remains above the document.
 Document info includes a friendly, namespace-aware table of block-level XML
@@ -194,8 +193,7 @@ false. Changes take effect when the next dialog opens. The bubbling, composed
 `jigsaw-picker-search` event provides `{ kind, query, respondWith }`. During
 dispatch, call `respondWith` once with an array of `{ url, label }` items or a
 promise of one. The editor displays the results and the user chooses one; manual
-URL entry remains available. The former `jigsaw-picker-open` event is no longer
-dispatched. The editor ignores stale results after
+URL entry is also available. The editor ignores stale results after
 closing the dialog, newer requests or changes to the URL/search text. The host
 owns searching and storage; URL values remain subject to XSD and
 configured-value validation when applied.

@@ -16,8 +16,8 @@ on the page; it does not persist data. The article demo includes node labels,
 placeholders, attribute help, formatting and table roles, and references an external sample image.
 Its `<codeblock>` maps directly to an editable `<pre>`, preserving line breaks
 and indentation. Each demo's source and fixtures are grouped
-under `demo/recipe/`, `demo/article/` and `demo/dita/`; the editor library remains under
-`src/jigsaw/`. Previous root-level demo and fixture URLs are no longer available.
+under `demo/recipe/`, `demo/article/` and `demo/dita/`; the editor library is under
+`src/jigsaw/`.
 
 The DITA demo loads the unmodified [OASIS DITA 1.3 Base topic schema](https://docs.oasis-open.org/dita/dita/v1.3/os/part1-base/base-grammars/schema-url/base/xsd/basetopic.xsd)
 and its local dependencies; see the [schema notices](https://github.com/Soesah/JigsawXML/blob/develop/demo/dita/oasis-dita-1.3/NOTICE.html).

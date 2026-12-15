@@ -32,7 +32,7 @@ Configured attributes appear in declaration order in the `attributes` array,
 followed by unconfigured fields in their original schema/metadata order.
 Ordering distinguishes attribute namespaces and is display-only: it never
 reorders or changes XML attributes. Explicit node namespaces take precedence over
-legacy wildcard entries, as with labels and values.
+wildcard entries, as with labels and values.
 Set `hidden: true` to omit an attribute from the panel, or `readOnly: true` to
 show it without editing or presence controls. Both prevent direct editing and
 leave the XML untouched. These are editor controls, not security or privacy
@@ -82,17 +82,17 @@ Existing schema-valid XML values outside a restricted list are **preserved** and
 shown as a disabled current option with a notice. Opening the panel or editing
 another field does not replace them. They can be removed if the attribute is
 optional, or explicitly changed to a configured choice; undo restores them.
-Optional presence and XSD-required attributes still behave normally. Adding an
+Optional presence and XSD-required attribute constraints apply. Adding an
 absent boolean attribute uses `false`, or `true` when only true is configured.
 Configuration cannot override XSD constraints.
 Fixed declarations remain unsupported. Optional attribute defaults are checked
 but not synthesized in the model or saved XML.
 
-Use local names and `namespaceURI` to identify values. Omitted node namespace
-retains legacy wildcard label behavior; an explicit URI or `null` scopes it
+Use local names and `namespaceURI` to identify values. An omitted node namespace
+acts as a wildcard for labels and values; an explicit URI or `null` scopes it
 exactly and takes precedence over a wildcard entry. Attribute namespaces default
 to `null`, independently of the element namespace. Conflicting value policies
-at the same specificity are rejected. Legacy label arrays still work.
+at the same specificity are rejected. An array of node entries is also supported.
 TypeScript exports `EditorConfiguration`, `NodeConfig`, `AttributeConfig`,
 `ValueChoice` and `ValueConfiguration` from the package.
 
