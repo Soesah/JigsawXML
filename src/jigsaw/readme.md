@@ -223,6 +223,8 @@ inserted elements. They disappear during composition and when text is entered,
 and return when emptied. They are visual and exposed as accessible descriptions,
 not editable or selectable XML content, and never enter saved XML or history.
 
+### Semantic node roles
+
 The `config` property can contain an array of node entries or an object with a
 `nodes` array. Assign semantic roles to the matching entries:
 
@@ -244,16 +246,79 @@ Use the element's local name in `node` and an optional `namespaceURI` (omit or
 use `null` for no namespace). A node can have multiple roles, but each role may
 be assigned only once. The removed top-level `mappings` and `table` properties
 are rejected: migrate their entries to node `roles` before upgrading.
-Supported inline roles are `bold`, `italic`, `underline`,
-`strikethrough`, `code`, `superscript` and `subscript`. Block roles are
-`paragraph`, `heading1` through `heading6`, `blockquote` and `codeBlock`.
-`bulletList` and `orderedList` additionally require `listItem`. Only configured
-roles appear. Unknown or duplicate roles, malformed entries and element names absent from
-the XSD fail initialization. The XSL stylesheet must render each mapped XML
-element to a uniquely mapped HTML element with unchanged text and children.
-For a string-valued `codeBlock` role, Enter inserts a newline in the XML text;
-the host stylesheet must preserve the rendered whitespace.
-`demo/recipe/config.json` and `demo/recipe/recipe.xsd` provide a working example.
+Unknown or duplicate roles, malformed entries and role mappings to elements
+absent from the XSD fail initialization. Controls are shown only for configured
+roles and operations are checked against the live model and schema. An editable XSL
+result must map uniquely to the XML element with matching text and child
+structure. The [recipe](../../demo/recipe/config.json) and
+[article](../../demo/article/config.json) configurations show examples.
+
+| Role | Purpose and constraints |
+| --- | --- |
+| `bold` | Inline bold formatting; wraps or unwraps compatible content. |
+| `italic` | Inline italic formatting. |
+| `underline` | Inline underline formatting. |
+| `strikethrough` | Inline strikethrough formatting. |
+| `code` | Inline code formatting, distinct from `codeBlock`. |
+| `superscript` | Inline superscript formatting. |
+| `subscript` | Inline subscript formatting. |
+| `paragraph` | Basic body block; selects a unique preferred required-choice branch, supports list removal and section/list Enter behavior. It is not a block-style selector option. |
+| `heading1` | Level-one block-style conversion. |
+| `heading2` | Level-two block-style conversion; not automatically a section heading. |
+| `heading3` | Level-three block-style conversion. |
+| `heading4` | Level-four block-style conversion. |
+| `heading5` | Level-five block-style conversion. |
+| `heading6` | Level-six block-style conversion. |
+| `blockquote` | Block-quote conversion. |
+| `codeBlock` | Preformatted block conversion; Enter inserts a newline for a string-valued mapped block. Its XSL/CSS must preserve whitespace. |
+| `bulletList` | Bulleted-list conversion and `- ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
+| `orderedList` | Numbered-list conversion and `1. ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
+| `listItem` | Content element within configured lists; supports item splitting and, with `paragraph`, exiting a list from its final empty item. |
+| `link` | Link insertion, editing and content-preserving removal; requires a declared destination attribute. See [Links](#links). |
+| `image` | Image insertion and editing; requires a declared source attribute. See [Images and CMS pickers](#images-and-cms-pickers). |
+| `section` | Structural section for indent/outdent and section Enter behavior; must be configured with `sectionHeading`. See [Section commands](#section-commands). |
+| `sectionHeading` | Direct section heading; configured with `section`. Heading-to-paragraph splitting also needs `paragraph`. |
+| `table` | Table container and size picker; requires all six table roles. See [Table commands](#table-commands). |
+| `tableHeader` | Header section of the mapped table; requires the complete table role set. |
+| `tableBody` | Body section of the mapped table; requires the complete table role set. |
+| `tableRow` | Row inside a mapped header or body; requires the complete table role set. |
+| `tableHeaderCell` | Header cell inside a mapped row; requires the complete table role set. |
+| `tableCell` | Body cell inside a mapped row; requires the complete table role set. |
+
+Configuration rejects an incomplete table role set or an unpaired `section` and
+`sectionHeading`. Those two roles must identify distinct elements; when
+`paragraph` is configured, it must differ from both. Incomplete list role sets
+are accepted, but their dependent commands are unavailable.
+
+### Inline and block formatting
+
+Inline controls wrap nonempty selections across text and inline XML nodes within
+one uniquely mapped editable block, or unwrap selected portions of existing
+formats. A selection wholly inside the requested format removes it, including
+across adjacent inline wrappers; other selections apply the format without
+redundant wrappers where the schema permits. With a collapsed caret inside an
+active inline format, its toolbar button removes the whole matching wrapper.
+Inline context and breadcrumb menus offer Remove rather than Delete, preserving
+text and nested markup. Removal is refused if the wrapper has attributes or XML
+metadata, or if the resulting document violates the schema. Typing and plain-text paste across
+inline nodes use their shared editable block. Unsafe selections and unwrapping
+elements with attributes are rejected rather than losing XML. Selections across
+separate blocks without a shared editable mapping remain unsupported. Block
+controls convert a compatible selected block or wrap it as one list item when the schema permits.
+Clicking the active list button converts its items to paragraph-role elements,
+preserving item order and inline content. List and item attributes prevent this
+conversion, as do incompatible paragraph or parent schemas. The `paragraph` role
+also resolves a required choice when exactly one viable branch contains it;
+other ambiguous choices remain unavailable. Paragraph is not a block-style
+selector option, and the selector is omitted when no other block roles exist.
+Enter in a final empty list item exits the list into a paragraph when the schema
+permits; other list items split normally. An unsafe exit is refused without
+discarding XML metadata or changing the document.
+Typing `- ` or `1. ` at the start of a mapped paragraph converts it to a
+bulleted or numbered list when the configured list and item roles and schema
+permit it. The marker is removed and the remaining content is retained.
+Paste and composition do not trigger this shortcut.
+Every operation rechecks current schema constraints and is undoable.
 
 ### Links
 
@@ -342,34 +407,6 @@ an explanation.
 Alignment is edited in the Attributes panel when declared by the schema. The
 article demo declares optional `align` on both kinds of cell and configures
 `left`, `center` and `right` choices; its stylesheet applies those values.
-
-Inline controls wrap nonempty selections across text and inline XML nodes within
-one uniquely mapped editable block, or unwrap selected portions of existing
-formats. A selection wholly inside the requested format removes it, including
-across adjacent inline wrappers; other selections apply the format without
-redundant wrappers where the schema permits. With a collapsed caret inside an
-active inline format, its toolbar button removes the whole matching wrapper.
-Inline context and breadcrumb menus offer Remove rather than Delete, preserving
-text and nested markup. Removal is refused if the wrapper has attributes or XML
-metadata, or if the resulting document violates the schema. Typing and plain-text paste across
-inline nodes use their shared editable block. Unsafe selections and unwrapping
-elements with attributes are rejected rather than losing XML. Selections across
-separate blocks without a shared editable mapping remain unsupported. Block
-controls convert a compatible selected block or wrap it as one list item when the schema permits.
-Clicking the active list button converts its items to paragraph-role elements,
-preserving item order and inline content. List and item attributes prevent this
-conversion, as do incompatible paragraph or parent schemas. The `paragraph` role
-also resolves a required choice when exactly one viable branch contains it;
-other ambiguous choices remain unavailable. Paragraph is not a block-style
-selector option, and the selector is omitted when no other block roles exist.
-Enter in a final empty list item exits the list into a paragraph when the schema
-permits; other list items split normally. An unsafe exit is refused without
-discarding XML metadata or changing the document.
-Typing `- ` or `1. ` at the start of a mapped paragraph converts it to a
-bulleted or numbered list when the configured list and item roles and schema
-permit it. The marker is removed and the remaining content is retained.
-Paste and composition do not trigger this shortcut.
-Every operation rechecks current schema constraints and is undoable.
 
 ### Section commands
 

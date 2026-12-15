@@ -17,7 +17,7 @@ The paragraph role resolves a required choice when exactly one viable branch
 contains it, and lets list buttons turn compatible lists back into paragraphs.
 **Configuration migration:** top-level `mappings` and `table` are no longer
 accepted. Assign their semantic roles to node entries instead; see the
-[editor guide](src/jigsaw/readme.md).
+[semantic role reference](src/jigsaw/readme.md#semantic-node-roles).
 Configured tables also offer a size picker and schema-checked row and column
 insertion and deletion. Insertion preserves spanning cells; deletion of rows or
 columns in spanned tables remains unavailable. Compatible adjacent cells can be
@@ -406,9 +406,10 @@ configuration, supported schema operations, CSP requirements and limitations.
 
 ## Design and limitations
 
-The [editor guide](src/jigsaw/readme.md) describes supported mappings and
-editing operations, namespace handling, browser fallback and deployment
-requirements. In particular, Jigsaw supports only part of XSD; it does not
+The [editor guide](src/jigsaw/readme.md) describes
+[node roles](src/jigsaw/readme.md#semantic-node-roles), editing operations,
+namespace handling, browser fallback and deployment requirements. In particular,
+Jigsaw supports only part of XSD; it does not
 implement the whole XSD standard. Initialization validates the supported subset,
 including child order/occurrences, context-specific element declarations,
 recursive complex content, required attributes, string/integer values,
