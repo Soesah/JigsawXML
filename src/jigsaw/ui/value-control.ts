@@ -72,6 +72,27 @@ export function valueControl(options: ResolvedValues | undefined, value: string,
       : '';
     extra.hidden = !notice.textContent;
   };
+  const setValue = (current: string, present = true) => {
+    if (control instanceof HTMLSelectElement && options) {
+      control.querySelector('option[data-current-value]')?.remove();
+      const selected = matchingChoice(options, current, type);
+      options.values.forEach((choice, index) => { control.options[index].value = choice.value; });
+      if (selected < 0) {
+        const option = node('option', label("currentValue", { value: current }));
+        option.dataset.currentValue = current;
+        option.value = current;
+        option.disabled = true;
+        control.prepend(option);
+      } else {
+        control.options[selected].value = current;
+      }
+      control.value = current;
+    } else if (control instanceof HTMLInputElement && control.type !== 'checkbox') {
+      const displayed = current.replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+      if (control.value !== displayed) control.value = displayed;
+    }
+    refresh(current, present);
+  };
   refresh(value);
   const relocalize = () => {
     const current = control.querySelector<HTMLOptionElement>('option[data-current-value]');
@@ -79,5 +100,5 @@ export function valueControl(options: ResolvedValues | undefined, value: string,
       { value: current.dataset.currentValue ?? '' });
     refresh(latestValue, latestPresent);
   };
-  return { control, extra, refresh, relocalize };
+  return { control, extra, refresh, setValue, relocalize };
 }

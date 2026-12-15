@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Refresh open attribute fields after host-derived changes and undo/redo while retaining unrelated drafts and focus.
 - Added schema-validated host change hooks with atomic derived attribute edits and a guarded title-to-slug demo.
 - Grouped demo source and fixtures under `demo/` without changing the demo's browser URLs.
 - Backspacing an empty sole text child can remove its schema-optional item and move the caret to the preceding item's last mapped field, without discarding other XML content.

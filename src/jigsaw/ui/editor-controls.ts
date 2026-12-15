@@ -19,6 +19,13 @@ import { Localization, TranslationKey } from '../i18n';
 const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
 let nextAttributeInputId = 0;
 
+interface AttributeSectionState {
+  owner: ComplexNode;
+  section: HTMLElement;
+  signature: string;
+  reconcile?: (owner: ComplexNode) => boolean;
+}
+
 export class EditorControls {
   readonly element = node('div', undefined, 'jigsaw-controls');
   readonly breadcrumbs = node('jigsaw-editor-breadcrumbs');
@@ -48,7 +55,7 @@ export class EditorControls {
   private attributePanel: HTMLElement | null = null;
   private attributeTarget: ComplexNode | null = null;
   private attributeOpener: HTMLElement | null = null;
-  private attributeSections = new Map<string, { owner: ComplexNode; section: HTMLElement; signature: string }>();
+  private attributeSections = new Map<string, AttributeSectionState>();
   private inputHandler = () => { queueMicrotask(() => this.update()); };
   private mouseHandler = (event: MouseEvent) => {
     if (event.button === 2 && event.target instanceof Element &&
@@ -279,9 +286,10 @@ export class EditorControls {
   update(): void {
     if (this.attributeTarget) {
       const current = this.editor.document.root.getComplexNode(this.attributeTarget.uuid);
-      if (current !== this.attributeTarget) {
-        this.closeAttributePanel(false);
-        if (current) this.openAttributes(current);
+      if (!current) this.closeAttributePanel(false);
+      else {
+        this.attributeTarget = current;
+        this.renderAttributeSections(this.attributePanel!.querySelector(':scope > div')!, current);
       }
     }
     const rootNode = this.editor.document.root;
@@ -615,11 +623,8 @@ export class EditorControls {
   }
 
   private runHistory(action: 'undo' | 'redo'): void {
-    const targetId = this.attributeTarget?.uuid;
-    this.closeAttributePanel(false);
     this.editor[action]();
-    const target = targetId && this.editor.document.root.getComplexNode(targetId);
-    if (target) this.openAttributes(target);
+    this.update();
   }
 
   private dialog(key: TranslationKey): { dialog: HTMLDialogElement; body: HTMLElement; close: () => void } {
@@ -701,7 +706,7 @@ export class EditorControls {
     let focusInput: HTMLInputElement | HTMLSelectElement | null = null;
     for (const owner of attributePanelTargets(this.editor, target)) {
       let state = this.attributeSections.get(owner.uuid);
-      if (state && (state.owner !== owner || state.signature !== attributeSignature(owner))) {
+      if (state && !state.reconcile?.(owner)) {
         if (state.section.querySelector('[aria-invalid="true"]')) {
           this.editor.emit('editError', 'This element or its attributes have changed. Reopen the panel.');
         }
@@ -722,12 +727,13 @@ export class EditorControls {
       sections.push(state.section);
     }
     if (!sections.length) sections.push(node('p', this.label("noAttributesAvailable")));
-    body.replaceChildren(...sections);
+    if (body.childNodes.length !== sections.length ||
+        sections.some((section, index) => body.childNodes[index] !== section)) body.replaceChildren(...sections);
     return focusInput;
   }
 
   private renderAttributeSection(body: HTMLElement, target: ComplexNode,
-    state: { signature: string }, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
+    state: AttributeSectionState, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
     const fields = attributeFields(target, this.editor.nodeConfig).filter(field => !field.hidden).sort((left, right) => {
       const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeOrder(
         target.name, target.namespaceURI, field.name, field.namespaceURI);
@@ -741,11 +747,23 @@ export class EditorControls {
     const error = node('p');
     error.setAttribute('role', 'alert');
     const errors = new Map<string, string>();
+    const baselines = new Map<string, { present: boolean; value: string }>();
+    const synchronize = new Map<string, (field: AttributeField) => void>();
+    let synchronizeNodeValue: (() => void) | undefined;
+    const conflicts = new Set<string>();
+    let editing: string | null = null;
     const controls = new Map<AttributeField, Array<HTMLInputElement | HTMLSelectElement>>();
     const update = (source: HTMLInputElement | HTMLSelectElement, changed: AttributeField) => {
       const start = source instanceof HTMLInputElement && source.type === 'text' ? source.selectionStart : null;
       const end = source instanceof HTMLInputElement && source.type === 'text' ? source.selectionEnd : null;
       const key = `${changed.namespaceURI ?? ''}\0${changed.name}`;
+      if (conflicts.has(key)) {
+        const message = 'This element or its attributes have changed. Reopen the panel.';
+        errors.set(key, message);
+        source.setAttribute('aria-invalid', 'true');
+        error.textContent = [...errors.values()].join(' ');
+        return message;
+      }
       const values = attributeFields(target, this.editor.nodeConfig).filter((field) => field.editable).map((field) => {
         const value = field.name === changed.name && field.namespaceURI === changed.namespaceURI ? changed : field;
         return { name: value.name, namespaceURI: value.namespaceURI, present: value.present, value: value.value };
@@ -753,7 +771,13 @@ export class EditorControls {
       if (!values.some((value) => value.name === changed.name && value.namespaceURI === changed.namespaceURI)) {
         values.push({ name: changed.name, namespaceURI: changed.namespaceURI, present: changed.present, value: changed.value });
       }
-      const result = this.editor.editAttributes(target, values, state.signature, this.savedSelection);
+      editing = key;
+      let result: string | null;
+      try {
+        result = this.editor.editAttributes(target, values, state.signature, this.savedSelection);
+      } finally {
+        editing = null;
+      }
       if (result) { errors.set(key, result); source.setAttribute('aria-invalid', 'true'); }
       else {
         state.signature = attributeSignature(target);
@@ -772,7 +796,7 @@ export class EditorControls {
     if (nodeOptions) {
       const label = node('label');
       label.append(node('span', this.label("value")));
-      const { control, extra, refresh, relocalize } = valueControl(nodeOptions, this.editor.textValue(target),
+      const { control, extra, refresh, setValue, relocalize } = valueControl(nodeOptions, this.editor.textValue(target),
         target.schema.valueType, this.localization.text.bind(this.localization));
       this.localized.set(extra, relocalize);
       control.disabled = target.childNodes.length > 1 || target.childNodes.some(child => !isText(child));
@@ -783,6 +807,9 @@ export class EditorControls {
         if (!result) refresh(control.value);
         control.focus({ preventScroll: true });
       });
+      synchronizeNodeValue = () => {
+        if (control.getAttribute('aria-invalid') !== 'true') setValue(this.editor.textValue(target));
+      };
       label.append(control);
       form.append(label, extra);
     }
@@ -791,10 +818,14 @@ export class EditorControls {
       const prettyName = this.editor.nodeConfig.getAttributePrettyName(target.name, target.namespaceURI,
         field.name, field.namespaceURI, field.qualifiedName);
       label.append(node('span', prettyName));
-      const { control: input, extra, refresh, relocalize } = valueControl(field.valueOptions, field.value, field.type,
+      const { control: input, extra, refresh, setValue, relocalize } = valueControl(field.valueOptions, field.value, field.type,
         this.localization.text.bind(this.localization));
       this.localized.set(extra, relocalize);
       const booleanInput = input instanceof HTMLInputElement && input.type === 'checkbox' ? input : null;
+      const fieldKey = `${field.namespaceURI ?? ''}\0${field.name}`;
+      baselines.set(fieldKey, { present: field.present, value: field.value });
+      let presence: HTMLInputElement | undefined;
+      let describePresence = () => {};
       const allowedBoolean = (value: string) => !field.valueOptions?.restrictValues ||
         matchingChoice(field.valueOptions, value, SchemaType.Boolean) >= 0;
       const updateDisabled = () => {
@@ -872,11 +903,12 @@ export class EditorControls {
       }
       if (!field.required && field.editable) {
         const checkbox = node('input');
+        presence = checkbox;
         checkbox.className = 'jigsaw-attribute-presence';
         controls.get(field)!.push(checkbox);
         checkbox.type = 'checkbox';
         checkbox.checked = field.present;
-        const describePresence = () => {
+        describePresence = () => {
           checkbox.setAttribute('aria-label', this.localization.text("presenceOfName", { name: prettyName }));
           const description = field.present ? this.label("setInTheDocument") :
             this.label("notSetInTheDocument");
@@ -926,8 +958,36 @@ export class EditorControls {
       if (field.editable && input instanceof HTMLInputElement && input.type === 'text' && /[\r\n]/.test(field.value)) {
         form.append(node('small', this.label("attributeLineBreakNotice")));
       }
+      synchronize.set(fieldKey, (current) => {
+        const baseline = baselines.get(fieldKey)!;
+        const changed = baseline.present !== current.present || baseline.value !== current.value;
+        if (input.getAttribute('aria-invalid') === 'true' && editing !== fieldKey) {
+          if (changed) conflicts.add(fieldKey);
+          else conflicts.delete(fieldKey);
+        } else {
+          conflicts.delete(fieldKey);
+          field.value = current.value;
+          field.present = current.present;
+          if (editing !== fieldKey && changed) setValue(field.value, field.present);
+          if (presence) { presence.checked = field.present; describePresence(); }
+          updateDisabled();
+          baselines.set(fieldKey, { present: current.present, value: current.value });
+        }
+      });
       if (focus?.name === field.name && focus.namespaceURI === field.namespaceURI) focusInput = input;
     }
+    state.reconcile = (owner) => {
+      const current = attributeFields(owner, this.editor.nodeConfig).filter(field => !field.hidden);
+      if (current.length !== fields.length || current.some(field => !synchronize.has(`${field.namespaceURI ?? ''}\0${field.name}`))) {
+        return false;
+      }
+      target = owner;
+      state.owner = owner;
+      for (const field of current) synchronize.get(`${field.namespaceURI ?? ''}\0${field.name}`)!(field);
+      synchronizeNodeValue?.();
+      state.signature = attributeSignature(owner);
+      return true;
+    };
     form.append(error);
     form.addEventListener('submit', (event) => event.preventDefault());
     body.append(form);

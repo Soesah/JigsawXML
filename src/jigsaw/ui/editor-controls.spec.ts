@@ -5,7 +5,7 @@ import { parseXMLDocument } from '../util/dom.util';
 import { EditorControls } from './editor-controls';
 import { EditorToolbar } from './editor-toolbar';
 import { version } from '../../../package.json';
-import { attributeFields } from '../document/attribute-edit';
+import { attributeFields, attributeSignature } from '../document/attribute-edit';
 
 jest.mock('../assets/front-crafter.svg', () => 'logo.svg');
 
@@ -1030,6 +1030,35 @@ it('refreshes an open attribute panel after undo and redo', () => {
   host.querySelector<HTMLButtonElement>('[data-action=redo]')!.click();
   expect(field().value).toBe('8');
   expect(editor.document.root.attributes.find((attribute) => attribute.name === 'count')?.value).toBe('8');
+  controls.dispose();
+});
+
+it('retains a conflicting invalid draft without overwriting an external attribute change', () => {
+  const { controls, editor, documentModel, host } = setup();
+  controls.openAttributes(documentModel.root);
+  const count = Array.from(host.querySelectorAll<HTMLLabelElement>('.jigsaw-attribute-panel label'))
+    .find(label => label.textContent?.includes('count'))!.control as HTMLInputElement;
+  count.value = 'invalid';
+  count.dispatchEvent(new Event('input', { bubbles: true }));
+  const values = attributeFields(documentModel.root, editor.nodeConfig).filter(field => field.editable)
+    .map(field => ({ name: field.name, namespaceURI: field.namespaceURI, present: field.present,
+      value: field.name === 'count' ? '5' : field.value }));
+  expect(editor.editAttributes(documentModel.root, values, attributeSignature(documentModel.root), null)).toBeNull();
+  count.focus();
+  count.setSelectionRange(2, 4);
+  controls.update();
+  expect(document.activeElement).toBe(count);
+  expect([count.selectionStart, count.selectionEnd]).toEqual([2, 4]);
+  expect(count.value).toBe('invalid');
+  count.value = '8';
+  count.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(host.querySelector('.jigsaw-attribute-panel [role=alert]')?.textContent).toContain('Reopen the panel');
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe('5');
+  editor.undo();
+  controls.update();
+  count.value = '8';
+  count.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe('8');
   controls.dispose();
 });
 

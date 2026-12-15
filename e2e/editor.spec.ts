@@ -146,6 +146,58 @@ for (const processor of ['fallback', 'native'] as const) {
         .toMatchObject({ phase: 'edit', message: expect.stringContaining('Change hook failed:') });
     });
 
+    test('refreshes an open attributes panel for derived changes and history without losing drafts', async ({ localPage: page }) => {
+      const schema = await page.evaluate(async () => (await (await fetch('/recipe.xsd')).text())
+        .replace('name="servings" type="xs:string"', 'name="servings" type="xs:integer"'));
+      await mount(page, { schema });
+      await page.locator('jigsaw-xml').evaluate(element => {
+        (element as JigsawXML).changeHooks = [{
+          element: { name: 'recipe' }, child: { name: 'title' },
+          apply: ({ after }) => [
+            { type: 'setAttribute', name: 'slug', value: after.child.text.toLowerCase().replace(/ /g, '-') },
+            { type: 'setAttribute', name: 'category_id', value: '2' },
+            { type: 'removeAttribute', name: 'published' },
+          ],
+        }];
+      });
+      const title = page.locator('.jigsaw-content h2');
+      await selectText(title, 0, 'Tomato soup'.length);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const slug = panel.getByLabel('URL name', { exact: true });
+      const servings = panel.getByLabel('Servings', { exact: true });
+      const category = panel.getByLabel('Category', { exact: true });
+      const published = panel.getByRole('checkbox', { name: 'Presence of Published' });
+      await expect(slug).toHaveValue('tomato-soup');
+      await expect(category).toHaveValue('1');
+      await expect(published).toBeChecked();
+      await servings.fill('invalid');
+      await expect(servings).toHaveAttribute('aria-invalid', 'true');
+      await selectText(title, 0, 'Tomato soup'.length);
+      await page.keyboard.insertText('New title');
+      await expect(title).toBeFocused();
+      await expect(slug).toHaveValue('new-title');
+      await expect(category).toHaveValue('2');
+      await expect(published).not.toBeChecked();
+      await expect(servings).toHaveValue('invalid');
+      await expect(servings).toHaveAttribute('aria-invalid', 'true');
+      expect(await save(page)).toContain('slug="new-title"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(slug).toHaveValue('tomato-soup');
+      await expect(category).toHaveValue('1');
+      await expect(published).toBeChecked();
+      await expect(servings).toHaveValue('invalid');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(slug).toHaveValue('new-title');
+      await expect(category).toHaveValue('2');
+      await expect(published).not.toBeChecked();
+      await expect(servings).toHaveValue('invalid');
+      await servings.fill('8');
+      await expect(servings).not.toHaveAttribute('aria-invalid', 'true');
+      expect(await save(page)).toContain('servings="8"');
+      expect(await page.evaluate(() => window.harness.errors.filter(error => error.phase !== 'edit'))).toEqual([]);
+    });
+
     test('defers host-derived updates until synthetic composition completes', async ({ localPage: page }) => {
       await mount(page);
       await page.locator('jigsaw-xml').evaluate(element => {
