@@ -67,7 +67,11 @@ npm run serve
 
 Open <http://127.0.0.1:8484/jigsaw-demo.html>. This uses a synthetic recipe
 and does not require the original recipe server. Save displays XML on the
-page; it does not persist data. Demo source and fixtures live together under
+page; it does not persist data. The [article demo](http://127.0.0.1:8484/article.html)
+retains the supplied article files, but cannot currently initialize because its
+schema uses recursive complex types and conflicting local `row` declarations.
+The schema also uses unsupported `xs:anyURI` and `xs:positiveInteger` types;
+its sample XML references an external image. Demo source and fixtures live together under
 `demo/`; the editor library remains under `src/jigsaw/`.
 
 `npm test` runs the editor tests, `npm run typecheck` checks the standalone

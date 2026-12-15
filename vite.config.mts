@@ -7,6 +7,9 @@ export default defineConfig({
   build: {
     outDir: '../dist/demo',
     emptyOutDir: true,
-    rollupOptions: { input: fileURLToPath(new URL('./demo/jigsaw-demo.html', import.meta.url)) },
+    rollupOptions: { input: [
+      fileURLToPath(new URL('./demo/jigsaw-demo.html', import.meta.url)),
+      fileURLToPath(new URL('./demo/article.html', import.meta.url)),
+    ] },
   },
 });

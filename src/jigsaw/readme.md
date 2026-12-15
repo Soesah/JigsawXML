@@ -38,6 +38,12 @@ longer fetches/parses them. It does not require the Go server or login.
 The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
+The separate <http://localhost:8484/article.html> uses the supplied article
+files and an empty node configuration. Its schema currently fails initialization
+on recursive complex types; conflicting local `row` declarations are also
+unsupported, as are `xs:anyURI` and `xs:positiveInteger`. Its sample image
+points to an external URL.
+
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for
 light/dark/system appearance, English/Dutch interface language, spellcheck and

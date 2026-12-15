@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <xs:element name="article">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="xs:string"/>
+        <xs:element name="intro" type="xs:string" minOccurs="0"/>
+        <xs:element name="section" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="heading" type="xs:string"/>
+              <xs:choice maxOccurs="unbounded">
+                <xs:element ref="paragraph"/>
+                <xs:element ref="pre"/>
+                <xs:element ref="image"/>
+                <xs:element ref="ul"/>
+                <xs:element ref="ol"/>
+                <xs:element ref="table"/>
+              </xs:choice>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- Reusable mixed-content type supporting nested inline styles -->
+  <xs:complexType name="inlineContentType" mixed="true">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="bold" type="inlineContentType"/>
+      <xs:element name="italic" type="inlineContentType"/>
+      <xs:element name="underline" type="inlineContentType"/>
+      <xs:element name="code" type="xs:string"/>
+      <xs:element ref="link"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:element name="paragraph" type="inlineContentType"/>
+
+  <!-- Preformatted code block -->
+  <xs:element name="pre" type="xs:string"/>
+
+  <xs:element name="link">
+    <xs:complexType>
+      <xs:simpleContent>
+        <xs:extension base="xs:string">
+          <xs:attribute name="href" type="xs:anyURI" use="required"/>
+        </xs:extension>
+      </xs:simpleContent>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- Empty image element with required src attribute -->
+  <xs:element name="image">
+    <xs:complexType>
+      <xs:attribute name="src" type="xs:anyURI" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- Unordered & Ordered Lists -->
+  <xs:complexType name="listType">
+    <xs:sequence>
+      <xs:element name="li" type="inlineContentType" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="ul" type="listType"/>
+  <xs:element name="ol" type="listType"/>
+
+  <!-- Table with thead, tbody, and cell span attributes -->
+  <xs:complexType name="tableCellType">
+    <xs:complexContent mixed="true">
+      <xs:extension base="inlineContentType">
+        <xs:attribute name="colspan" type="xs:positiveInteger" use="optional"/>
+        <xs:attribute name="rowspan" type="xs:positiveInteger" use="optional"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:element name="table">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="thead" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="row" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="thcell" type="tableCellType" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="tbody">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="row" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="cell" type="tableCellType" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

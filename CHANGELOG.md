@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added an article demo retaining the supplied fixtures; its schema currently cannot initialize due to unsupported recursive types and conflicting local declarations.
 - Fixed the ingredient name placeholder being hidden by the demo stylesheet.
 - Added localized, visual-only placeholders for empty editable elements; demo ingredient names and amounts show hints.
 - Added arrow-key navigation between visible editing fields and structured items, with visual Up/Down movement.

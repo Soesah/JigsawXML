@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { extname, resolve, sep } from 'node:path';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
-const publicFiles = new Set(['/recipe.xsd', '/recipe.xsl', '/config.json', '/jigsaw-demo-recipe.xml']);
+const publicFiles = new Set(['/recipe.xsd', '/recipe.xsl', '/config.json', '/jigsaw-demo-recipe.xml',
+  '/article.xml', '/article.xsd', '/article.xsl', '/article.css']);
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.xml': 'application/xml', '.xsd': 'application/xml',
@@ -14,7 +15,7 @@ const types = {
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, 'http://127.0.0.1:4187').pathname;
   const relative = publicFiles.has(path) ? `demo/public${path}` :
-    path === '/jigsaw-demo.html' || path.startsWith('/assets/') ? `dist/demo${path}` :
+    path === '/jigsaw-demo.html' || path === '/article.html' || path.startsWith('/assets/') ? `dist/demo${path}` :
     path === '/e2e/fixture.html' || path.startsWith('/dist/lib/') ? path.slice(1) : null;
   const file = relative && resolve(root, relative);
   if (!file || !file.startsWith(`${root}${sep}`)) {

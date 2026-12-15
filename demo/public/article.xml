@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<article>
+  <title>Welkom bij JigsawXML</title>
+  <intro>Dit is een korte inleiding op het artikel.</intro>
+  <section>
+    <heading>Eerste hoofdstuk</heading>
+    <paragraph>Gebruik <code>Ctrl+B</code> voor <bold>vetgedrukte</bold>, <italic>cursieve</italic>, of <underline>onderstreepte</underline> tekst en een <link href="https://example.com">inline link</link>.</paragraph>
+    
+    <pre>function greet(name) {
+  return "Hello, " + name;
+}</pre>
+
+    <image src="https://via.placeholder.com/600x200"/>
+
+    <ul>
+      <li>Ongeordend item 1</li>
+      <li>Ongeordend item 2 met <code>inline code</code></li>
+    </ul>
+
+    <ol>
+      <li>Eerste stap</li>
+      <li>Tweede stap met een <link href="https://example.com">link</link></li>
+    </ol>
+
+    <table>
+      <thead>
+        <row>
+          <thcell>Kolom 1</thcell>
+          <thcell colspan="2">Samengevoegde Header</thcell>
+        </row>
+      </thead>
+      <tbody>
+        <row>
+          <cell rowspan="2">Hoge cel</cell>
+          <cell><bold>Waarde A1</bold></cell>
+          <cell><italic>Waarde A2</italic></cell>
+        </row>
+        <row>
+          <cell><underline>Waarde B1</underline></cell>
+          <cell>Waarde B2</cell>
+        </row>
+      </tbody>
+    </table>
+  </section>
+</article>

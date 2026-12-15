@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jigsaw article test</title>
+    <link rel="stylesheet" href="/article.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Jigsaw article test</h1>
+      <p><a href="./jigsaw-demo.html">Recipe demo</a></p>
+      <p>The supplied article schema currently cannot initialize: recursive complex
+        types and conflicting local <code>row</code> declarations are not supported.
+        Its <code>anyURI</code> and <code>positiveInteger</code> types are also unsupported.
+        The original files are retained for future support.</p>
+      <p id="demo-error" role="alert"></p>
+      <jigsaw-xml></jigsaw-xml>
+      <section id="saved-section" hidden>
+        <label for="saved-xml">Saved XML</label>
+        <textarea id="saved-xml" readonly rows="14" spellcheck="false"></textarea>
+      </section>
+    </main>
+    <script type="module" src="/article.ts"></script>
+  </body>
+</html>

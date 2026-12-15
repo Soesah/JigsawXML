@@ -1,5 +1,22 @@
 import { expect, test } from '@playwright/test';
 
+test('reports the original article schema limitation without external requests', async ({ page, baseURL }) => {
+  const unexpected: string[] = [];
+  await page.route('**/*', route => {
+    if (new URL(route.request().url()).origin !== baseURL) {
+      unexpected.push(route.request().url());
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await page.goto('/jigsaw-demo.html');
+  await page.getByRole('link', { name: 'Article demo' }).click();
+  await expect(page.locator('#demo-error')).toHaveText('Recursive complex types are not supported');
+  await expect(page.getByRole('link', { name: 'Recipe demo' })).toHaveAttribute('href', './jigsaw-demo.html');
+  await expect(page.locator('#saved-section')).toBeHidden();
+  expect(unexpected).toEqual([]);
+});
+
 test('displays both ingredient placeholders with the production demo styles', async ({ page }) => {
   await page.goto('/jigsaw-demo.html');
   const items = page.locator('.jigsaw-content li.ingredient');
