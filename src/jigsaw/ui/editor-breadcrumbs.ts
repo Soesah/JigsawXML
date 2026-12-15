@@ -7,7 +7,7 @@ import { TableAction } from '../document/table-edit';
 import { tableFailureKey } from './editor-toolbar';
 
 export type ContextAction =
-  | { type: 'attributes' | 'delete'; target: ComplexNode }
+  | { type: 'attributes' | 'delete' | 'unwrap'; target: ComplexNode }
   | { type: 'table'; target: ComplexNode; action: TableAction }
   | { type: 'insert'; target: ComplexNode; name: string };
 
@@ -18,7 +18,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   const localization = new Localization(); localization.locale = locale;
   const label = translate ?? ((key: TranslationKey) => localization.text(key));
   const add = (text: () => string, action: ContextAction) => {
-    const icon = action.type === 'insert' ? 'add' : action.type;
+    const icon = action.type === 'insert' ? 'add' : action.type === 'unwrap' ? 'delete' : action.type;
     const control = button(text(), () => onAction(action), true, icon, true);
     bind?.(control, () => {
       control.title = text();
@@ -35,7 +35,9 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   for (const name of editor.getInsertableNames(target)) {
     add(() => `${label("add")} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });
   }
-  if (editor.canRemoveNode(target)) {
+  if (editor.isInlineNode(target)) {
+    add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'unwrap', target });
+  } else if (editor.canRemoveNode(target)) {
     add(() => `${label("delete")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target });
   }
   const help = editor.nodeConfig.getContextNodeHelp(target.name, target.namespaceURI);

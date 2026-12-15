@@ -300,7 +300,11 @@ Inline controls wrap nonempty selections across text and inline XML nodes within
 one uniquely mapped editable block, or unwrap selected portions of existing
 formats. A selection wholly inside the requested format removes it, including
 across adjacent inline wrappers; other selections apply the format without
-redundant wrappers where the schema permits. Typing and plain-text paste across
+redundant wrappers where the schema permits. With a collapsed caret inside an
+active inline format, its toolbar button removes the whole matching wrapper.
+Inline context and breadcrumb menus offer Remove rather than Delete, preserving
+text and nested markup. Removal is refused if the wrapper has attributes or XML
+metadata, or if the resulting document violates the schema. Typing and plain-text paste across
 inline nodes use their shared editable block. Unsafe selections and unwrapping
 elements with attributes are rejected rather than losing XML. Selections across
 separate blocks without a shared editable mapping remain unsupported. Block

@@ -6,6 +6,7 @@ import { ComplexDocument } from './document/complex-document';
 import {
   NodeConfiguration,
   InlineRole,
+  inlineRoles,
   BlockRole,
   ElementMapping,
   validateConfiguredValue,
@@ -619,6 +620,13 @@ export class JigsawEditor extends EventEmitter {
       const parent = node.parentNode;
       const before = parent.childNodes.slice(0, node.index).reduce((sum, child) =>
         sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
+      if (selection.isCollapsed) {
+        const parentElement = element.parentElement?.closest('[data-editor-node-id]');
+        if (!parentElement || parentElement.getAttribute('data-editor-node-id') !== parent.uuid ||
+            parentElement.getAttribute('contenteditable') !== 'true' || !this.matchesRenderedModel(parent, parentElement)) return null;
+        const unwrapped = this.inlineUnwrapPlan(node);
+        return unwrapped ? { kind: 'unwrap', ...unwrapped, start: before + start, end: before + start } : null;
+      }
       if (!selection.isCollapsed && start === 0 && end === this.textValue(node).length) {
         const children = [...parent.childNodes];
         children.splice(node.index, 1, ...node.childNodes);
@@ -1285,7 +1293,52 @@ export class JigsawEditor extends EventEmitter {
 
   public canRemoveNode(node: ComplexNode): boolean {
     const current = this.liveNode(node);
-    return !!current?.canBeRemoved() && !current.hasXMLMetadata && !this.isTableStructure(current);
+    return !!current?.canBeRemoved() && !this.isInlineNode(current) &&
+      !current.hasXMLMetadata && !this.isTableStructure(current);
+  }
+
+  public isInlineNode(node: ComplexNode): boolean {
+    return inlineRoles.some(role => {
+      const mapping = this.nodeConfig?.getMapping(role);
+      return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+    });
+  }
+
+  private inlineUnwrapPlan(node: ComplexNode): { parent: ComplexNode; children: ComplexNodes[] } | null {
+    const current = this.liveNode(node);
+    const parent = current?.parentNode;
+    if (!current || !parent || !this.isInlineNode(current) || this.composing || this.runningHooks ||
+        current.attributes.length || current.hasXMLMetadata) return null;
+    const children = [...parent.childNodes];
+    children.splice(current.index, 1, ...current.childNodes);
+    if ((!parent.mixed && current.childNodes.some(isText) && parent.schema.valueType !== SchemaType.String) ||
+        !parent.acceptsChildren(children) || this.valueTreeError(parent, children)) return null;
+    const root = this.cloneNode(this.document.root, null);
+    this.stageChildren(root.getComplexNode(parent.uuid)!, children);
+    return this.validStagedRoot(root) ? { parent, children } : null;
+  }
+
+  public unwrapInline(node: ComplexNode): boolean {
+    this.hookFailure = false;
+    const plan = this.inlineUnwrapPlan(node);
+    if (!plan) return false;
+    const selection = this.captureSelection();
+    const before = plan.parent.childNodes.slice(0, node.index).reduce((sum, child) =>
+      sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
+    const focus = selection?.id === node.uuid ? {
+      id: plan.parent.uuid, offset: before + selection.offset,
+      ...(selection.selectionEnd === undefined ? {} : { selectionEnd: before + selection.selectionEnd }),
+    } : selection ?? { id: plan.parent.uuid, offset: before };
+    const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(plan.parent.uuid)!, plan.children));
+    if (!derived) return false;
+    this.recordHistory(this.snapshot());
+    plan.parent.setChildNodes(plan.children);
+    this.applyChangeHooks(derived);
+    this.inlineBoundary = null;
+    this.emit('editError', null);
+    this.emit('changedDocument', focus);
+    this.emit('changedFocus', this.document.root.getComplexNode(focus.id) ?? plan.parent);
+    return true;
   }
 
   public removeNode(node: ComplexNode): boolean {

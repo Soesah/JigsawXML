@@ -13,7 +13,7 @@ export type ToolbarAction =
   | { type: 'settings' | 'help' | 'info' | 'about' | 'undo' | 'redo' | 'attributes' | 'find' | 'save' }
   | { type: 'inline'; role: InlineRole }
   | { type: 'insert'; target: ComplexNode; name: string }
-  | { type: 'delete'; target: ComplexNode }
+  | { type: 'delete' | 'unwrap'; target: ComplexNode }
   | { type: 'table'; action: TableAction; rows?: number; columns?: number }
   | { type: 'section'; action: SectionAction }
   | { type: 'block'; role: BlockRole | 'bulletList' | 'orderedList' };
@@ -291,16 +291,18 @@ export class EditorToolbar extends HTMLElement {
     const remove = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="delete"]');
     const removeActions = remove?.querySelector<HTMLElement>('.jigsaw-menu-actions');
     if (remove && removeActions) {
-      const entries = targets.filter((target) => editor.canRemoveNode(target));
+      const entries = targets.filter((target) => editor.isInlineNode(target) || editor.canRemoveNode(target));
       const signature = JSON.stringify(entries.map((target) => target.uuid));
       if (removeActions.dataset.entries !== signature) {
         removeActions.replaceChildren(...entries.map((target) => {
-          const label = editor.nodeConfig.getNodePrettyName(target.name);
+          const inline = editor.isInlineNode(target);
+          const label = inline ? `${this.label('remove')} ${editor.nodeConfig.getNodePrettyName(target.name)}`
+            : editor.nodeConfig.getNodePrettyName(target.name);
           const control = button(label, () => {
             remove.open = false;
-            this.action({ type: 'delete', target });
+            this.action({ type: inline ? 'unwrap' : 'delete', target });
           }, true, 'delete', true);
-          control.dataset.contextAction = 'delete';
+          control.dataset.contextAction = inline ? 'remove' : 'delete';
           return control;
         }));
         removeActions.dataset.entries = signature;

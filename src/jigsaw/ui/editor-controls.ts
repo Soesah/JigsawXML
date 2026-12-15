@@ -166,6 +166,7 @@ export class EditorControls {
       }
       case 'insert': this.performContextAction(action); break;
       case 'delete': this.performContextAction(action); break;
+      case 'unwrap': this.performContextAction(action); break;
     }
   };
   private breadcrumbAction = (event: Event) => {
@@ -357,7 +358,11 @@ export class EditorControls {
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     const restoreFocus = this.breadcrumbs.contains(active);
     const target = this.editor.document.root.getComplexNode(action.target.uuid) ?? action.target;
-    if (action.type === 'table') {
+    if (action.type === 'unwrap') {
+      if (!this.editor.unwrapInline(target) && !this.editor.changeHookFailed) {
+        this.editor.emit('editError', this.label('inlineCannotRemove'));
+      }
+    } else if (action.type === 'table') {
       const error = this.editor.editTable(action.action, target);
       if (error) this.editor.emit('editError', this.label(tableFailureKey[error]));
     } else if (action.type === 'insert') {

@@ -1513,19 +1513,64 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
-    test('defers synthetic boundary composition until commit and records one history action', async ({ localPage: page }) => {
+    test('unwraps the active formatting at a caret while preserving nested and adjacent markup', async ({ localPage: page }) => {
+      const xml = recipe('Before <strong>ab<emphasis>cd</emphasis>ef</strong><strong>next</strong>');
+      await mount(page, { xml });
+      const paragraph = page.locator('.description p');
+      await selectText(paragraph, 10, 10);
+      const bold = page.getByRole('button', { name: 'Bold', exact: true });
+      await expect(bold).toHaveAttribute('aria-pressed', 'true');
+      await expect(bold).toBeEnabled();
+      await bold.click();
+      const changed = await save(page);
+      expect(changed).toContain('<paragraph>Before ab<emphasis>cd</emphasis>ef<strong>next</strong></paragraph>');
+      expect(await paragraph.evaluate(element => {
+        const selection = document.getSelection();
+        return selection?.anchorNode === element.querySelector('i')?.firstChild && selection?.anchorOffset === 1;
+      })).toBe(true);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(xml);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe(changed);
+    });
+
+    test('removes inline formatting from its context menu without deleting content', async ({ localPage: page }) => {
+      const xml = recipe('Before <strong>ab<emphasis>cd</emphasis>ef</strong> after');
+      await mount(page, { xml });
+      const paragraph = page.locator('.description p');
+      await paragraph.locator('b').click({ button: 'right' });
+      const menu = page.getByRole('menu', { name: 'Document actions' });
+      await expect(menu.getByRole('menuitem', { name: 'Delete Strong', exact: true })).toHaveCount(0);
+      await menu.getByRole('menuitem', { name: 'Remove Strong', exact: true }).click();
+      const changed = await save(page);
+      expect(changed).toContain('<paragraph>Before ab<emphasis>cd</emphasis>ef after</paragraph>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(xml);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe(changed);
+
+      const protectedXml = recipe('<strong xml:lang="en">Keep</strong>');
+      await mount(page, { xml: protectedXml });
+      await page.locator('.description p b').click({ button: 'right' });
+      await page.getByRole('menu', { name: 'Document actions' })
+        .getByRole('menuitem', { name: 'Remove Strong', exact: true }).click();
+      await expect(page.locator('.jigsaw-edit-notification')).toContainText('cannot be removed');
+      expect(await save(page)).toBe(protectedXml);
+    });
+
+    test('defers synthetic composition after unwrapping until commit and records one history action', async ({ localPage: page }) => {
       const xml = recipe('<strong>Hello</strong>');
       await mount(page, { xml });
       const paragraph = page.locator('.description p');
       await selectText(paragraph, 2, 2);
       await page.getByRole('button', { name: 'Bold', exact: true }).click();
       const boundary = await save(page);
-      expect(boundary).toContain('<strong>He</strong><strong>llo</strong>');
+      expect(boundary).toContain('<paragraph>Hello</paragraph>');
       const interim = await paragraph.evaluate((element) => {
         const selection = document.getSelection()!;
         const marker = selection.anchorNode!;
-        if (!(marker instanceof Text) || marker.data !== '' || marker.parentElement !== element) {
-          throw new Error('Expected the editor to restore a plain-text boundary caret');
+        if (!(marker instanceof Text) || marker.data !== 'Hello' || selection.anchorOffset !== 2 || marker.parentElement !== element) {
+          throw new Error('Expected the editor to restore the caret in the unwrapped text');
         }
         element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
         const snapshots: string[] = [];
@@ -1533,8 +1578,8 @@ for (const processor of ['fallback', 'native'] as const) {
           element.dispatchEvent(new InputEvent('beforeinput', {
             inputType: 'insertCompositionText', data, isComposing: true, bubbles: true, cancelable: true,
           }));
-          marker.data = data;
-          selection.collapse(marker, data.length);
+          marker.data = `He${data}llo`;
+          selection.collapse(marker, 2 + data.length);
           element.dispatchEvent(new InputEvent('input', {
             inputType: 'insertCompositionText', data, isComposing: true, bubbles: true,
           }));
@@ -1547,7 +1592,7 @@ for (const processor of ['fallback', 'native'] as const) {
       });
       expect(interim).toEqual([boundary, boundary]);
       const changed = await save(page);
-      expect(changed).toContain('<strong>He</strong>字<strong>llo</strong>');
+      expect(changed).toContain('<paragraph>He字llo</paragraph>');
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       expect(await save(page)).toBe(boundary);
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
