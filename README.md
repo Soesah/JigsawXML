@@ -11,8 +11,13 @@ not a general-purpose XSD validator or arbitrary HTML editor.
 
 The interface includes schema-aware insertion and deletion, an attribute
 side panel, undo/redo, search and replace, word count, display settings and
-configurable help. Rich-text controls and structured item splitting require
-explicit mappings to elements in the host schema.
+configurable help. Rich-text controls use explicit roles on configured schema
+nodes; structured item splitting requires an explicit configuration.
+The paragraph role resolves a required choice when exactly one viable branch
+contains it, and lets list buttons turn compatible lists back into paragraphs.
+**Configuration migration:** top-level `mappings` and `table` are no longer
+accepted. Assign their semantic roles to node entries instead; see the
+[editor guide](src/jigsaw/readme.md).
 Configured tables also offer a size picker and schema-checked row and column
 insertion and deletion. Tables with spanning cells are protected from row/column
 commands; compatible adjacent cells can be merged or split from the context menu.
@@ -73,7 +78,7 @@ Open <http://127.0.0.1:8484/> to choose the recipe or article demo, or visit
 `/recipe/recipe-demo.html` and `/article/article-demo.html` directly. The recipe
 is synthetic and does not require the original recipe server. Save displays XML
 on the page; it does not persist data. The article demo includes node labels,
-placeholders, attribute help, formatting and table mappings, and references an external sample image.
+placeholders, attribute help, formatting and table roles, and references an external sample image.
 Its preformatted block is read-only because the stylesheet inserts an extra
 wrapper that cannot be mapped safely. Each demo's source and fixtures are grouped
 under `demo/recipe/` and `demo/article/`; the editor library remains under
@@ -202,7 +207,7 @@ For editor-owned loading, supply relative URLs as attributes:
 
 The equivalent properties are `xmlUrl`, `schemaUrl`, `stylesheetUrl` and
 `configUrl`. The fourth, optional JSON file is **editor config**: the existing
-node labels, value choices, mappings and splitting configuration, not a new
+node labels, value choices, roles and splitting configuration, not a new
 format or fifth resource. Omitting it uses `[]`. Relative URLs resolve against
 the element's document base URI; ordinary browser fetching is assumed to work.
 No custom CORS/credentials modes, external XSD/XSL includes/imports, or XSLT

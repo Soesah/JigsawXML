@@ -1436,9 +1436,10 @@ for (const processor of ['fallback', 'native'] as const) {
         xml: '<d:doc xmlns:d="urn:blocks"><d:p>First</d:p><d:p>Second</d:p><p>Third</p><d:em>Inline</d:em><unknown>Unknown</unknown></d:doc>',
         config: { nodes: [
           { node: 'doc', namespaceURI: 'urn:blocks', name: 'Document' },
-          { node: 'p', namespaceURI: 'urn:blocks', name: 'Paragraph', help: 'Write paragraph text.' },
+          { node: 'p', namespaceURI: 'urn:blocks', name: 'Paragraph', roles: ['paragraph'], help: 'Write paragraph text.' },
           { node: 'p', namespaceURI: null, name: 'Paragraph' },
-        ], mappings: { paragraph: { name: 'p', namespaceURI: 'urn:blocks' }, bold: { name: 'em', namespaceURI: 'urn:blocks' } } },
+          { node: 'em', namespaceURI: 'urn:blocks', name: 'Emphasis', roles: ['bold'] },
+        ] },
       });
       const dialog = page.getByRole('dialog', { name: 'Document info', exact: true });
       const open = async () => {

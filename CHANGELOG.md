@@ -6,6 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- **Breaking:** Replaced top-level `mappings` and `table` configuration with `roles` on node entries; existing configurations must migrate.
+- Added paragraph-role defaults for required insertion choices and schema-checked, undoable list-to-paragraph toggling; removed the redundant Paragraph block-style option.
 - Added directional, schema-checked cell merging and splitting in the context menu, plus article cell alignment choices.
 - Added an opt-in table picker and schema-checked row/column commands; spanning cells and unsupported structures are protected.
 - Added article table node labels and span-attribute help without dedicated table manipulation commands.

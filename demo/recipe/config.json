@@ -1,14 +1,4 @@
 {
-  "mappings": {
-    "bold": { "name": "strong" },
-    "italic": { "name": "emphasis" },
-    "underline": { "name": "underline" },
-    "superscript": { "name": "superscript" },
-    "paragraph": { "name": "paragraph" },
-    "bulletList": { "name": "list" },
-    "orderedList": { "name": "ordered-list" },
-    "listItem": { "name": "item" }
-  },
   "splitItems": [
     { "container": { "name": "ingredients" }, "item": { "name": "ingredient" }, "content": { "name": "name" } }
   ],
@@ -113,35 +103,43 @@
   {
     "node": "paragraph",
     "name": "Paragraph",
+    "roles": ["paragraph"],
     "help": "Write text and use the formatting controls where appropriate."
   },
   {
     "node": "list",
-    "name": "List"
+    "name": "List",
+    "roles": ["bulletList"]
   },
   {
-    "node": "ordered",
-    "name": "Ordered"
+    "node": "ordered-list",
+    "name": "Ordered",
+    "roles": ["orderedList"]
   },
   {
     "node": "item",
-    "name": "Item"
+    "name": "Item",
+    "roles": ["listItem"]
   },
   {
     "node": "emphasis",
-    "name": "Emphasis"
+    "name": "Emphasis",
+    "roles": ["italic"]
   },
   {
     "node": "strong",
-    "name": "Strong"
+    "name": "Strong",
+    "roles": ["bold"]
   },
   {
     "node": "underline",
-    "name": "Underline"
+    "name": "Underline",
+    "roles": ["underline"]
   },
   {
     "node": "superscript",
-    "name": "Superscript"
+    "name": "Superscript",
+    "roles": ["superscript"]
   }
   ]
 }

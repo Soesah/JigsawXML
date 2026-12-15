@@ -104,12 +104,15 @@ describe('table operations', () => {
       </xs:sequence></xs:complexType></xs:element>
     </xs:schema>`;
     const document = new ComplexDocument(parseXMLDocument('<t:doc xmlns:t="urn:test"/>'), parseXMLDocument(schema));
-    const mapping = (name: string) => ({ name, namespaceURI: 'urn:test' });
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
-    Object.assign(editor, { document, subscribers: [], nodeConfig: new NodeConfiguration({ nodes: [], table: {
-      table: mapping('table'), header: mapping('head'), body: mapping('body'),
-      row: mapping('row'), headerCell: mapping('header'), cell: mapping('cell'),
-    } }) });
+    Object.assign(editor, { document, subscribers: [], nodeConfig: new NodeConfiguration({ nodes: [
+      { node: 'table', name: 'Table', namespaceURI: 'urn:test', roles: ['table'] },
+      { node: 'head', name: 'Head', namespaceURI: 'urn:test', roles: ['tableHeader'] },
+      { node: 'body', name: 'Body', namespaceURI: 'urn:test', roles: ['tableBody'] },
+      { node: 'row', name: 'Row', namespaceURI: 'urn:test', roles: ['tableRow'] },
+      { node: 'header', name: 'Header', namespaceURI: 'urn:test', roles: ['tableHeaderCell'] },
+      { node: 'cell', name: 'Cell', namespaceURI: 'urn:test', roles: ['tableCell'] },
+    ] }) });
     expect(editor.editTable('insert', document.root, 2, 1)).toBeNull();
     const body = document.root.firstElementChild.elementChildNodes[1];
     expect(editor.editTable('addColumnAfter', body.firstElementChild.firstElementChild)).toBeNull();

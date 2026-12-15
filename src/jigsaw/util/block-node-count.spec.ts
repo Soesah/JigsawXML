@@ -17,9 +17,10 @@ function setup() {
   const doc = new ComplexDocument(parseXMLDocument('<d:doc xmlns:d="urn:blocks"><d:p>One</d:p><d:p>Two</d:p>' +
     '<p>Three</p><!--metadata--><d:em>Inline</d:em><unknown>Unknown</unknown></d:doc>'), parseXMLDocument(schema));
   const config = new NodeConfiguration({ nodes: [
-    { node: 'p', namespaceURI: 'urn:blocks', name: 'Paragraph' },
+    { node: 'p', namespaceURI: 'urn:blocks', name: 'Paragraph', roles: ['paragraph'] },
     { node: 'p', namespaceURI: null, name: 'Other paragraph' },
-  ], mappings: { paragraph: { name: 'p', namespaceURI: 'urn:blocks' }, bold: { name: 'em', namespaceURI: 'urn:blocks' } } });
+    { node: 'em', namespaceURI: 'urn:blocks', name: 'Emphasis', roles: ['bold'] },
+  ] });
   const content = document.createElement('div');
   document.body.append(content);
   return { doc, config, content };

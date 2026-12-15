@@ -61,14 +61,22 @@ export function prepareInsertionTemplate(documentModel: ComplexDocument, config:
       const seen = new Set([signature(original)]);
       for (let count = 0; count <= limit && states.length; count++) {
         const matches = states.filter(state => node.acceptsChildren(state.map(part => part.child)));
-        if (matches.length === 1) {
-          node.setChildNodes(matches[0].map(part => part.child));
+        const preferred = config.getMapping('paragraph');
+        const containsPreferred = (child: ComplexNode): boolean => !!preferred &&
+          ((child.schema.name === preferred.name && child.namespaceURI === preferred.namespaceURI) ||
+            child.elementChildNodes.some(containsPreferred));
+        const preferredMatches = matches.filter(state => state.some(part =>
+          part.key.startsWith('g') && isElement(part.child) && containsPreferred(part.child)));
+        const match = matches.length === 1 ? matches[0] : preferredMatches.length === 1 ? preferredMatches[0] : null;
+        if (match) {
+          node.setChildNodes(match.map(part => part.child));
           return;
         }
         if (matches.length > 1) throw new Error(`Required children of '${node.name}' are ambiguous.`);
         const next: typeof states = [];
         for (const state of states) for (const candidate of candidates.values()) {
-          const child = createInsertableNode(documentModel.schema, candidate.name, node, [], candidate.namespaceURI);
+          const child = createInsertableNode(documentModel.schema, candidate.name, node, [], candidate.namespaceURI,
+            undefined, preferred);
           if (!child) continue;
           for (let index = 0; index <= state.length; index++) {
             const parts = [...state];

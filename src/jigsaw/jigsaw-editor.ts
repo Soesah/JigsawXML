@@ -53,6 +53,14 @@ interface EditorSnapshot {
   selection: EditorSelection | null;
 }
 
+interface UnlistPlan {
+  parent: ComplexNode;
+  list: ComplexNode;
+  children: ComplexNodes[];
+  replacements: Array<{ item: ComplexNode; paragraph: ComplexNode }>;
+  focus: ComplexNode;
+}
+
 export interface TextSearchOptions {
   /** Defaults to true; false uses JavaScript Unicode case folding, not locale rules. */
   caseSensitive?: boolean;
@@ -780,12 +788,84 @@ export class JigsawEditor extends EventEmitter {
     return { parent, current, replacement, content };
   }
 
+  private enclosingList(context: ComplexNode): ComplexNode | null {
+    const current = this.liveNode(context);
+    if (!current) return null;
+    const mappings = (['bulletList', 'orderedList'] as const)
+      .map(role => this.nodeConfig.getMapping(role)).filter((mapping): mapping is ElementMapping => !!mapping);
+    return [...current.getPath()].reverse().find(node => mappings.some(mapping =>
+      node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI)) ?? null;
+  }
+
+  public isListActive(role: 'bulletList' | 'orderedList', context: ComplexNode): boolean {
+    const list = this.enclosingList(context);
+    const mapping = this.nodeConfig.getMapping(role);
+    return !!list && !!mapping && list.schema.name === mapping.name && list.namespaceURI === mapping.namespaceURI;
+  }
+
+  private unlistPlan(role: 'bulletList' | 'orderedList', context: ComplexNode): UnlistPlan | null {
+    if (this.composing || this.runningHooks || !this.isListActive(role, context)) return null;
+    const list = this.enclosingList(context);
+    const paragraphMapping = this.nodeConfig.getMapping('paragraph');
+    const itemMapping = this.nodeConfig.getMapping('listItem');
+    if (!list?.parentNode || !paragraphMapping || !itemMapping || list.attributes.length || this.isTableStructure(list)) return null;
+    const parent = list.parentNode;
+    const replacements: UnlistPlan['replacements'] = [];
+    const children: ComplexNodes[] = [];
+    for (const child of list.childNodes) {
+      if (!isElement(child)) { children.push(child); continue; }
+      if (child.schema.name !== itemMapping.name || child.namespaceURI !== itemMapping.namespaceURI ||
+          child.attributes.length) return null;
+      const paragraph = this.mappedNode(paragraphMapping, parent, child);
+      if (!paragraph || (!paragraph.mixed && paragraph.schema.valueType !== SchemaType.String)) return null;
+      if (validateConfiguredValue(this.nodeConfig.getNodeValues(paragraph.schema.name, paragraph.namespaceURI),
+        this.textValue(child), paragraph.schema.valueType)) return null;
+      paragraph.uuid = child.uuid;
+      paragraph.childNodes = [...child.childNodes];
+      if (!paragraph.acceptsChildren(paragraph.childNodes)) return null;
+      replacements.push({ item: child, paragraph });
+      children.push(paragraph);
+    }
+    if (!replacements.length) return null;
+    const siblings = [...parent.childNodes];
+    siblings.splice(siblings.indexOf(list), 1, ...children);
+    if (!parent.acceptsChildren(siblings)) return null;
+    const root = this.cloneNode(this.document.root, null);
+    this.stageChildren(root.getComplexNode(parent.uuid)!, siblings);
+    if (!this.validStagedRoot(root)) return null;
+    const selected = context.getPath().find(node => node.parentNode === list);
+    const focus = replacements.find(entry => entry.item === selected)?.paragraph ?? replacements[0].paragraph;
+    return { parent, list, children: siblings, replacements, focus };
+  }
+
   public canConvertBlock(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode): boolean {
+    if ((role === 'bulletList' || role === 'orderedList') && this.isListActive(role, context)) {
+      return this.unlistPlan(role, context) !== null;
+    }
     return this.blockPlan(role, context) !== null;
   }
 
   public convertBlock(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode): boolean {
     this.hookFailure = false;
+    if ((role === 'bulletList' || role === 'orderedList') && this.isListActive(role, context)) {
+      const plan = this.unlistPlan(role, context);
+      if (!plan) {
+        this.emit('editError', 'This list cannot be converted to paragraphs without losing content or violating the schema.');
+        return false;
+      }
+      const selection = this.captureSelection();
+      const retained = selection && plan.list.getComplexNode(selection.id) ? selection : { id: plan.focus.uuid, offset: 0 };
+      const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(plan.parent.uuid)!, plan.children));
+      if (!derived) return false;
+      this.recordHistory(this.snapshot());
+      for (const { item, paragraph } of plan.replacements) paragraph.setChildNodes(item.childNodes);
+      plan.parent.setChildNodes(plan.children);
+      this.applyChangeHooks(derived);
+      this.emit('editError', null);
+      this.emit('changedFocus', this.document.root.getComplexNode(retained.id) ?? plan.focus);
+      this.emit('changedDocument', retained);
+      return true;
+    }
     const plan = this.blockPlan(role, context);
     if (!plan) {
       this.emit('editError', 'This block format is not allowed in the current context.');
@@ -876,7 +956,8 @@ export class JigsawEditor extends EventEmitter {
     const template = this.templateElement(definitions[0]);
     return template ? this.document.parseComplexNode(template, parent, 0)
       : createInsertableNode(this.document.schema, name, parent, ancestors, namespaceURI,
-        (childName, owner, parents, childNamespace) => this.createInsertionNode(owner, childName, childNamespace, parents));
+        (childName, owner, parents, childNamespace) => this.createInsertionNode(owner, childName, childNamespace, parents),
+        this.nodeConfig?.getMapping('paragraph'));
   }
 
   public insertChild(parent: ComplexNode, name: string): boolean {
@@ -899,9 +980,21 @@ export class JigsawEditor extends EventEmitter {
     const templateFocus = (node: ComplexNode): ComplexNode | undefined =>
       this.templateElement(node.schema) ? firstEditableTemplateNode(node)
         : node.elementChildNodes.map(templateFocus).find(target => target !== undefined);
-    const focus = templateFocus(child) ?? child;
+    const focus = templateFocus(child) ?? firstEditableTemplateNode(child) ?? child;
     this.emit('changedDocument', { id: focus.uuid, offset: 0 });
     this.emit('changedFocus', focus);
+    return true;
+  }
+
+  private validStagedRoot(root: ComplexNode): boolean {
+    if (this.valueTreeError(root)) return false;
+    const document = new Document();
+    document.append(root.buildXML(document, false));
+    try { validateDocument(document, this.document.schema); }
+    catch (error) {
+      if (!(error instanceof Error) || error.name !== 'Error') throw error;
+      return false;
+    }
     return true;
   }
 
@@ -916,14 +1009,7 @@ export class JigsawEditor extends EventEmitter {
     if (typeof result === 'string') return result;
     const root = this.cloneNode(this.document.root, null);
     this.stageTablePlan(root, result);
-    if (this.valueTreeError(root)) return 'schema';
-    const document = new Document();
-    document.append(root.buildXML(document, false));
-    try { validateDocument(document, this.document.schema); }
-    catch (error) {
-      if (!(error instanceof Error) || error.name !== 'Error') throw error;
-      return 'schema';
-    }
+    if (!this.validStagedRoot(root)) return 'schema';
     return result;
   }
 

@@ -71,7 +71,7 @@ export class EditorToolbar extends HTMLElement {
     if (formatting.childElementCount) this.toolbar.append(formatting);
     const blocks = node('div', undefined, 'jigsaw-toolbar-group');
     blocks.dataset.group = 'blocks';
-    const availableBlocks = blockRoles.filter(canCreateMappedNode);
+    const availableBlocks = blockRoles.filter(role => role !== 'paragraph' && canCreateMappedNode(role));
     if (availableBlocks.length) {
       const select = node('select');
       select.dataset.action = 'block-style';
@@ -308,7 +308,14 @@ export class EditorToolbar extends HTMLElement {
     const select = this.toolbar.querySelector<HTMLSelectElement>('[data-action="block-style"]');
     if (select) select.hidden = !Array.from(options).some((option) => !option.disabled);
     this.toolbar.querySelectorAll<HTMLButtonElement>('[data-list]').forEach((control) => {
-      control.disabled = !editor.canConvertBlock(control.dataset.list as 'bulletList' | 'orderedList', context);
+      const role = control.dataset.list as 'bulletList' | 'orderedList';
+      control.disabled = !editor.canConvertBlock(role, context);
+      const active = editor.isListActive(role, context);
+      control.setAttribute('aria-pressed', String(active));
+      const reason = active && control.disabled ? this.label('listCannotConvert') : '';
+      control.title = reason || this.roleLabel(role);
+      if (reason) control.setAttribute('aria-description', reason);
+      else control.removeAttribute('aria-description');
     });
     const blocks = this.toolbar.querySelector<HTMLElement>('[data-group="blocks"]');
     if (blocks) blocks.hidden = !Array.from(blocks.children).some((child) => child instanceof HTMLElement && !child.hidden);

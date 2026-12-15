@@ -1,5 +1,72 @@
 import { expect, test } from '@playwright/test';
 
+test('toggles a recipe list back to a paragraph with undo and redo', async ({ page }) => {
+  await page.goto('/recipe/recipe-demo.html');
+  const paragraph = page.locator('.jigsaw-content .description > p').first();
+  await paragraph.click();
+  const toggle = page.getByRole('button', { name: 'Bulleted list', exact: true });
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  const list = page.locator('.jigsaw-content .description > ul');
+  await expect(list).toHaveCount(1);
+  await list.locator('li').click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(list).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<paragraph>A simple soup with <strong>fresh tomatoes<\/strong> and herbs\.<\/paragraph>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(list).toHaveCount(1);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(list).toHaveCount(0);
+});
+
+for (const processor of ['fallback', 'native'] as const) {
+  test(`inserts sections and toggles article lists using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await expect(page.locator('[data-action="block-style"]')).toHaveCount(0);
+    await page.locator('.jigsaw-content h1').click();
+    const insert = page.locator('details[data-action="insert"]');
+    await insert.locator('summary').click();
+    await insert.getByRole('button', { name: 'section (Article)', exact: true }).click();
+    const section = page.locator('.jigsaw-content .section').last();
+    const heading = section.locator('h2');
+    await expect(heading).toBeFocused();
+    await page.keyboard.insertText('New section');
+    await section.locator('p').click();
+    await page.keyboard.insertText('New paragraph');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<section><heading>New section<\/heading><paragraph>New paragraph<\/paragraph><\/section>/);
+    for (const [selector, label, expected] of [
+      ['ul', 'Bulleted list', '<paragraph>Ongeordend item 2 met <code>inline code</code></paragraph>'],
+      ['ol', 'Numbered list', '<paragraph>Tweede stap met een <link href="https://example.com">link</link></paragraph>'],
+    ] as const) {
+      const list = page.locator(`.jigsaw-content .section ${selector}`).first();
+      await list.locator('li').first().click();
+      const toggle = page.getByRole('button', { name: label, exact: true });
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(toggle).toBeEnabled();
+      await toggle.click();
+      await expect(list).toHaveCount(0);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      expect(await page.locator('#saved-xml').inputValue()).toContain(expected);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(list).toHaveCount(1);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(list).toHaveCount(0);
+    }
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+}
+
 for (const processor of ['fallback', 'native'] as const) {
   test(`merges, splits and aligns article cells using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {

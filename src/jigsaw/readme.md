@@ -38,7 +38,7 @@ The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
 The article page (`/article/article-demo.html`) uses the supplied files grouped under `demo/article/` and a
-configuration with labels, placeholders, attribute help, formatting and table mappings.
+configuration with labels, placeholders, attribute help, formatting and table roles.
 Table cells support context-menu merge/split and a schema-defined alignment attribute.
 Its sample image points to an external URL. The
 preformatted block is read-only because its stylesheet adds an unmapped wrapper.
@@ -184,11 +184,11 @@ The fragment must have exactly one root matching the inserted element's local
 name and namespace URI. Declare namespaces on the root when needed; prefixes
 need not match the document. XML document types, entity declarations and reserved
 editor IDs are rejected. The supported XSD rules and configured value choices
-are checked; unambiguous missing required children are created as in normal
-insertion. Unsupported, ambiguous or invalid templates produce a console
+are checked; missing required children are created as in normal insertion,
+including the unique paragraph-role choice where applicable. Unsupported, ambiguous or invalid templates produce a console
 configuration warning and fall back to ordinary insertion. Completion is
-bounded and does not synthesize required attributes or choose between ambiguous
-schema alternatives.
+bounded and does not synthesize required attributes or choose between alternatives
+without a unique paragraph-role branch.
 
 Templates apply to newly created elements, including required descendants and
 configured `splitItems`, not to existing, moved, wrapped or pasted content.
@@ -217,57 +217,54 @@ inserted elements. They disappear during composition and when text is entered,
 and return when emptied. They are visual and exposed as accessible descriptions,
 not editable or selectable XML content, and never enter saved XML or history.
 
-The `config` property can contain the original array of node labels. To opt in
-to text-editor controls, use an object containing that array as `nodes` and a
-`mappings` object. Each mapping names an XSD element by **local name** and,
-optionally, its namespace URI (omit or use `null` for no namespace):
+The `config` property can contain an array of node entries or an object with a
+`nodes` array. Assign semantic roles to the matching entries:
 
 ```json
 {
-  "nodes": [{ "node": "paragraph", "name": "Paragraph" }],
-  "mappings": {
-    "paragraph": { "name": "paragraph" },
-    "bold": { "name": "strong" },
-    "italic": { "name": "emphasis" },
-    "bulletList": { "name": "list" },
-    "orderedList": { "name": "ordered-list" },
-    "listItem": { "name": "item" }
-  }
+  "nodes": [
+    { "node": "paragraph", "name": "Paragraph", "roles": ["paragraph"] },
+    { "node": "strong", "name": "Strong", "roles": ["bold"] },
+    { "node": "emphasis", "name": "Emphasis", "roles": ["italic"] },
+    { "node": "list", "name": "List", "roles": ["bulletList"] },
+    { "node": "ordered-list", "name": "Ordered list", "roles": ["orderedList"] },
+    { "node": "item", "name": "Item", "roles": ["listItem"] }
+  ]
 }
 ```
 
-For a namespaced schema, for example, use
-`"bold": { "name": "strong", "namespaceURI": "urn:example" }`; do not put a
-prefix in `name`. Supported inline roles are `bold`, `italic`, `underline`,
+Use the element's local name in `node` and an optional `namespaceURI` (omit or
+use `null` for no namespace). A node can have multiple roles, but each role may
+be assigned only once. The removed top-level `mappings` and `table` properties
+are rejected: migrate their entries to node `roles` before upgrading.
+Supported inline roles are `bold`, `italic`, `underline`,
 `strikethrough`, `code`, `superscript` and `subscript`. Block roles are
 `paragraph`, `heading1` through `heading6`, `blockquote` and `codeBlock`.
 `bulletList` and `orderedList` additionally require `listItem`. Only configured
-roles appear. Unknown roles, malformed mappings and element names absent from
+roles appear. Unknown or duplicate roles, malformed entries and element names absent from
 the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
 `demo/recipe/config.json` and `demo/recipe/recipe.xsd` provide a working example.
 
 ### Table commands
 
-The optional `table` configuration enables a table picker and row/column
-commands for schemas with separate header and body sections:
+Assign all six table roles to enable a table picker and row/column commands for
+schemas with separate header and body sections:
 
 ```json
 {
-  "nodes": [],
-  "table": {
-    "table": { "name": "table" },
-    "header": { "name": "thead" },
-    "body": { "name": "tbody" },
-    "row": { "name": "row" },
-    "headerCell": { "name": "thcell" },
-    "cell": { "name": "cell" }
-  }
+  "nodes": [
+    { "node": "table", "name": "Table", "roles": ["table"] },
+    { "node": "thead", "name": "Header", "roles": ["tableHeader"] },
+    { "node": "tbody", "name": "Body", "roles": ["tableBody"] },
+    { "node": "row", "name": "Row", "roles": ["tableRow"] },
+    { "node": "thcell", "name": "Header cell", "roles": ["tableHeaderCell"] },
+    { "node": "cell", "name": "Cell", "roles": ["tableCell"] }
+  ]
 }
 ```
 
-Each mapping accepts a local name and optional `namespaceURI`, as above. The
-picker creates 2–12 rows (including one header row) and 1–12 columns; the
+Partial table role sets are rejected. The picker creates 2–12 rows (including one header row) and 1–12 columns; the
 default is 3 by 3. Commands are checked against the live schema and each is
 one undoable edit. They require a rectangular table with one body section,
 at most one header section and at least one row and cell per section. Tables
@@ -302,10 +299,14 @@ redundant wrappers where the schema permits. Typing and plain-text paste across
 inline nodes use their shared editable block. Unsafe selections and unwrapping
 elements with attributes are rejected rather than losing XML. Selections across
 separate blocks without a shared editable mapping remain unsupported. Block
-controls convert a compatible selected block or wrap it as one list item when the schema permits;
-they do not convert or unwrap existing lists. Conversion is disabled for
-elements with attributes or when required content cannot be preserved. Every
-operation rechecks current schema constraints and is undoable.
+controls convert a compatible selected block or wrap it as one list item when the schema permits.
+Clicking the active list button converts its items to paragraph-role elements,
+preserving item order and inline content. List and item attributes prevent this
+conversion, as do incompatible paragraph or parent schemas. The `paragraph` role
+also resolves a required choice when exactly one viable branch contains it;
+other ambiguous choices remain unavailable. Paragraph is not a block-style
+selector option, and the selector is omitted when no other block roles exist.
+Every operation rechecks current schema constraints and is undoable.
 
 ## Editing
 

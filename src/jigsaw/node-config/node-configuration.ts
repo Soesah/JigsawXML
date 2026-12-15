@@ -15,6 +15,7 @@ export interface ResolvedValues {
 export interface NodeConfig extends ValueConfiguration {
   node: string;
   name: string;
+  roles?: EditorRole[];
   help?: string;
   namespaceURI?: string | null;
   insertTemplate?: string | string[];
@@ -35,9 +36,12 @@ export const inlineRoles = ['bold', 'italic', 'underline', 'strikethrough', 'cod
 export const blockRoles = ['paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6',
   'blockquote', 'codeBlock'] as const;
 export const listRoles = ['bulletList', 'orderedList', 'listItem'] as const;
+export const tableRoles = ['table', 'tableHeader', 'tableBody', 'tableRow', 'tableHeaderCell', 'tableCell'] as const;
 export type InlineRole = typeof inlineRoles[number];
 export type BlockRole = typeof blockRoles[number];
 export type TextEditorRole = InlineRole | BlockRole | typeof listRoles[number];
+export type TableRole = typeof tableRoles[number];
+export type EditorRole = TextEditorRole | TableRole;
 export interface ElementMapping {
   name: string;
   namespaceURI: string | null;
@@ -60,9 +64,7 @@ export interface TableMapping {
 }
 export interface EditorConfiguration {
   nodes: NodeConfig[];
-  mappings?: Partial<Record<TextEditorRole, InputMapping>>;
   splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping }>;
-  table?: Record<keyof TableMapping, InputMapping>;
 }
 
 export function matchingChoice(options: ResolvedValues, value: string, type: SchemaType): number {
@@ -85,13 +87,18 @@ export function validateConfiguredValue(options: ResolvedValues | undefined, val
 
 export class NodeConfiguration {
   private config: NodeConfig[];
-  private mappings: Partial<Record<TextEditorRole, ElementMapping>> = {};
+  private roles: Partial<Record<EditorRole, ElementMapping>> = {};
   private splitItems: SplitItemMapping[] = [];
-  private table?: TableMapping;
 
   constructor(config: unknown) {
     const object = !Array.isArray(config) && config !== null && typeof config === 'object'
       ? config as Record<string, unknown> : null;
+    if (object && Object.hasOwn(object, 'mappings')) {
+      throw new Error('Editor mappings have been removed; assign roles on node entries instead.');
+    }
+    if (object && Object.hasOwn(object, 'table')) {
+      throw new Error('Editor table mappings have been removed; assign table roles on node entries instead.');
+    }
     const nodes = object ? object.nodes : config;
     if (!Array.isArray(nodes) || nodes.some((entry) => !entry || typeof entry !== 'object' ||
       typeof entry.node !== 'string' || typeof entry.name !== 'string' ||
@@ -129,7 +136,18 @@ export class NodeConfiguration {
       return { values: entry.values.map(choice => ({ name: choice.name, value: choice.value })),
         restrictValues: entry.restrictValues ?? true };
     };
+    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles];
     this.config = (nodes as NodeConfig[]).map(entry => {
+      if (entry.roles !== undefined) {
+        if (!Array.isArray(entry.roles) || !entry.roles.length || !entry.node || entry.node.includes(':') ||
+            entry.roles.some(role => typeof role !== 'string' || !supportedRoles.includes(role))) {
+          throw new Error('Editor node roles must be supported roles on a local element name.');
+        }
+        for (const role of entry.roles) {
+          if (this.roles[role]) throw new Error(`Editor role '${role}' is assigned more than once.`);
+          this.roles[role] = { name: entry.node, namespaceURI: entry.namespaceURI || null };
+        }
+      }
       const key = JSON.stringify([entry.node.split(':').pop(), entry.namespaceURI !== undefined, entry.namespaceURI || null]);
       let placeholder: NodeConfig['placeholder'];
       if (typeof entry.placeholder === 'string') {
@@ -149,7 +167,7 @@ export class NodeConfiguration {
           placeholder[locale] = value;
         }
       }
-      return { ...entry, placeholder, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
+      return { ...entry, roles: entry.roles && [...entry.roles], placeholder, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
         ...attribute, ...options(attribute, `${key}\0${attribute.namespaceURI || ''}\0${attribute.attribute}`),
       })) };
     });
@@ -174,53 +192,21 @@ export class NodeConfiguration {
         return { container: element(mapping.container), item: element(mapping.item), content: element(mapping.content) };
       });
     }
-    if (object?.table !== undefined) {
-      if (!object.table || typeof object.table !== 'object' || Array.isArray(object.table)) {
-        throw new Error('Editor table must contain table, header, body, row, headerCell and cell mappings.');
-      }
-      const input = object.table as Record<string, unknown>;
-      const roles = ['table', 'header', 'body', 'row', 'headerCell', 'cell'] as const;
-      if (Object.keys(input).some(key => !roles.includes(key as typeof roles[number]))) {
-        throw new Error('Editor table contains an unknown mapping.');
-      }
-      const read = (role: typeof roles[number]): ElementMapping => {
-        const value = input[role];
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
-          throw new Error(`Editor table mapping '${role}' must specify an element name.`);
-        }
-        const { name, namespaceURI } = value as Record<string, unknown>;
-        if (typeof name !== 'string' || !name || name.includes(':') ||
-            (namespaceURI !== undefined && namespaceURI !== null && typeof namespaceURI !== 'string')) {
-          throw new Error(`Editor table mapping '${role}' must specify a local element name and optional namespaceURI.`);
-        }
-        return { name, namespaceURI: namespaceURI || null };
-      };
-      this.table = { table: read('table'), header: read('header'), body: read('body'),
-        row: read('row'), headerCell: read('headerCell'), cell: read('cell') };
-    }
-    if (!object || object.mappings === undefined) return;
-    if (!object.mappings || typeof object.mappings !== 'object' || Array.isArray(object.mappings)) {
-      throw new Error('Editor mappings must be an object.');
-    }
-    const roles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles];
-    for (const [role, value] of Object.entries(object.mappings)) {
-      if (!roles.includes(role) || !value || typeof value !== 'object' || Array.isArray(value)) {
-        throw new Error(`Invalid editor mapping '${role}'.`);
-      }
-      const { name, namespaceURI } = value as Record<string, unknown>;
-      if (typeof name !== 'string' || !name || name.includes(':') ||
-          (namespaceURI !== undefined && namespaceURI !== null && typeof namespaceURI !== 'string')) {
-        throw new Error(`Editor mapping '${role}' must specify a local element name and optional namespaceURI.`);
-      }
-      this.mappings[role as TextEditorRole] = { name, namespaceURI: namespaceURI || null };
+    if (tableRoles.some(role => this.roles[role]) && !tableRoles.every(role => this.roles[role])) {
+      throw new Error('Editor table roles must include table, tableHeader, tableBody, tableRow, tableHeaderCell and tableCell.');
     }
   }
 
-  public getMapping(role: TextEditorRole): ElementMapping | undefined { return this.mappings[role]; }
+  public getMapping(role: EditorRole): ElementMapping | undefined { return this.roles[role]; }
 
-  public getTableMapping(): TableMapping | undefined { return this.table; }
+  public getTableMapping(): TableMapping | undefined {
+    const { table, tableHeader, tableBody, tableRow, tableHeaderCell, tableCell } = this.roles;
+    return table && tableHeader && tableBody && tableRow && tableHeaderCell && tableCell
+      ? { table, header: tableHeader, body: tableBody, row: tableRow, headerCell: tableHeaderCell, cell: tableCell }
+      : undefined;
+  }
 
-  public getMappedRoles(): TextEditorRole[] { return Object.keys(this.mappings) as TextEditorRole[]; }
+  public getMappedRoles(): EditorRole[] { return Object.keys(this.roles) as EditorRole[]; }
 
   public getInsertTemplate(name: string, namespaceURI: string | null): unknown {
     return this.matchingNodes(name, namespaceURI).find(entry => entry.insertTemplate !== undefined)?.insertTemplate;

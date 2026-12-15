@@ -1,7 +1,8 @@
 import './jigsaw-xml.css';
 export { JigsawXML } from './jigsaw-xml';
 export type { JigsawSaveDetail, JigsawErrorDetail, JigsawXMLEventMap } from './jigsaw-xml';
-export type { EditorConfiguration, NodeConfig, AttributeConfig, ValueChoice, ValueConfiguration } from './node-config/node-configuration';
+export type { EditorConfiguration, NodeConfig, AttributeConfig, ValueChoice, ValueConfiguration,
+  EditorRole, TextEditorRole, TableRole } from './node-config/node-configuration';
 export type { TranslationCatalog, TranslationDictionary, TranslationKey } from './i18n';
 export type { ExpandedName, ChangeAttribute, ChangeSnapshot, ChangeOperation, ChangeHook } from './change-hook';
 /** @deprecated Use JigsawXML. */

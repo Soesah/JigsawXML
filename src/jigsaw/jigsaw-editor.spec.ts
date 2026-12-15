@@ -145,7 +145,7 @@ describe('Jigsaw editor regressions', () => {
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
     Object.assign(editor, {
       document: doc, subscribers: [],
-      nodeConfig: new NodeConfiguration({ nodes: [], mappings: { bold: { name: 'b' } } }),
+      nodeConfig: new NodeConfiguration({ nodes: [{ node: 'b', name: 'B', roles: ['bold'] }] }),
     });
     const inline = jest.spyOn(editor, 'applyInline').mockReturnValue(true);
     const element = document.createElement('p');
@@ -808,7 +808,8 @@ describe('Jigsaw editor regressions', () => {
     const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
     Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
-      nodes: [], mappings: { bulletList: { name: 'list', namespaceURI: 'urn:list' }, listItem: { name: 'item', namespaceURI: 'urn:list' } },
+      nodes: [{ node: 'list', name: 'List', namespaceURI: 'urn:list', roles: ['bulletList'] },
+        { node: 'item', name: 'Item', namespaceURI: 'urn:list', roles: ['listItem'] }],
     }) });
     const item = doc.root.firstElementChild;
     const p = item.firstElementChild;
@@ -928,7 +929,7 @@ describe('Jigsaw editor regressions', () => {
     const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
     Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
-      nodes: [], mappings: { bulletList: { name: 'list' }, listItem: { name: 'item' } },
+      nodes: [{ node: 'list', name: 'List', roles: ['bulletList'] }, { node: 'item', name: 'Item', roles: ['listItem'] }],
     }) });
     const item = doc.root.firstElementChild;
     const p = item.firstElementChild;
@@ -961,7 +962,7 @@ describe('Jigsaw editor regressions', () => {
     const doc = new ComplexDocument(parseXMLDocument('<list><item><p>hello</p></item></list>'), parseXMLDocument(schema));
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
     Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
-      nodes: [], mappings: { bulletList: { name: 'list' }, listItem: { name: 'item' } },
+      nodes: [{ node: 'list', name: 'List', roles: ['bulletList'] }, { node: 'item', name: 'Item', roles: ['listItem'] }],
     }) });
     const item = doc.root.firstElementChild;
     const p = item.firstElementChild;
@@ -1068,6 +1069,33 @@ describe('Jigsaw editor regressions', () => {
     expect(editor.insertChild(doc.root, 'section')).toBe(false);
     expect(editor.insertChild(doc.root, 'image')).toBe(false);
     expect(editor.canUndo).toBe(false);
+  });
+
+  it('prefers a unique namespaced paragraph choice but refuses multiple matching branches', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element ref="t:section" minOccurs="0"/><xs:element ref="t:ambiguous" minOccurs="0"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="section"><xs:complexType><xs:choice><xs:element ref="t:p"/><xs:element ref="t:q"/></xs:choice></xs:complexType></xs:element>
+      <xs:element name="ambiguous"><xs:complexType><xs:choice>
+        <xs:element ref="t:left"/><xs:element ref="t:right"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="left"><xs:complexType><xs:sequence><xs:element ref="t:p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="right"><xs:complexType><xs:sequence><xs:element ref="t:p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p" type="xs:string"/><xs:element name="q" type="xs:string"/>
+    </xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<t:doc xmlns:t="urn:test"/>'), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [],
+      nodeConfig: new NodeConfiguration({ nodes: [{ node: 'p', name: 'P', roles: ['paragraph'] }] }) });
+    expect(editor.getInsertableNames(doc.root)).toEqual([]);
+    editor.nodeConfig = new NodeConfiguration({ nodes: [
+      { node: 'p', name: 'P', namespaceURI: 'urn:test', roles: ['paragraph'] },
+    ] });
+    expect(editor.getInsertableNames(doc.root)).toContain('section');
+    expect(editor.getInsertableNames(doc.root)).not.toContain('ambiguous');
+    expect(editor.insertChild(doc.root, 'section')).toBe(true);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toContain('<t:section><t:p/></t:section>');
   });
 
   it('respects nested sequence constraints when inserting and removing', () => {

@@ -407,9 +407,10 @@ it('dispatches only configured list and strikethrough shortcuts without Alt/brow
     return event.defaultPrevented;
   };
   expect(press('KeyX')).toBe(false);
-  editor.nodeConfig = new NodeConfiguration({ nodes: [], mappings: {
-    strikethrough: { name: 'p' }, bulletList: { name: 'doc' }, orderedList: { name: 'doc' },
-  } });
+  editor.nodeConfig = new NodeConfiguration({ nodes: [
+    { node: 'p', name: 'P', roles: ['strikethrough'] },
+    { node: 'doc', name: 'Document', roles: ['bulletList', 'orderedList'] },
+  ] });
   expect(press('KeyX', { altKey: true })).toBe(false);
   expect(press('KeyX')).toBe(true);
   expect(inline).toHaveBeenCalledWith('strikethrough');
@@ -768,12 +769,12 @@ it('refuses an ancestor action whose target is no longer live', () => {
 
 it('hides unusable mappings and block styles until a conversion is available', () => {
   const { editor, controls, documentModel } = setup();
-  editor.nodeConfig = new NodeConfiguration({ nodes: [], mappings: {
-    bold: { name: 'p' }, italic: { name: 'missing' },
-    underline: { name: 'p', namespaceURI: 'urn:other' },
-    paragraph: { name: 'p' }, heading1: { name: 'doc' },
-    bulletList: { name: 'p' },
-  } });
+  editor.nodeConfig = new NodeConfiguration({ nodes: [
+    { node: 'p', name: 'P', roles: ['bold', 'paragraph', 'heading1', 'bulletList'] },
+    { node: 'missing', name: 'Missing', roles: ['italic'] },
+    { node: 'p', name: 'Other', namespaceURI: 'urn:other', roles: ['underline'] },
+    { node: 'doc', name: 'Document', roles: ['heading2'] },
+  ] });
   editor.canApplyInline = jest.fn(() => false);
   editor.isInlineActive = jest.fn(() => false);
   editor.canConvertBlock = jest.fn((_role, context) => context === documentModel.root.firstElementChild);
@@ -783,7 +784,8 @@ it('hides unusable mappings and block styles until a conversion is available', (
   expect(toolbar.querySelector<HTMLButtonElement>('[data-inline="bold"]')?.disabled).toBe(true);
   expect(toolbar.querySelector('[data-inline="italic"]')).toBeNull();
   expect(toolbar.querySelector('[data-inline="underline"]')).toBeNull();
-  expect(toolbar.querySelector('[data-block="heading1"]')).toBeNull();
+  expect(toolbar.querySelector('[data-block="heading2"]')).toBeNull();
+  expect(toolbar.querySelector('[data-block="paragraph"]')).toBeNull();
   expect(toolbar.querySelector('[data-list]')).toBeNull();
   const select = toolbar.querySelector<HTMLSelectElement>('[data-action="block-style"]')!;
   const group = toolbar.querySelector<HTMLElement>('[data-group="blocks"]')!;
@@ -792,7 +794,34 @@ it('hides unusable mappings and block styles until a conversion is available', (
   toolbar.update(editor, documentModel.root.firstElementChild);
   expect(select.hidden).toBe(false);
   expect(group.hidden).toBe(false);
-  expect(toolbar.querySelector<HTMLOptionElement>('[data-block="paragraph"]')?.disabled).toBe(false);
+  expect(toolbar.querySelector<HTMLOptionElement>('[data-block="heading1"]')?.disabled).toBe(false);
+  controls.dispose();
+});
+
+it('omits the block selector when paragraph is the only mapped block role', () => {
+  const { editor, controls, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration({ nodes: [{ node: 'p', name: 'P', roles: ['paragraph'] }] });
+  const toolbar = document.createElement('jigsaw-editor-toolbar') as EditorToolbar;
+  toolbar.render(editor, 'en');
+  toolbar.update(editor, documentModel.root.firstElementChild);
+  expect(toolbar.querySelector('[data-action="block-style"]')).toBeNull();
+  controls.dispose();
+});
+
+it('explains why an active list cannot be converted', () => {
+  const { editor, controls, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration({ nodes: [
+    { node: 'p', name: 'P', roles: ['listItem'] }, { node: 'p', name: 'List', roles: ['bulletList'] },
+  ] });
+  editor.canConvertBlock = jest.fn(() => false);
+  editor.isListActive = jest.fn(() => true);
+  const toolbar = document.createElement('jigsaw-editor-toolbar') as EditorToolbar;
+  toolbar.render(editor, 'nl');
+  toolbar.update(editor, documentModel.root.firstElementChild);
+  const toggle = toolbar.querySelector<HTMLButtonElement>('[data-list="bulletList"]')!;
+  expect(toggle.disabled).toBe(true);
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  expect(toggle.getAttribute('aria-description')).toContain('zonder inhoud te verliezen');
   controls.dispose();
 });
 

@@ -19,6 +19,22 @@ it('completes omitted required children around supplied defaults', () => {
     .toBe('<item code="5"><name/><amount>100</amount></item>');
 });
 
+it('uses the paragraph role to resolve a required choice in an incomplete template', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="section"><xs:complexType><xs:sequence>
+      <xs:element ref="heading"/><xs:choice><xs:element ref="p"/><xs:element ref="pre"/></xs:choice>
+    </xs:sequence></xs:complexType></xs:element>
+    <xs:element name="heading" type="xs:string"/><xs:element name="p" type="xs:string"/><xs:element name="pre" type="xs:string"/>
+  </xs:schema>`;
+  const model = new ComplexDocument(parseXMLDocument('<section><heading>Old</heading><p>Text</p></section>'), parseXMLDocument(xsd));
+  const withRole = new NodeConfiguration([{ node: 'p', name: 'Paragraph', roles: ['paragraph'] }]);
+  const result = prepareInsertionTemplate(model, withRole, 'section', null, '<section><heading>New</heading></section>');
+  expect('element' in result && new XMLSerializer().serializeToString(result.element))
+    .toBe('<section><heading>New</heading><p/></section>');
+  expect(prepareInsertionTemplate(model, config, 'section', null, '<section><heading>New</heading></section>'))
+    .toHaveProperty('error', expect.stringContaining('ambiguous'));
+});
+
 it.each([
   '<other/>',
   '<item code="x"><name/></item>',

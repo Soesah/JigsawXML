@@ -11,7 +11,7 @@ const valueSchema = () => new ComplexDocument(parseXMLDocument('<doc/>'), parseX
     <xs:element name="value" type="xs:string"/>
   </xs:schema>`)).schema;
 
-describe('editor mappings', () => {
+describe('editor configuration', () => {
   it('resolves localized placeholders by expanded name and copies their values', () => {
     const translations = { en: 'General', nl: 'Algemeen', 'nl-BE': 'Specifiek' };
     const config = new NodeConfiguration([
@@ -50,16 +50,34 @@ describe('editor mappings', () => {
       .toThrow(/duplicate/i);
     expect(() => config([{ name: 'Invalid', value: 'yes' }]).validateSchema(schema)).toThrow(/boolean/);
   });
-  it('accepts legacy node labels and optional expanded-name mappings', () => {
+  it('resolves node roles by expanded name, including multiple roles on one node', () => {
     const legacy = new NodeConfiguration([{ node: 'p', name: 'Paragraph' }]);
     expect(legacy.getNodePrettyName('p')).toBe('Paragraph');
     expect(legacy.getMapping('bold')).toBeUndefined();
     const config = new NodeConfiguration({
-      nodes: [{ node: 'p', name: 'Paragraph' }],
-      mappings: { bold: { name: 'strong', namespaceURI: 'urn:doc' }, paragraph: { name: 'p' } },
+      nodes: [{ node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+        { node: 'strong', name: 'Strong', namespaceURI: 'urn:doc', roles: ['bold', 'italic'] }],
     });
     expect(config.getMapping('bold')).toEqual({ name: 'strong', namespaceURI: 'urn:doc' });
+    expect(config.getMapping('italic')).toEqual({ name: 'strong', namespaceURI: 'urn:doc' });
     expect(config.getMapping('paragraph')).toEqual({ name: 'p', namespaceURI: null });
+  });
+
+  it('derives a complete table configuration from node roles', () => {
+    const roles = [
+      ['grid', 'table'], ['head', 'tableHeader'], ['body', 'tableBody'],
+      ['row', 'tableRow'], ['th', 'tableHeaderCell'], ['td', 'tableCell'],
+    ];
+    const config = new NodeConfiguration({ nodes: roles.map(([node, role]) =>
+      ({ node, name: node, namespaceURI: 'urn:test', roles: [role] })) });
+    expect(config.getTableMapping()).toEqual({
+      table: { name: 'grid', namespaceURI: 'urn:test' },
+      header: { name: 'head', namespaceURI: 'urn:test' },
+      body: { name: 'body', namespaceURI: 'urn:test' },
+      row: { name: 'row', namespaceURI: 'urn:test' },
+      headerCell: { name: 'th', namespaceURI: 'urn:test' },
+      cell: { name: 'td', namespaceURI: 'urn:test' },
+    });
   });
 
   it('resolves independent expanded-name value policies and copies caller-owned choices', () => {
@@ -115,9 +133,14 @@ describe('editor mappings', () => {
     ])).toThrow(/conflicting/i);
   });
   it.each([
-    { nodes: [], mappings: { unknown: { name: 'p' } } },
-    { nodes: [], mappings: { bold: { name: 'p:strong' } } },
-    { nodes: [], mappings: { bold: { name: 'strong', namespaceURI: 4 } } },
+    { nodes: [], mappings: { bold: { name: 'strong' } } },
+    { nodes: [], table: {} },
+    { nodes: [{ node: 'table', name: 'Table', roles: ['table'] }] },
+    { nodes: [{ node: 'p', name: 'P', roles: ['unknown'] }] },
+    { nodes: [{ node: 'p:strong', name: 'Strong', roles: ['bold'] }] },
+    { nodes: [{ node: 'p', name: 'P', roles: [] }] },
+    { nodes: [{ node: 'p', name: 'P', roles: 'bold' }] },
+    { nodes: [{ node: 'p', name: 'P', roles: ['bold'] }, { node: 'q', name: 'Q', roles: ['bold'] }] },
     { nodes: 'bad' },
     { nodes: [{ node: 'p', name: 'Paragraph', help: 1 }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'x:a', name: 'A' }] }] },
@@ -144,10 +167,10 @@ describe('editor mappings', () => {
     expect(config.canSplitItem(container, item, { name: 'name', namespaceURI: 'urn:list' })).toBe(false);
   });
 
-  it('exposes configured node instructions for both legacy and mapped configurations', () => {
+  it('exposes configured node instructions for array and object configurations', () => {
     const nodes = [{ node: 'p', name: 'Paragraph', help: 'Write a paragraph.' },
       { node: 'b', name: 'Bold' }, { node: 'i', name: 'Italic', help: '  ' }];
-    for (const config of [nodes, { nodes, mappings: {} }]) {
+    for (const config of [nodes, { nodes }]) {
       expect(new NodeConfiguration(config).getNodeHelp()).toEqual([nodes[0]]);
     }
   });

@@ -2,6 +2,7 @@ import { ComplexNode } from './elements/complex-node';
 import { SchemaDocument } from '../schema/schema-document';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
 import { validateSimpleValue } from '../schema/definition/schema-simple-type';
+import { ElementMapping } from '../node-config/node-configuration';
 import {
   isSchemaElementOccurance,
   SchemaComplexTypeStructure,
@@ -17,6 +18,7 @@ export function createInsertableNode(
   ancestors: string[] = [],
   namespaceURI: string | null = null,
   createChild?: ChildFactory,
+  preferred?: ElementMapping,
 ): ComplexNode | null {
   const definitions = schema.childElements(parent.schema).filter((element) => element.name === name && element.namespaceURI === namespaceURI);
   const definition = definitions.length === 1 ? definitions[0] : undefined;
@@ -41,7 +43,7 @@ export function createInsertableNode(
       if (isSchemaElementOccurance(item)) {
         const child = createChild
           ? createChild(item.name, node, [...ancestors, key], item.namespaceURI ?? null)
-          : createInsertableNode(schema, item.name, node, [...ancestors, key], item.namespaceURI ?? null);
+          : createInsertableNode(schema, item.name, node, [...ancestors, key], item.namespaceURI ?? null, undefined, preferred);
         if (!child) return null;
         result.push(child);
       } else if (item.type === SchemaContentTypes.Sequence) {
@@ -52,8 +54,13 @@ export function createInsertableNode(
         }
       } else if (item.type === SchemaContentTypes.Choice) {
         const options = item.structure.map(build).filter((value): value is ComplexNode[] => value !== null);
-        if (options.length !== 1) return null;
-        result.push(...options[0]);
+        const containsPreferred = (child: ComplexNode): boolean => !!preferred &&
+          ((child.schema.name === preferred.name && child.namespaceURI === preferred.namespaceURI) ||
+            child.elementChildNodes.some(containsPreferred));
+        const matching = options.filter(option => option.some(containsPreferred));
+        const selected = options.length === 1 ? options[0] : matching.length === 1 ? matching[0] : null;
+        if (!selected) return null;
+        result.push(...selected);
       } else {
         return null;
       }

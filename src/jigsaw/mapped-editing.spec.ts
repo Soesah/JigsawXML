@@ -9,13 +9,15 @@ import { parseXMLDocument } from './util/dom.util';
 import { DOMRenderer } from './renderer/dom-renderer';
 
 const schema = readFileSync(join(process.cwd(), 'demo/recipe/recipe.xsd'), 'utf8');
+const articleSchema = readFileSync(join(process.cwd(), 'demo/article/article.xsd'), 'utf8');
+const articleConfig = JSON.parse(readFileSync(join(process.cwd(), 'demo/article/config.json'), 'utf8'));
 const config = {
-  nodes: [],
-  mappings: {
-    bold: { name: 'strong' }, italic: { name: 'emphasis' }, underline: { name: 'underline' },
-    paragraph: { name: 'paragraph' }, bulletList: { name: 'list' },
-    orderedList: { name: 'ordered-list' }, listItem: { name: 'item' },
-  },
+  nodes: [
+    { node: 'strong', name: 'Strong', roles: ['bold'] }, { node: 'emphasis', name: 'Emphasis', roles: ['italic'] },
+    { node: 'underline', name: 'Underline', roles: ['underline'] },
+    { node: 'paragraph', name: 'Paragraph', roles: ['paragraph'] }, { node: 'list', name: 'List', roles: ['bulletList'] },
+    { node: 'ordered-list', name: 'Ordered', roles: ['orderedList'] }, { node: 'item', name: 'Item', roles: ['listItem'] },
+  ],
 };
 const makeEditor = (xml: string, xsd = schema, mappings: unknown = config) => {
   const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
@@ -358,14 +360,106 @@ it('converts an allowed block to a mapped list and restores it on undo', () => {
   expect(editor.convertBlock('bulletList', title)).toBe(false);
 });
 
+it('inserts a section with the mapped paragraph choice and focuses its heading', () => {
+  const editor = makeEditor('<article><title>Example</title><section><heading>Existing</heading><paragraph>Text</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const focus = jest.fn();
+  editor.on('changedFocus', focus);
+  expect(editor.getInsertableNames(editor.document.root)).toContain('section');
+  expect(editor.insertChild(editor.document.root, 'section')).toBe(true);
+  expect(xml(editor)).toContain('<section><heading/><paragraph/></section>');
+  expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'heading' }) }));
+  editor.undo();
+  expect(xml(editor)).not.toContain('<section><heading/><paragraph/></section>');
+  editor.redo();
+  expect(xml(editor)).toContain('<section><heading/><paragraph/></section>');
+});
+
+it.each(['ul', 'ol'] as const)('toggles an article %s into paragraphs without losing inline or XML nodes', listName => {
+  const source = `<article><title>Example</title><section><heading>Heading</heading><${listName}>\n<li>One <bold>two</bold><![CDATA[!]]><!--note--></li>\n<li>Next</li>\n</${listName}></section></article>`;
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const list = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const item = list.firstElementChild;
+  const id = item.uuid;
+  select(item, 'One <b>two</b>!', 1, 1);
+  const role = listName === 'ul' ? 'bulletList' : 'orderedList';
+  expect(editor.isListActive(role, item)).toBe(true);
+  expect(editor.canConvertBlock(role, item)).toBe(true);
+  expect(editor.convertBlock(role, item)).toBe(true);
+  expect(xml(editor)).toContain('<paragraph>One <bold>two</bold><![CDATA[!]]><!--note--></paragraph>\n<paragraph>Next</paragraph>');
+  expect(editor.document.root.getComplexNode(id)?.name).toBe('paragraph');
+  editor.undo();
+  expect(xml(editor)).toContain(`<${listName}>`);
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>Next</paragraph>');
+});
+
+it('toggles recipe lists off while preserving item order and formatting', () => {
+  const editor = makeEditor(recipe('<list><item>One <strong>bold</strong></item><item>Two</item></list>'));
+  const item = editor.document.root.elementChildNodes[1].firstElementChild.firstElementChild;
+  expect(editor.convertBlock('bulletList', item)).toBe(true);
+  expect(xml(editor)).toContain('<paragraph>One <strong>bold</strong></paragraph><paragraph>Two</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<list><item>One <strong>bold</strong></item><item>Two</item></list>');
+});
+
+it.each([
+  '<ul xml:lang="en"><li>One</li></ul>',
+  '<ul><li xml:lang="en">One</li></ul>',
+])('refuses to toggle a list when doing so would discard attributes: %s', content => {
+  const editor = makeEditor(`<article><title>Example</title><section><heading>Heading</heading>${content}</section></article>`,
+    articleSchema, articleConfig);
+  const item = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+  const before = xml(editor);
+  const error = jest.fn();
+  editor.on('editError', error);
+  expect(editor.canConvertBlock('bulletList', item)).toBe(false);
+  expect(editor.convertBlock('bulletList', item)).toBe(false);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.stringContaining('cannot be converted') }));
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
+});
+
+it('refuses to toggle a list if multiple paragraphs violate the parent schema', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:choice><xs:element ref="p"/><xs:element ref="ul"/></xs:choice></xs:complexType></xs:element>
+    <xs:element name="p" type="xs:string"/>
+    <xs:element name="ul"><xs:complexType><xs:sequence><xs:element ref="li" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="li" type="xs:string"/>
+  </xs:schema>`;
+  const editor = makeEditor('<doc><ul><li>One</li><li>Two</li></ul></doc>', xsd,
+    { nodes: [{ node: 'p', name: 'P', roles: ['paragraph'] }, { node: 'ul', name: 'UL', roles: ['bulletList'] },
+      { node: 'li', name: 'LI', roles: ['listItem'] }] });
+  const item = editor.document.root.firstElementChild.firstElementChild;
+  expect(editor.canConvertBlock('bulletList', item)).toBe(false);
+  expect(editor.convertBlock('bulletList', item)).toBe(false);
+  expect(xml(editor)).toBe('<doc><ul><li>One</li><li>Two</li></ul></doc>');
+});
+
+it('refuses to create a paragraph that violates its configured values', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded"><xs:element ref="p"/><xs:element ref="ul"/></xs:choice></xs:complexType></xs:element>
+    <xs:element name="p" type="xs:string"/>
+    <xs:element name="ul"><xs:complexType><xs:sequence><xs:element ref="li" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="li" type="xs:string"/>
+  </xs:schema>`;
+  const editor = makeEditor('<doc><ul><li>One</li></ul></doc>', xsd, { nodes: [
+    { node: 'p', name: 'P', roles: ['paragraph'], values: [{ name: 'Two', value: 'Two' }] },
+    { node: 'ul', name: 'UL', roles: ['bulletList'] }, { node: 'li', name: 'LI', roles: ['listItem'] },
+  ] });
+  const item = editor.document.root.firstElementChild.firstElementChild;
+  expect(editor.convertBlock('bulletList', item)).toBe(false);
+  expect(xml(editor)).toBe('<doc><ul><li>One</li></ul></doc>');
+});
+
 it('converts mapped blocks only when schema and attributes can be preserved', () => {
   const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
     <xs:element name="doc"><xs:complexType><xs:choice><xs:element ref="t:p"/><xs:element ref="t:h"/></xs:choice></xs:complexType></xs:element>
     <xs:element name="p" type="xs:string"/>
     <xs:element name="h" type="xs:string"/>
   </xs:schema>`;
-  const mappings = { nodes: [], mappings: { paragraph: { name: 'p', namespaceURI: 'urn:test' },
-    heading1: { name: 'h', namespaceURI: 'urn:test' } } };
+  const mappings = { nodes: [{ node: 'p', name: 'P', namespaceURI: 'urn:test', roles: ['paragraph'] },
+    { node: 'h', name: 'H', namespaceURI: 'urn:test', roles: ['heading1'] }] };
   const editor = makeEditor('<t:doc xmlns:t="urn:test"><t:p>Hello</t:p></t:doc>', xsd, mappings);
   expect(editor.convertBlock('heading1', editor.document.root.firstElementChild)).toBe(true);
   expect(xml(editor)).toBe('<t:doc xmlns:t="urn:test"><t:h>Hello</t:h></t:doc>');
@@ -383,7 +477,7 @@ it('preserves namespace-qualified names in mapped inline edits', () => {
     <xs:element name="b" type="xs:string"/>
   </xs:schema>`;
   const editor = makeEditor('<t:doc xmlns:t="urn:test" xml:lang="nl"><t:p>Hello</t:p></t:doc>', xsd,
-    { nodes: [], mappings: { bold: { name: 'b', namespaceURI: 'urn:test' } } });
+    { nodes: [{ node: 'b', name: 'B', namespaceURI: 'urn:test', roles: ['bold'] }] });
   select(editor.document.root.firstElementChild, 'Hello', 1, 4);
   expect(editor.applyInline('bold')).toBe(true);
   expect(xml(editor)).toBe('<t:doc xmlns:t="urn:test" xml:lang="nl"><t:p>H<t:b>ell</t:b>o</t:p></t:doc>');

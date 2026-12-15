@@ -1,21 +1,4 @@
 {
-  "table": {
-    "table": { "name": "table" },
-    "header": { "name": "thead" },
-    "body": { "name": "tbody" },
-    "row": { "name": "row" },
-    "headerCell": { "name": "thcell" },
-    "cell": { "name": "cell" }
-  },
-  "mappings": {
-    "bold": { "name": "bold" },
-    "italic": { "name": "italic" },
-    "underline": { "name": "underline" },
-    "paragraph": { "name": "paragraph" },
-    "bulletList": { "name": "ul" },
-    "orderedList": { "name": "ol" },
-    "listItem": { "name": "li" }
-  },
   "nodes": [
     { "node": "article", "name": "Article" },
     {
@@ -34,10 +17,13 @@
       "name": "Heading",
       "placeholder": { "en": "Heading", "nl": "Kop" }
     },
-    { "node": "paragraph", "name": "Paragraph", "help": "Write text and use inline formatting where appropriate." },
-    { "node": "ul", "name": "Bulleted list" },
-    { "node": "ol", "name": "Numbered list" },
-    { "node": "li", "name": "List item" },
+    { "node": "paragraph", "name": "Paragraph", "roles": ["paragraph"], "help": "Write text and use inline formatting where appropriate." },
+    { "node": "ul", "name": "Bulleted list", "roles": ["bulletList"] },
+    { "node": "ol", "name": "Numbered list", "roles": ["orderedList"] },
+    { "node": "li", "name": "List item", "roles": ["listItem"] },
+    { "node": "bold", "name": "Bold", "roles": ["bold"] },
+    { "node": "italic", "name": "Italic", "roles": ["italic"] },
+    { "node": "underline", "name": "Underline", "roles": ["underline"] },
     {
       "node": "link",
       "name": "Link",
@@ -48,13 +34,14 @@
       "name": "Image",
       "attributes": [{ "attribute": "src", "name": "Image URL", "help": "Enter the image source." }]
     },
-    { "node": "table", "name": "Table", "help": "Organize related information in rows and cells." },
-    { "node": "thead", "name": "Table Header", "help": "Use header rows to label the table's columns." },
-    { "node": "tbody", "name": "Table Body", "help": "Use body rows for the table's data." },
-    { "node": "row", "name": "Table Row", "help": "A row contains header cells or body cells." },
+    { "node": "table", "name": "Table", "roles": ["table"], "help": "Organize related information in rows and cells." },
+    { "node": "thead", "name": "Table Header", "roles": ["tableHeader"], "help": "Use header rows to label the table's columns." },
+    { "node": "tbody", "name": "Table Body", "roles": ["tableBody"], "help": "Use body rows for the table's data." },
+    { "node": "row", "name": "Table Row", "roles": ["tableRow"], "help": "A row contains header cells or body cells." },
     {
       "node": "thcell",
       "name": "Header Cell",
+      "roles": ["tableHeaderCell"],
       "help": "Label a column or group of columns.",
       "attributes": [
         { "attribute": "colspan", "name": "Column span", "help": "Enter the number of columns spanned, at least 1." },
@@ -67,6 +54,7 @@
     {
       "node": "cell",
       "name": "Table Cell",
+      "roles": ["tableCell"],
       "help": "Enter the data for this cell.",
       "attributes": [
         { "attribute": "colspan", "name": "Column span", "help": "Enter the number of columns spanned, at least 1." },
