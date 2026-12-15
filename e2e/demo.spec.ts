@@ -121,24 +121,12 @@ test('displays both ingredient placeholders with the production demo styles', as
   await expect(name).toHaveText('Salt');
 });
 
-test('keeps legacy demo pages and asset URLs working', async ({ page, request }) => {
-  await page.route('https://via.placeholder.com/600x200', route =>
-    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
-  await page.goto('/jigsaw-demo.html');
-  await expect(page).toHaveURL(/\/recipe\/recipe-demo\.html$/);
-  await expect(page.locator('.jigsaw-content li.ingredient').first()).toBeVisible();
-  await page.goto('/article.html');
-  await expect(page).toHaveURL(/\/article\/article-demo\.html$/);
-  await expect(page.locator('.jigsaw-content h1')).toBeVisible();
-  for (const [legacy, current] of [
-    ['/jigsaw-demo-recipe.xml', '/recipe/recipe.xml'], ['/recipe.xsd', '/recipe/recipe.xsd'],
-    ['/recipe.xsl', '/recipe/recipe.xsl'], ['/config.json', '/recipe/config.json'],
-    ['/article.xml', '/article/article.xml'], ['/article.xsd', '/article/article.xsd'],
-    ['/article.xsl', '/article/article.xsl'], ['/article.css', '/article/article.css'],
+test('does not serve removed root-level demo URLs', async ({ request }) => {
+  for (const path of [
+    '/jigsaw-demo.html', '/article.html', '/jigsaw-demo-recipe.xml',
+    '/recipe.xsd', '/recipe.xsl', '/config.json',
+    '/article.xml', '/article.xsd', '/article.xsl', '/article.css',
   ]) {
-    const oldResponse = await request.get(legacy);
-    const newResponse = await request.get(current);
-    expect(oldResponse.ok()).toBeTruthy();
-    expect(await oldResponse.body()).toEqual(await newResponse.body());
+    expect((await request.get(path)).status(), path).toBe(404);
   }
 });

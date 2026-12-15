@@ -105,7 +105,7 @@ no longer implement it. A native skip is not fallback coverage. CI installs all
 three engines and retains failure screenshots/traces under
 `node_modules/.cache/playwright-results`.
 
-Exercise meaningful editing changes in `jigsaw-demo.html` using
+Exercise meaningful editing changes in `recipe/recipe-demo.html` using
 `npm run serve -- --port <free-port> --strictPort`. Preserve user-owned servers.
 Verify XML save output and undo/redo, not just rendered appearance. For XSLT or
 packaging changes, check native and fallback processors and consume `dist/lib`

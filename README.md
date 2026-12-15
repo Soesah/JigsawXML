@@ -73,8 +73,7 @@ configuration and references an external sample image.
 Its preformatted block is read-only because the stylesheet inserts an extra
 wrapper that cannot be mapped safely. Each demo's source and fixtures are grouped
 under `demo/recipe/` and `demo/article/`; the editor library remains under
-`src/jigsaw/`. The previous `/jigsaw-demo.html` and `/article.html` URLs redirect
-to the new pages.
+`src/jigsaw/`. Previous root-level demo and fixture URLs are no longer available.
 
 `npm test` runs the editor tests, `npm run typecheck` checks the standalone
 TypeScript code, and `npm run build` builds the demo into `dist/demo` and

@@ -4,11 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { extname, resolve, sep } from 'node:path';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
-const demoFiles = new Set(['/index.html', '/jigsaw-demo.html', '/article.html',
+const demoFiles = new Set(['/index.html',
   '/recipe/recipe-demo.html', '/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/recipe.css', '/recipe/config.json',
-  '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css',
-  '/recipe.xsd', '/recipe.xsl', '/config.json', '/jigsaw-demo-recipe.xml',
-  '/article.xml', '/article.xsd', '/article.xsl', '/article.css']);
+  '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css']);
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.xml': 'application/xml', '.xsd': 'application/xml',
