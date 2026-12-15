@@ -6,7 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
-- Added an article demo retaining the supplied fixtures; its schema currently cannot initialize due to unsupported recursive types and conflicting local declarations.
+- Added an editable article demo with recursive complex content, context-specific element declarations, `xs:anyURI` and `xs:positiveInteger` support.
+- Mapped article table cells with explicit leading attribute copies while preserving XSLT attribute and XML editing safety checks.
 - Fixed the ingredient name placeholder being hidden by the demo stylesheet.
 - Added localized, visual-only placeholders for empty editable elements; demo ingredient names and amounts show hints.
 - Added arrow-key navigation between visible editing fields and structured items, with visual Up/Down movement.

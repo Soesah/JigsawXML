@@ -2,6 +2,7 @@ import { EDITOR_NAMESPACE } from '../core/info';
 import { NodeConfiguration, validateConfiguredValue } from '../node-config/node-configuration';
 import { SchemaContentTypes, SchemaComplexTypeStructure, isSchemaElementOccurance } from '../schema/definition/schema-complex-type';
 import { SchemaType } from '../schema/definition/schema-definition';
+import { SchemaElement } from '../schema/definition/schema-element';
 import { validateElement } from '../schema/schema-validation';
 import { parseXMLDocument } from '../util/dom.util';
 import { attributeFields } from './attribute-edit';
@@ -14,7 +15,7 @@ type Result = { element: Element } | { error: string };
 
 /** Parse and validate a configured template before using it as a source of new model nodes. */
 export function prepareInsertionTemplate(documentModel: ComplexDocument, config: NodeConfiguration,
-  name: string, namespaceURI: string | null, input: unknown): Result {
+  name: string, namespaceURI: string | null, input: unknown, definition?: SchemaElement): Result {
   try {
     if (typeof input !== 'string' && !(Array.isArray(input) && input.every(part => typeof part === 'string'))) {
       throw new Error('The template must be an XML string or an array of strings.');
@@ -32,7 +33,7 @@ export function prepareInsertionTemplate(documentModel: ComplexDocument, config:
       Array.from(element.children).forEach(inspect);
     };
     inspect(root);
-    const model = documentModel.parseComplexNode(root, null, 0);
+    const model = documentModel.parseComplexNode(root, null, 0, definition);
 
     const complete = (node: ComplexNode): void => {
       node.elementChildNodes.forEach(complete);
@@ -87,7 +88,7 @@ export function prepareInsertionTemplate(documentModel: ComplexDocument, config:
     const resultDocument = new Document();
     const result = model.buildXML(resultDocument, false);
     resultDocument.appendChild(result);
-    validateElement(result, documentModel.schema);
+    validateElement(result, documentModel.schema, model.schema);
     const validateConfiguration = (node: ComplexNode): void => {
       const text = (value: ComplexNode): string => value.childNodes.map(child =>
         isText(child) ? child.value : isElement(child) ? text(child) : '').join('');

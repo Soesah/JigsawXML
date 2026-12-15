@@ -1,14 +1,17 @@
+import type { SchemaElement } from './schema-element';
+
 export enum SchemaContentTypes {
   Sequence = 'sequence',
   Choice = 'choice',
   Empty = 'empty',
 }
 
-interface SchemaElementOccurance {
+export interface SchemaElementOccurance {
   name: string;
   namespaceURI?: string | null;
   min: number;
   max: number;
+  definition?: SchemaElement;
 }
 
 export const isSchemaElementOccurance = (

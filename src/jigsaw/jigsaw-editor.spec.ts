@@ -29,6 +29,35 @@ const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 const model = (xml: string) => new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd));
 
 describe('Jigsaw editor regressions', () => {
+  it('uses the parent declaration for same-named insertion templates and history', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="a"><xs:complexType><xs:sequence>
+          <xs:element name="item" type="xs:string" minOccurs="0" maxOccurs="2"/>
+        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="b"><xs:complexType><xs:sequence>
+          <xs:element name="item"><xs:complexType><xs:sequence>
+            <xs:element name="child" type="xs:string"/>
+          </xs:sequence></xs:complexType></xs:element>
+        </xs:sequence></xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element></xs:schema>`;
+    const original = '<doc><a><item>old</item></a><b><item><child>value</child></item></b></doc>';
+    const doc = new ComplexDocument(parseXMLDocument(original), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration([
+      { node: 'item', name: 'Item', insertTemplate: '<item>new</item>' },
+    ]) });
+    const [a, b] = doc.root.elementChildNodes;
+    expect(a.firstElementChild.schema).not.toBe(b.firstElementChild.schema);
+    expect(a.acceptsChildren([b.firstElementChild])).toBe(false);
+    expect(editor.insertChild(a, 'item')).toBe(true);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toContain('<a><item>old</item><item>new</item></a>');
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(original);
+    editor.redo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toContain('<a><item>old</item><item>new</item></a>');
+  });
+
   it('inserts a configured template with required defaults as one undoable edit and focuses its first field', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="item" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
@@ -587,7 +616,7 @@ describe('Jigsaw editor regressions', () => {
     expect(doc.root.firstElementChild.namespaceURI).toBeNull();
     expect(doc.root.acceptsChildren(doc.root.childNodes)).toBe(true);
     expect(() => new ComplexDocument(parseXMLDocument('<doc xmlns="urn:doc"><item>text</item></doc>'), xsd))
-      .toThrow("Element 'item' not found");
+      .toThrow("Unknown child 'item'");
     expect(() => new ComplexDocument(parseXMLDocument('<doc xmlns="urn:doc" xmlns:p="urn:other" p:id="a"><item xmlns="">text</item></doc>'), xsd))
       .toThrow("Attribute 'id' not declared");
   });

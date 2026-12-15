@@ -39,10 +39,9 @@ The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
 The separate <http://localhost:8484/article.html> uses the supplied article
-files and an empty node configuration. Its schema currently fails initialization
-on recursive complex types; conflicting local `row` declarations are also
-unsupported, as are `xs:anyURI` and `xs:positiveInteger`. Its sample image
-points to an external URL.
+files and an empty node configuration. Its sample image points to an external
+URL. The preformatted block is read-only because its stylesheet adds an
+unmapped wrapper; no table or section commands are configured.
 
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for
@@ -307,7 +306,7 @@ The editor is limited to the viewport height; long documents and the Attributes
 panel scroll independently while the toolbar and breadcrumbs remain available.
 While the panel is open, it follows document focus and retains unchanged
 ancestor fields and uncommitted drafts when navigating between elements.
-Declared `xs:string`, `xs:integer`, `xs:boolean`, `xs:decimal`, `xs:float`,
+Declared `xs:string`, `xs:anyURI`, `xs:integer`, `xs:positiveInteger`, `xs:boolean`, `xs:decimal`, `xs:float`,
 `xs:duration`, `xs:dateTime`, `xs:time` and `xs:date` attributes can be added
 or edited. The latter six use text controls and XML Schema 1.0 lexical checks,
 preserving precision, spelling and optional timezones instead of converting
@@ -453,12 +452,18 @@ host-provided URL.
 XSD support is partial. Initialization validates roots, declared attributes,
 required values, child order/occurrences and supported typed content before
 rendering. Structural checks use the parser's supported element, sequence, choice,
-occurrence and substitution-group rules. Boolean attributes support the four XSD
+occurrence and substitution-group rules, including recursive complex content.
+Boolean attributes support the four XSD
 lexical values, including named or inline restrictions without facets; boolean
 element content, boolean facets and `simpleContent` boolean bases are not supported.
 String/integer simple types support
 named or inline restrictions with enumeration, length/minLength/maxLength for
 strings and min/maxInclusive/min/maxExclusive for exact integers. The same
+rules cover `xs:anyURI` and `xs:positiveInteger`; URI whitespace is collapsed
+for facet comparisons but the original text is preserved. Validation does not
+fetch the URI or check that it identifies an available resource.
+Positive integers must be greater than zero and use the integer controls.
+The same
 supported value restrictions apply to DOM editing, find/replace and attributes;
 insertion is hidden when a valid initial value cannot be constructed. Elements
 may extend a named complex type via `complexContent/extension`, inheriting its
@@ -476,8 +481,10 @@ except XML-namespace attributes. Existing declared attributes and XML-namespace
 attributes such as `xml:lang` are preserved, as are namespace declarations and
 `xsi:schemaLocation`/`xsi:noNamespaceSchemaLocation` metadata. `xsi:type` and
 `xsi:nil` are not supported.
-Imports and scoped declarations with conflicting names are not generally
-supported; ambiguous insertion choices are disabled.
+Local declarations with the same expanded name are resolved in their parent
+context; declarations that remain ambiguous within one parent are refused.
+Imports and external declarations are not supported; ambiguous insertion
+choices are disabled.
 Insertion is unavailable when required content or attributes cannot be
 constructed unambiguously. XML comments, processing instructions and CDATA are
 preserved through save and history. Single-section CDATA text is editable;

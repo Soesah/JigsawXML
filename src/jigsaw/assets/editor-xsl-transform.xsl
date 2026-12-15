@@ -102,10 +102,15 @@
 
   <xsl:template match="*[parent::xsl:template and namespace-uri() != 'http://www.w3.org/1999/XSL/Transform']">
     <xsl:copy>
-      <xsl:apply-templates select="@*"/>
-      <xsl:if test="not(descendant::xsl:attribute or descendant::xsl:copy-of or descendant::xsl:copy) and
+      <xsl:apply-templates select="@*[not(namespace-uri() = 'https://www.front-crafter.nl/jigsaw' and local-name() = 'attribute-copy-output')]"/>
+      <xsl:if test="not(@editor:attribute-copy-output) and not(descendant::xsl:attribute or descendant::xsl:copy-of or descendant::xsl:copy) and
         not((descendant::xsl:apply-templates or descendant::xsl:call-template) and
-            (/*//xsl:attribute or /*//xsl:copy-of or /*//xsl:copy))">
+            (/*//xsl:attribute[not(ancestor::*[namespace-uri() != 'http://www.w3.org/1999/XSL/Transform'])] or
+             /*//xsl:copy-of[not(ancestor::*[namespace-uri() != 'http://www.w3.org/1999/XSL/Transform'])] or
+             /*//xsl:copy[not(ancestor::*[namespace-uri() != 'http://www.w3.org/1999/XSL/Transform'])] or
+             ((/*[@extension-element-prefixes or @xsl:extension-element-prefixes] or
+               /*//*[@extension-element-prefixes or @xsl:extension-element-prefixes]) and
+              (/*//xsl:attribute or /*//xsl:copy-of or /*//xsl:copy))))">
         <xsl:element name="xsl:processing-instruction" namespace="http://www.w3.org/1999/XSL/Transform">
           <xsl:attribute name="name">editor-id</xsl:attribute>
           <xsl:element name="xsl:apply-templates" namespace="http://www.w3.org/1999/XSL/Transform">

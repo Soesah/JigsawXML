@@ -21,7 +21,7 @@ export function validateDocument(document: Document, schema: SchemaDocument): vo
 }
 
 /** Validates an element subtree against its declaration in the supported XSD subset. */
-export function validateElement(root: Element, schema: SchemaDocument): void {
+export function validateElement(root: Element, schema: SchemaDocument, definition?: SchemaElement): void {
   if (schema.validationIssues.length) throw new Error(schema.validationIssues[0]);
   const validate = (node: Element, definition: SchemaElement): void => {
     for (const attribute of definition.attributes) {
@@ -65,12 +65,7 @@ export function validateElement(root: Element, schema: SchemaDocument): void {
     }
     const parent = new ComplexNode(node.nodeName, null, definition, 0, node.namespaceURI);
     const childNodes = children.map((child, index) => {
-      let childDefinition: SchemaElement;
-      try {
-        childDefinition = schema.getElement(child.localName, child.namespaceURI);
-      } catch {
-        throw new Error(`Unknown child '${child.nodeName}' on '${node.nodeName}'`);
-      }
+      const childDefinition = schema.getChildElement(definition, child.localName, child.namespaceURI);
       return new ComplexNode(child.nodeName, parent, childDefinition, index, child.namespaceURI);
     });
     if (!parent.acceptsChildren(childNodes)) {
@@ -78,5 +73,5 @@ export function validateElement(root: Element, schema: SchemaDocument): void {
     }
     children.forEach((child, index) => validate(child, childNodes[index].schema));
   };
-  validate(root, schema.getElement(root.localName, root.namespaceURI));
+  validate(root, definition ?? schema.getElement(root.localName, root.namespaceURI));
 }

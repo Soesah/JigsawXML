@@ -15,6 +15,22 @@ describe('document schema validation', () => {
     expect(() => check(xsd, document)).not.toThrow();
   });
 
+  it('accepts the article demo with nested mixed content and scoped row declarations', () => {
+    const xsd = xml(readFileSync('demo/public/article.xsd', 'utf8'));
+    const document = readFileSync('demo/public/article.xml', 'utf8');
+    expect(() => check(xsd, document)).not.toThrow();
+    expect(() => check(xsd, document.replace('<cell>Waarde B2</cell>', '<thcell>Waarde B2</thcell>'))).toThrow();
+    expect(() => check(xsd, document.replace('colspan="2"', 'colspan="0"'))).toThrow(/at least 1/);
+  });
+
+  it('handles recursive named types without weakening validation', () => {
+    const xsd = schema(`<xs:complexType name="Inline" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="bold" type="Inline"/><xs:element name="italic" type="Inline"/>
+    </xs:choice></xs:complexType><xs:element name="p" type="Inline"/>`);
+    expect(() => check(xsd, '<p>text<bold>bold<italic>nested</italic></bold></p>')).not.toThrow();
+    expect(() => check(xsd, '<p><bold><unknown/></bold></p>')).toThrow(/child/i);
+  });
+
   const documentSchema = schema(`
     <xs:element name="doc">
       <xs:complexType>
@@ -70,13 +86,22 @@ describe('document schema validation', () => {
     expect(() => check(xsd, '<doc><empty>text</empty></doc>')).toThrow();
   });
 
-  it('reports conflicting declarations instead of validating against the wrong local type', () => {
+  it('validates same-named local declarations against their parent context', () => {
     const xsd = schema(`
       <xs:element name="doc"><xs:complexType><xs:sequence>
         <xs:element name="a"><xs:complexType><xs:sequence><xs:element name="item" type="xs:string"/></xs:sequence></xs:complexType></xs:element>
         <xs:element name="b"><xs:complexType><xs:sequence><xs:element name="item" type="xs:integer"/></xs:sequence></xs:complexType></xs:element>
       </xs:sequence></xs:complexType></xs:element>`);
-    expect(() => check(xsd, '<doc><a><item>text</item></a><b><item>1</item></b></doc>')).toThrow(/conflicting/i);
+    expect(() => check(xsd, '<doc><a><item>text</item></a><b><item>1</item></b></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc><a><item>text</item></a><b><item>text</item></b></doc>')).toThrow(/integer/i);
+  });
+
+  it('refuses same-named declarations ambiguous within one parent', () => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:choice>
+      <xs:element name="item" type="xs:string"/>
+      <xs:element name="item" type="xs:integer"/>
+    </xs:choice></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc><item>1</item></doc>')).toThrow(/child/i);
   });
 });
 

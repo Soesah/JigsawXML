@@ -52,7 +52,11 @@ export class SchemaParser {
   private abstractElements: AbstractElement[] = [];
   private schema!: Document;
   private targetNamespace: string | null = null;
-  private activeTypes = new Set<Element>();
+  private parsedElements = new Map<Element, SchemaElement>();
+  private parsedTypes = new Map<Element, {
+    content: SchemaComplexType; attributes: SchemaAttribute[]; consumers: SchemaElement[];
+    simpleType?: SchemaSimpleType;
+  }>();
 
   private qname(el: Element, value: string): { name: string; namespaceURI: string | null } {
     const parts = value.split(':');
@@ -93,7 +97,8 @@ export class SchemaParser {
   public parse(schema: Document): SchemaDocument {
     this.document = new SchemaDocument();
     this.abstractElements = [];
-    this.activeTypes.clear();
+    this.parsedElements.clear();
+    this.parsedTypes.clear();
     this.schema = schema;
     this.targetNamespace = schema.documentElement.getAttribute('targetNamespace') || null;
     if (this.schemaTag(schema.documentElement) !== 'xs:schema') throw new Error('Expected an XML Schema document');
@@ -149,23 +154,37 @@ export class SchemaParser {
   }
 
   private parseElement(el: Element, root: boolean = false): SchemaElement {
+    const existing = this.parsedElements.get(el);
+    if (existing) {
+      if (root) existing.setRoot(true);
+      return existing;
+    }
     const def = this.parseElementDefinition(el);
     const element = new SchemaElement(def.name, def.type, def.namespaceURI);
+    element.setRoot(root);
+    this.parsedElements.set(el, element);
     element.simpleType = def.simpleType;
     if (element.type === SchemaType.Complex && def.complexNode) {
-      if (this.activeTypes.has(def.complexNode)) throw new Error('Recursive complex types are not supported');
-      this.activeTypes.add(def.complexNode);
-      try {
-        const { content, attributes, simpleType } = this.parseTypeDefinition(def.complexNode, []);
-        element.setAttributes(attributes);
-        element.setComplexType(content);
-        element.simpleType = simpleType;
-      } finally {
-        this.activeTypes.delete(def.complexNode);
+      let parsed = this.parsedTypes.get(def.complexNode);
+      if (parsed) {
+        parsed.consumers.push(element);
+        element.setComplexType(parsed.content);
+        element.setAttributes(parsed.attributes);
+        element.simpleType = parsed.simpleType;
+      } else {
+        parsed = { content: { type: SchemaContentTypes.Empty, mixed: false } as SchemaComplexType,
+          attributes: [], consumers: [element] };
+        this.parsedTypes.set(def.complexNode, parsed);
+        element.setComplexType(parsed.content);
+        element.setAttributes(parsed.attributes);
+        const result = this.parseTypeDefinition(def.complexNode, []);
+        Object.assign(parsed.content, result.content);
+        parsed.attributes.push(...result.attributes);
+        parsed.simpleType = result.simpleType;
+        parsed.consumers.forEach(consumer => { consumer.simpleType = result.simpleType; });
       }
     }
-
-    element.setRoot(root);
+    this.document.addElement(element);
     return element;
   }
 
@@ -309,12 +328,15 @@ export class SchemaParser {
               (abs) => abs.name === def.name && def.namespaceURI === this.targetNamespace,
             );
             if (abstractContent && abstractContent.elements.length) {
-              const alternatives = abstractContent.elements.map((abs) => ({
-                name: abs.name,
-                min: 1,
-                max: 1,
-                ...(abs.namespaceURI ? { namespaceURI: abs.namespaceURI } : {}),
-              }));
+              const alternatives = abstractContent.elements.map((abs) => {
+                const particle = { name: abs.name, min: 1, max: 1,
+                  ...(abs.namespaceURI ? { namespaceURI: abs.namespaceURI } : {}) };
+                const declaration = this.getChildElements(this.schema.documentElement, SchemaElements.Element)
+                  .find(candidate => candidate.getAttribute('name') === abs.name);
+                if (!declaration) throw new Error(`Schema element reference '${abs.name}' not found`);
+                Object.defineProperty(particle, 'definition', { value: this.parseElement(declaration) });
+                return particle;
+              });
               if (this.schemaTag(el) === SchemaElements.Choice && def.minOccurs === 1 && def.maxOccurs === 1) {
                 structure = [...structure, ...alternatives];
               } else {
@@ -327,20 +349,18 @@ export class SchemaParser {
                 }];
               }
             } else {
-              structure = [
-                ...structure,
-                {
-                  name: def.name,
-                  min: def.minOccurs,
-                  max: def.maxOccurs,
-                  ...(def.namespaceURI ? { namespaceURI: def.namespaceURI } : {}),
-                },
-              ];
-            }
-            // add the element to the parser's known elements if they are not references
-            if (!def.isRef) {
-              const element = this.parseElement(child);
-              this.document.addElement(element);
+              const declaration = def.isRef
+                ? this.getChildElements(this.schema.documentElement, SchemaElements.Element)
+                  .find(candidate => candidate.getAttribute('name') === def.name)
+                : child;
+              if (!declaration) throw new Error(`Schema element reference '${def.name}' not found`);
+              const definition = this.parseElement(declaration, def.isRef && !declaration.hasAttribute(SchemaAttributes.SubstitutionGroup));
+              const particle = {
+                name: def.name, min: def.minOccurs, max: def.maxOccurs,
+                ...(def.namespaceURI ? { namespaceURI: def.namespaceURI } : {}),
+              };
+              Object.defineProperty(particle, 'definition', { value: definition });
+              structure = [...structure, particle];
             }
             break;
           case SchemaElements.Choice:

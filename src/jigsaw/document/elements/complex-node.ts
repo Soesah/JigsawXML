@@ -143,7 +143,8 @@ export class ComplexNode extends ComplexNodeBase {
         positions.forEach((position) => {
           if (isSchemaElementOccurance(item)) {
             if (names[position]?.name === item.name &&
-                names[position]?.namespaceURI === (item.namespaceURI ?? null)) next.add(position + 1);
+                names[position]?.namespaceURI === (item.namespaceURI ?? null) &&
+                (!item.definition || names[position] === item.definition)) next.add(position + 1);
           } else {
             matchOnce(item, position).forEach((end) => next.add(end));
           }

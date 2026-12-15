@@ -68,10 +68,9 @@ npm run serve
 Open <http://127.0.0.1:8484/jigsaw-demo.html>. This uses a synthetic recipe
 and does not require the original recipe server. Save displays XML on the
 page; it does not persist data. The [article demo](http://127.0.0.1:8484/article.html)
-retains the supplied article files, but cannot currently initialize because its
-schema uses recursive complex types and conflicting local `row` declarations.
-The schema also uses unsupported `xs:anyURI` and `xs:positiveInteger` types;
-its sample XML references an external image. Demo source and fixtures live together under
+uses an empty node configuration and references an external sample image.
+Its preformatted block is read-only because the stylesheet inserts an extra
+wrapper that cannot be mapped safely. Demo source and fixtures live together under
 `demo/`; the editor library remains under `src/jigsaw/`.
 
 `npm test` runs the editor tests, `npm run typecheck` checks the standalone
@@ -340,7 +339,9 @@ The [editor guide](src/jigsaw/readme.md) describes supported mappings and
 editing operations, namespace handling, browser fallback and deployment
 requirements. In particular, Jigsaw supports only part of XSD; it does not
 implement the whole XSD standard. Initialization validates the supported subset,
-including child order/occurrences, required attributes, string/integer values and
+including child order/occurrences, context-specific element declarations,
+recursive complex content, required attributes, string/integer values,
+`xs:anyURI` and `xs:positiveInteger`, and
 boolean, decimal, float, duration, dateTime, time and date attributes. Boolean
 and these additional typed elements remain unsupported. The additional attribute
 types are checked for XML Schema 1.0 lexical validity without converting their

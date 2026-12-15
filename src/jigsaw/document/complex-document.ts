@@ -7,6 +7,7 @@ import { ComplexProcessingInstruction } from './elements/complex-processing-inst
 import { SchemaParser } from '../schema/parser/schema-parser';
 import { SchemaDocument } from '../schema/schema-document';
 import { SchemaAttribute } from '../schema/definition/schema-attribute';
+import { SchemaElement } from '../schema/definition/schema-element';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
 import { EDITOR_NAMESPACE } from '../core/info';
 
@@ -85,9 +86,11 @@ export class ComplexDocument {
     node: Element,
     parent: ComplexNode | null = null,
     childIndex: number,
+    definition?: SchemaElement,
   ): ComplexNode {
     const name = node.nodeName;
-    const schema = this.schema.getElement(node.localName, node.namespaceURI);
+    const schema = definition ?? (parent ? this.schema.getChildElement(parent.schema, node.localName, node.namespaceURI)
+      : this.schema.getElement(node.localName, node.namespaceURI));
     const complexNode = new ComplexNode(name, parent, schema, childIndex, node.namespaceURI);
 
     complexNode.setChildNodes(

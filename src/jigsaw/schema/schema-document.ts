@@ -1,4 +1,5 @@
 import { SchemaElement } from './definition/schema-element';
+import { isSchemaElementOccurance, SchemaComplexTypeStructure } from './definition/schema-complex-type';
 
 export class SchemaDocument {
   public elements: SchemaElement[] = [];
@@ -9,26 +10,42 @@ export class SchemaDocument {
   }
 
   public addElement(element: SchemaElement) {
-    const existing = this.elements.find((el) => el.name === element.name && el.namespaceURI === element.namespaceURI);
-    if (!existing) {
-      this.elements = [...this.elements, element];
-    } else {
-      if (JSON.stringify([existing.type, existing.complexType, existing.simpleType, existing.attributes]) !==
-          JSON.stringify([element.type, element.complexType, element.simpleType, element.attributes])) {
-        this.validationIssues.push(`Conflicting declarations for element '${element.name}' are not supported`);
-      }
-      if (element.root) existing.root = true;
-    }
+    if (!this.elements.includes(element)) this.elements.push(element);
   }
 
   public getElement(name: string, namespaceURI: string | null = null): SchemaElement {
-    const element = this.elements.find((el) => el.name === name && el.namespaceURI === namespaceURI);
+    const matches = this.elements.filter((el) => el.name === name && el.namespaceURI === namespaceURI);
+    const roots = matches.filter(el => el.root);
+    const candidates = roots.length ? roots : matches;
+    if (candidates.length > 1) throw new Error(`Ambiguous declaration for element '${name}'.`);
+    const element = candidates[0];
 
     if (!element) {
       throw new Error(`getElement Error: Element '${name}' not found.`);
     }
 
     return element;
+  }
+
+  public childElements(parent: SchemaElement): SchemaElement[] {
+    const definitions: SchemaElement[] = [];
+    const collect = (particle: SchemaComplexTypeStructure): void => {
+      if (isSchemaElementOccurance(particle)) {
+        if (particle.definition && !definitions.includes(particle.definition)) definitions.push(particle.definition);
+      } else {
+        particle.structure?.forEach(collect);
+      }
+    };
+    if (parent.complexType) collect(parent.complexType);
+    return definitions;
+  }
+
+  public getChildElement(parent: SchemaElement, name: string, namespaceURI: string | null): SchemaElement {
+    const candidates = this.childElements(parent).filter(element => element.name === name && element.namespaceURI === namespaceURI);
+    if (candidates.length !== 1) {
+      throw new Error(`${candidates.length ? 'Ambiguous' : 'Unknown'} child '${name}' on '${parent.name}'.`);
+    }
+    return candidates[0];
   }
 
   public isMixed(name: string): boolean {

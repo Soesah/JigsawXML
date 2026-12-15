@@ -292,8 +292,8 @@ describe('Schema Parser', () => {
         type: 'sequence',
       });
       // introduction equals paragraph
-      expect(document.elements[3].complexType).toEqual(
-        document.rootElements[1].complexType,
+      expect(document.getElement('introduction').complexType).toEqual(
+        document.getElement('paragraph').complexType,
       );
     });
   });
@@ -377,8 +377,8 @@ describe('Schema Parser', () => {
         type: 'sequence',
       });
       // introduction equals paragraph
-      expect(document.elements[3].complexType).toEqual(
-        document.rootElements[1].complexType,
+      expect(document.getElement('introduction').complexType).toEqual(
+        document.getElement('paragraph').complexType,
       );
     });
   });

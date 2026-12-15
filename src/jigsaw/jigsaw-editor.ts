@@ -23,7 +23,9 @@ import { createInsertableNode, insertionIndex } from './document/insertable-node
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { markBuiltinAttributeDispatch } from './util/xslt-attribute-dispatch';
+import { markAttributeCopyOutputs } from './util/xslt-attribute-copy';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
+import { SchemaElement } from './schema/definition/schema-element';
 import { AttributeField, AttributeValue, attributeFields, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
 import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
@@ -96,7 +98,7 @@ export class JigsawEditor extends EventEmitter {
   private textMatches = new WeakMap<TextSearchMatch, TextMatchContext>();
   private hooks: readonly ChangeHook[] = [];
   private runningHooks = false;
-  private templateCache = new Map<string, Element | null>();
+  private templateCache = new Map<SchemaElement, Element | null>();
 
   get changeHookFailed(): boolean { return this.hookFailure; }
   get changeHooks(): readonly ChangeHook[] { return this.hooks ?? []; }
@@ -739,8 +741,9 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private mappedNode(mapping: ElementMapping, parent: ComplexNode, source: ComplexNode): ComplexNode | null {
-    const schema = this.document.schema.elements.find((element) =>
+    const matches = this.document.schema.childElements(parent.schema).filter((element) =>
       element.name === mapping.name && element.namespaceURI === mapping.namespaceURI);
+    const schema = matches.length === 1 ? matches[0] : undefined;
     if (!schema || schema.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required)) return null;
     const prefix = source.namespaceURI === mapping.namespaceURI && source.name.includes(':')
       ? `${source.name.split(':')[0]}:` : parent.namespaceURI === mapping.namespaceURI && parent.name.includes(':')
@@ -815,22 +818,24 @@ export class JigsawEditor extends EventEmitter {
     const current = this.liveNode(parent);
     if (!current) return [];
     parent = current;
-    return this.document.schema.elements
+    const available = this.document.schema.childElements(parent.schema);
+    return available
       .filter((schema) => {
+        if (available.filter((item) => item.name === schema.name).length !== 1) return false;
         const child = this.createInsertionNode(parent, schema.name, schema.namespaceURI);
-        return this.document.schema.elements.filter((item) => item.name === schema.name).length === 1 &&
-          child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null;
+        return child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null;
       })
       .map((schema) => schema.name);
   }
 
-  private templateElement(name: string, namespaceURI: string | null): Element | null {
+  private templateElement(definition: SchemaElement): Element | null {
+    const { name, namespaceURI } = definition;
     const input = this.nodeConfig?.getInsertTemplate(name, namespaceURI);
     if (input === undefined) return null;
-    const key = JSON.stringify([name, namespaceURI]);
+    const key = definition;
     const cache = this.templateCache ??= new Map();
     if (!cache.has(key)) {
-      const result = prepareInsertionTemplate(this.document, this.nodeConfig, name, namespaceURI, input);
+      const result = prepareInsertionTemplate(this.document, this.nodeConfig, name, namespaceURI, input, definition);
       if ('error' in result) {
         console.warn(`Invalid insertion template for '${name}': ${result.error} Normal insertion will be used.`);
         cache.set(key, null);
@@ -842,7 +847,10 @@ export class JigsawEditor extends EventEmitter {
   private createInsertionNode(parent: ComplexNode, name: string, namespaceURI: string | null,
     ancestors: string[] = []): ComplexNode | null {
     if (ancestors.includes(`${namespaceURI ?? ''}|${name}`) || ancestors.length >= 32) return null;
-    const template = this.templateElement(name, namespaceURI);
+    const definitions = this.document.schema.childElements(parent.schema)
+      .filter(element => element.name === name && element.namespaceURI === namespaceURI);
+    if (definitions.length !== 1) return null;
+    const template = this.templateElement(definitions[0]);
     return template ? this.document.parseComplexNode(template, parent, 0)
       : createInsertableNode(this.document.schema, name, parent, ancestors, namespaceURI,
         (childName, owner, parents, childNamespace) => this.createInsertionNode(owner, childName, childNamespace, parents));
@@ -854,7 +862,7 @@ export class JigsawEditor extends EventEmitter {
     if (!current) return false;
     parent = current;
     if (!this.getInsertableNames(parent).includes(name)) return false;
-    const schema = this.document.schema.elements.find((element) => element.name === name)!;
+    const schema = this.document.schema.childElements(parent.schema).find((element) => element.name === name)!;
     const child = this.createInsertionNode(parent, name, schema.namespaceURI);
     const index = child && insertionIndex(parent, child);
     if (!child || index === null) return false;
@@ -866,7 +874,7 @@ export class JigsawEditor extends EventEmitter {
     parent.setChildNodes(children);
     this.applyChangeHooks(derived);
     const templateFocus = (node: ComplexNode): ComplexNode | undefined =>
-      this.templateElement(node.schema.name, node.namespaceURI) ? firstEditableTemplateNode(node)
+      this.templateElement(node.schema) ? firstEditableTemplateNode(node)
         : node.elementChildNodes.map(templateFocus).find(target => target !== undefined);
     const focus = templateFocus(child) ?? child;
     this.emit('changedDocument', { id: focus.uuid, offset: 0 });
@@ -1406,7 +1414,7 @@ export class JigsawEditor extends EventEmitter {
     prefix.setChildNodes(tail[0]);
     const head = this.splitChildren(prefix, start);
     if (!head || !content.acceptsChildren(head[0]) || !content.acceptsChildren(tail[1])) return false;
-    const template = this.templateElement(item.schema.name, item.namespaceURI);
+    const template = this.templateElement(item.schema);
     const next = template ? this.document.parseComplexNode(template, container, item.index + 1)
       : new ComplexNode(item.name, container, item.schema, item.index + 1, item.namespaceURI);
     let nextContent: ComplexNode;
@@ -1562,7 +1570,7 @@ export class JigsawEditor extends EventEmitter {
         element.name === entry.node.split(':').pop() &&
         (entry.namespaceURI === undefined || (entry.namespaceURI || null) === element.namespaceURI));
       if (!matching.length) console.warn(`Invalid insertion template: element '${entry.node}' is not declared.`);
-      matching.forEach(element => this.templateElement(element.name, element.namespaceURI));
+      matching.forEach(element => this.templateElement(element));
     }
     for (const role of this.nodeConfig.getMappedRoles()) {
       const mapping = this.nodeConfig.getMapping(role)!;
@@ -1590,6 +1598,12 @@ export class JigsawEditor extends EventEmitter {
     checkPrefix(xsl.documentElement);
     const prepared = xsl.cloneNode(true) as Document;
     markBuiltinAttributeDispatch(prepared);
+    for (const element of Array.from(prepared.getElementsByTagName('*'))) {
+      if (element.hasAttributeNS(EDITOR_NAMESPACE, 'attribute-copy-output')) {
+        throw new Error('The stylesheet uses reserved Jigsaw enrichment metadata.');
+      }
+    }
+    markAttributeCopyOutputs(prepared);
     for (const instruction of Array.from(prepared.getElementsByTagNameNS('http://www.w3.org/1999/XSL/Transform', 'value-of'))) {
       if (instruction.hasAttributeNS(EDITOR_NAMESPACE, 'source-namespace')) {
         throw new Error('The stylesheet uses reserved Jigsaw enrichment metadata.');

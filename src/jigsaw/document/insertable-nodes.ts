@@ -18,7 +18,8 @@ export function createInsertableNode(
   namespaceURI: string | null = null,
   createChild?: ChildFactory,
 ): ComplexNode | null {
-  const definition = schema.elements.find((element) => element.name === name && element.namespaceURI === namespaceURI);
+  const definitions = schema.childElements(parent.schema).filter((element) => element.name === name && element.namespaceURI === namespaceURI);
+  const definition = definitions.length === 1 ? definitions[0] : undefined;
   const key = `${namespaceURI ?? ''}|${name}`;
   if (!definition || ancestors.includes(key) || ancestors.length >= 32 ||
       definition.valueType === SchemaType.Number ||
