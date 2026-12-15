@@ -22,6 +22,18 @@ and avoid unnecessary dependencies. Use the existing npm scripts and lockfile.
   their documented payloads. The host owns persistence. `saveStatus` is feedback,
   not a persistence command. Report initialization/render failures through the
   existing error path; ignore stale asynchronous initialization results.
+- Preserve `getCurrentXML()`, `documentchange`, `dirtychange` and revision-aware
+  `save`/`markSaved(revision)` behavior, including undo/redo and reinitialization.
+  An older save acknowledgement must not mark newer edits saved; the host remains
+  responsible for ordering writes to its persistence backend.
+- Host `changeHooks` are synchronous, schema-checked derived edits in the same
+  atomic history action as the primary edit. Preserve their documented triggers,
+  immutable snapshots, validation and rejection semantics; never run hooks on
+  undo/redo or silently accept a partially applied change.
+- Link and image dialogs keep manual URL entry. CMS search is opt-in via
+  `pickerCapabilities`; the host provides results through the bubbling, composed
+  `jigsaw-picker-search` event's synchronous, single-use `respondWith`. The editor
+  displays choices, ignores stale results and does not own asset storage.
 - `services/http.service.ts` and `resource-loader.ts` load same-origin/relative
   resources with shared `requestHeaders`. Explicit contents override URLs; null
   text contents or undefined config clear the override. Editor config is the
@@ -73,6 +85,19 @@ and avoid unnecessary dependencies. Use the existing npm scripts and lockfile.
 - Only show commands that have implementations and applicable configured
   mappings. Temporarily unavailable supported commands may be disabled.
   Context menus and the toolbar must agree on schema eligibility.
+- Configure semantic behavior with roles on node entries, not the removed
+  top-level `mappings` or `table` configuration. Keep the
+  [role reference](../src/jigsaw/readme.md#semantic-node-roles) and demos in
+  sync when changing roles or their dependencies.
+- Insert new structural elements near the caret at a schema-valid boundary,
+  without splitting existing content. A full-block selection may replace the
+  block when safe; preserve inline content and XML metadata, and refuse changes
+  that would lose data or bypass an insertion template. Inline removal unwraps
+  content rather than deleting it. Preserve role-based list shortcuts without
+  triggering them for paste or composition.
+- Table commands must preserve a valid rectangular grid and spanning cells;
+  use row/column and merge/split operations instead of generic cell insertion
+  or deletion. Refuse unsupported structures or destructive edits.
 - Keep JigsawMD's toolbar controls, dialogs, checkbox treatment, Ubuntu interface
   typography and light/dark palette. Scope chrome styles to `jigsaw-xml`; the
   light-DOM editing surface must remain styleable by the host.
@@ -105,7 +130,8 @@ no longer implement it. A native skip is not fallback coverage. CI installs all
 three engines and retains failure screenshots/traces under
 `node_modules/.cache/playwright-results`.
 
-Exercise meaningful editing changes in `recipe/recipe-demo.html` using
+Exercise meaningful editing changes in `demo/recipe/recipe-demo.html` and, when
+relevant, `demo/article/article-demo.html` using
 `npm run serve -- --port <free-port> --strictPort`. Preserve user-owned servers.
 Verify XML save output and undo/redo, not just rendered appearance. For XSLT or
 packaging changes, check native and fallback processors and consume `dist/lib`
