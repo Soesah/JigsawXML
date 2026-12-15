@@ -60,6 +60,7 @@ describe('attribute editing', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="doc"><xs:complexType>
         <xs:attribute name="plain" type="xs:integer"/>
+        <xs:attribute name="positive" type="xs:positiveInteger"/>
         <xs:attribute name="bounded"><xs:simpleType><xs:restriction base="xs:integer">
           <xs:minExclusive value="9007199254740992"/><xs:maxInclusive value="9007199254740995"/>
         </xs:restriction></xs:simpleType></xs:attribute>
@@ -76,6 +77,7 @@ describe('attribute editing', () => {
     const fields = attributeFields(root, config);
     const initial = (name: string) => initialAttributeValue(root, fields.find(field => field.name === name)!);
     expect(initial('plain')).toBe('0');
+    expect(initial('positive')).toBe('1');
     expect(initial('bounded')).toBe('9007199254740993');
     expect(initial('limited')).toBe('9');
     expect(initial('flag')).toBe('true');

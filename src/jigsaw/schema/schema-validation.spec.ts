@@ -81,6 +81,28 @@ describe('document schema validation', () => {
 });
 
 describe('simple types', () => {
+  it('validates positive integers in elements and attributes using exact integer arithmetic', () => {
+    const xsd = schema(`<xs:simpleType name="Positive"><xs:restriction base="xs:positiveInteger">
+      <xs:maxInclusive value="999999999999999999999999"/></xs:restriction></xs:simpleType>
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="value" type="Positive"/>
+      </xs:sequence><xs:attribute name="span" type="xs:positiveInteger" use="required"/></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc span="+002"><value>999999999999999999999999</value></doc>')).not.toThrow();
+    for (const value of ['0', '-1', '1.0', '9999999999999999999999999']) {
+      expect(() => check(xsd, `<doc span="1"><value>${value}</value></doc>`)).toThrow();
+    }
+    expect(() => check(xsd, '<doc span="0"><value>1</value></doc>')).toThrow();
+  });
+
+  it('checks anyURI restrictions with collapsed whitespace without rewriting XML values', () => {
+    const xsd = schema(`<xs:simpleType name="Link"><xs:restriction base="xs:anyURI">
+      <xs:enumeration value="relative path"/></xs:restriction></xs:simpleType>
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="uri" type="Link"/>
+      </xs:sequence><xs:attribute name="href" type="xs:anyURI"/></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc href="../a path"><uri>  relative   path </uri></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc><uri>other</uri></doc>')).toThrow(/enumeration/);
+  });
   it('checks boolean attribute lexical values and rejects unsupported boolean constructs', () => {
     const xsd = schema(`<xs:simpleType name="Flag"><xs:restriction base="xs:boolean"/></xs:simpleType>
       <xs:element name="doc"><xs:complexType>

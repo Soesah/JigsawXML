@@ -454,6 +454,8 @@ export class SchemaParser {
     if (name.namespaceURI === SCHEMA_NAMESPACE_URI) {
       if (name.name === 'string') return { type: SchemaType.String, restrictions: [] };
       if (name.name === 'integer') return { type: SchemaType.Number, restrictions: [] };
+      if (name.name === 'positiveInteger') return { type: SchemaType.Number, restrictions: [{ minInclusive: '1' }] };
+      if (name.name === 'anyURI') return { type: SchemaType.String, restrictions: [], whitespace: 'collapse' };
       if (allowBoolean && name.name === 'boolean') return { type: SchemaType.Boolean, restrictions: [] };
       const attributeTypes: Record<string, SchemaType.Decimal | SchemaType.Float | SchemaType.Duration |
         SchemaType.DateTime | SchemaType.Time | SchemaType.Date> = {
@@ -519,7 +521,7 @@ export class SchemaParser {
         facets[name] = value;
       }
     }
-    return { type: base.type, restrictions: [...base.restrictions, facets] };
+    return { ...base, restrictions: [...base.restrictions, facets] };
   }
 
   private parseAttributeDefinition(el: Element): SchemaAttributeDefinition {
@@ -557,7 +559,7 @@ export class SchemaParser {
     let simpleType: SchemaSimpleType | undefined;
     if (inline) simpleType = this.parseSimpleType(inline, [], true);
     else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI &&
-      ['string', 'integer', 'boolean', 'decimal', 'float', 'duration', 'dateTime', 'time', 'date'].includes(resolvedType.name) ||
+      ['string', 'integer', 'positiveInteger', 'anyURI', 'boolean', 'decimal', 'float', 'duration', 'dateTime', 'time', 'date'].includes(resolvedType.name) ||
       resolvedType?.namespaceURI === this.targetNamespace && this.findNamedType('xs:simpleType', resolvedType.name))) {
       simpleType = this.resolveSimpleType(typeContext, type, [], true);
     } else if (!type) simpleType = { type: SchemaType.String, restrictions: [] };

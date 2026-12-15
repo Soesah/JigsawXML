@@ -4,6 +4,7 @@ export interface SchemaSimpleType {
   type: SchemaType.String | SchemaType.Number | SchemaType.Boolean | SchemaType.Decimal | SchemaType.Float |
     SchemaType.Duration | SchemaType.DateTime | SchemaType.Time | SchemaType.Date;
   restrictions: SchemaValueFacets[];
+  whitespace?: 'collapse';
 }
 
 export interface SchemaValueFacets {
@@ -85,13 +86,15 @@ export function validateSimpleValue(value: string, simpleType: SchemaSimpleType)
   if (extendedError) return extendedError;
   const number = simpleType.type === SchemaType.Number;
   if (simpleType.type === SchemaType.Boolean && parseBooleanValue(value) === undefined) return 'must be a boolean';
-  const normalized = number ? value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : value;
+  const normalize = (text: string) => simpleType.whitespace === 'collapse'
+    ? text.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '') : text;
+  const normalized = number ? value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : normalize(value);
   if (number && !/^[+-]?[0-9]+$/.test(normalized)) return 'must be an integer';
   const numeric = number ? BigInt(normalized) : null;
-  const length = Array.from(value).length;
+  const length = Array.from(normalized).length;
   for (const facets of simpleType.restrictions) {
     if (facets.enumeration && !facets.enumeration.some((candidate) =>
-      number ? BigInt(candidate.trim()) === numeric : candidate === value)) return 'does not match an enumeration value';
+      number ? BigInt(candidate.trim()) === numeric : normalize(candidate) === normalized)) return 'does not match an enumeration value';
     if (facets.length !== undefined && length !== facets.length) return `must have length ${facets.length}`;
     if (facets.minLength !== undefined && length < facets.minLength) return `must have length at least ${facets.minLength}`;
     if (facets.maxLength !== undefined && length > facets.maxLength) return `must have length at most ${facets.maxLength}`;
