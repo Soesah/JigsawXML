@@ -208,6 +208,7 @@ editor.addEventListener('error', (event) => {
 });
 editor.xml = xmlText;
 editor.schema = xsdText;
+editor.schemaIncludes = { 'common.xsd': commonXsdText }; // optional, host supplied
 editor.stylesheet = xslText;
 editor.config = configObject; // optional, defaults to []
 ```
@@ -255,6 +256,15 @@ is still supplied content and is validated, not replaced by a URL. URL getters
 reflect the attributes; content getters expose the original supplied/loaded
 sources, not live edits. `getCurrentXML()` serializes the live model without
 emitting `save`; like `save()`, it throws before readiness.
+
+For XSD `xs:include`, optionally set `schemaIncludes` to an object mapping each
+literal `schemaLocation` to its XML text, including nested includes. No include
+is fetched by the editor. Included schemas must have the same target namespace
+and element/attribute form defaults as the main schema; chameleon includes,
+imports, cycles and more than 100 includes are not supported. Missing resources
+and duplicate declarations fail initialization. The property is copied;
+replace it to change includes or set it to `undefined` to clear it. Changing it
+reinitializes the editor and invalidates pending saves.
 
 `save` is a bubbling, composed `CustomEvent<{ xml: string, revision: number }>`.
 After the host successfully persists that exact snapshot, call
@@ -440,7 +450,7 @@ types are checked for XML Schema 1.0 lexical validity without converting their
 text; facets and configured choices for these types are not supported.
 Supported value facets include enumeration, string length limits and integer
 bounds; local named attribute groups, `simpleContent` extensions and limited restrictions are supported. Other
-unsupported types, facets, DTDs and external schema resources are explicitly rejected. XML
+unsupported types, facets, DTDs and external schema imports are explicitly rejected. XML
 comments, processing instructions and CDATA are retained on save and in history.
 Ambiguous DOM edits or formatting that could discard these nodes are protected;
 single-section CDATA text can be edited. Document types and entity declarations

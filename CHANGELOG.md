@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added explicitly host-supplied same-namespace XSD includes without external fetching.
 - Added same-schema named and nested XSD attribute groups, with schema-checked attribute editing.
 - Added revision-scoped host publication errors with accessible navigation to mapped XML elements.
 - Added schema-checked row and column deletion that adjusts spanning cells and preserves surviving cell content.

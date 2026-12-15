@@ -118,6 +118,27 @@ it('keeps validated picker search capabilities isolated and copied', () => {
   expect(first.pickerCapabilities).toEqual({ link: true, image: false });
 });
 
+it('copies and validates host-supplied schema includes', async () => {
+  const element = document.createElement('jigsaw-xml');
+  const includes = { 'common.xsd': '<schema/>' };
+  element.schemaIncludes = includes;
+  includes['common.xsd'] = 'changed';
+  const copy = element.schemaIncludes as Record<string, string>;
+  copy['common.xsd'] = 'changed again';
+  expect(element.schemaIncludes).toEqual({ 'common.xsd': '<schema/>' });
+  expect(() => Reflect.set(element, 'schemaIncludes', { invalid: 4 })).toThrow(TypeError);
+  const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  document.body.append(element);
+  await ready;
+  expect(Editor).toHaveBeenCalledWith(expect.objectContaining({ schemaIncludes: { 'common.xsd': '<schema/>' } }));
+  const reloaded = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+  element.schemaIncludes = undefined;
+  await reloaded;
+  expect(Editor).toHaveBeenCalledTimes(2);
+  expect(element.schemaIncludes).toEqual({});
+});
+
 it('updates change hooks without reinitializing the editor', async () => {
   const element = document.createElement('jigsaw-xml');
   const hook = { element: { name: 'doc' }, child: { name: 'title' }, apply: () => [] };

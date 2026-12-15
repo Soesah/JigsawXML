@@ -31,6 +31,7 @@ import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-defin
 import { SchemaElement } from './schema/definition/schema-element';
 import { AttributeField, AttributeValue, attributeFields, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
+import { resolveSchemaIncludes } from './schema/schema-includes';
 import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
 import { validateDocument } from './schema/schema-validation';
 import { validateSimpleValue } from './schema/definition/schema-simple-type';
@@ -40,6 +41,7 @@ export interface JigsawDocuments {
   xml: string;
   stylesheet: string;
   schema: string;
+  schemaIncludes?: Readonly<Record<string, string>>;
   config: unknown;
 }
 
@@ -3047,7 +3049,7 @@ export class JigsawEditor extends EventEmitter {
   private async loadDocuments(documents: JigsawDocuments) {
     const xml = parseXMLDocument(documents.xml);
     const xsl = parseXMLDocument(documents.stylesheet);
-    const xsd = parseXMLDocument(documents.schema);
+    const xsd = resolveSchemaIncludes(parseXMLDocument(documents.schema), documents.schemaIncludes);
     await this.initialize(xml, xsl, xsd, documents.config);
   }
 

@@ -5,7 +5,8 @@ type Harness = {
   saves: { xml: string; bubbles: boolean; composed: boolean }[];
   errors: { message: string; phase: string; resource?: string; status?: number }[];
   readyCount: number;
-  mount(overrides?: { xml?: string; schema?: string; stylesheet?: string; config?: unknown }): Promise<'ready' | 'error'>;
+  mount(overrides?: { xml?: string; schema?: string; stylesheet?: string; config?: unknown;
+    schemaIncludes?: Record<string, string> }): Promise<'ready' | 'error'>;
   mountURLs(overrides?: { xmlUrl?: string; schemaUrl?: string; stylesheetUrl?: string; configUrl?: string;
     requestHeaders?: Record<string, string>; xml?: string; config?: unknown }): Promise<'ready' | 'error'>;
 };
@@ -1730,6 +1731,39 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       expect(await save(page)).toBe('<value code="B2">best</value>');
+    });
+
+    test('edits using host-supplied XSD includes without fetching them', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:include schemaLocation="https://external.invalid/common.xsd"/>
+        <xs:element name="value"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+          <xs:attributeGroup ref="common"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>
+      </xs:schema>`;
+      const included = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:attributeGroup name="common"><xs:attribute name="code" type="xs:string" use="required"/></xs:attributeGroup>
+      </xs:schema>`;
+      const stylesheet = '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">' +
+        '<xsl:template match="value"><span><xsl:value-of select="."/></span></xsl:template></xsl:stylesheet>';
+      await mount(page, { xml: '<value code="ok">text</value>', schema, stylesheet, config: [],
+        schemaIncludes: { 'https://external.invalid/common.xsd': included } });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Attributes', exact: true }).locator('input[type="text"]').fill('new');
+      expect(await save(page)).toBe('<value code="new">text</value>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe('<value code="ok">text</value>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe('<value code="new">text</value>');
+    });
+
+    test('reports missing host-supplied includes without exposing their locations', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:include schemaLocation="https://external.invalid/common.xsd?token=secret"/>
+        <xs:element name="value" type="xs:string"/>
+      </xs:schema>`;
+      expect(await page.evaluate(schema => window.harness.mount({ xml: '<value/>', schema, config: [] }), schema)).toBe('error');
+      const errors = await page.evaluate(() => window.harness.errors);
+      expect(errors).toEqual([expect.objectContaining({ phase: 'initialize', message: expect.stringMatching(/not supplied/i) })]);
+      expect(JSON.stringify(errors)).not.toContain('secret');
     });
 
     test('edits attributes declared by nested schema groups with undo and validation', async ({ localPage: page }) => {

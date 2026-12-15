@@ -36,6 +36,7 @@ export class JigsawXML extends HTMLElement {
   private readonly localization = new Localization();
   private hooks: readonly ChangeHook[] = [];
   private pickerSearch: JigsawPickerCapabilities = {};
+  private includedSchemas: Readonly<Record<string, string>> = {};
   private readonly localizedAttributes = new WeakMap<HTMLElement, () => void>();
   private reflectingLocale = false;
   private documents = { xml: '', schema: '', stylesheet: '', config: [] as unknown };
@@ -95,6 +96,15 @@ export class JigsawXML extends HTMLElement {
   }
   get config(): unknown { return this.supplied.has('config') ? this.documents.config : this.loaded.config ?? []; }
   set config(value: unknown) { this.documents.config = value; this.setSupplied('config', value !== undefined); }
+  get schemaIncludes(): Readonly<Record<string, string>> { return { ...this.includedSchemas }; }
+  set schemaIncludes(value: Readonly<Record<string, string>> | undefined) {
+    if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value) ||
+        Object.entries(value).some(([name, text]) => !name || typeof text !== 'string'))) {
+      throw new TypeError('Schema includes must map schema locations to XML strings.');
+    }
+    this.includedSchemas = Object.fromEntries(Object.entries(value ?? {}));
+    this.schedule();
+  }
   get xmlUrl(): string { return this.getAttribute('xml-url') ?? ''; }
   set xmlUrl(value: string | null) { this.setURL('xml-url', value); }
   get schemaUrl(): string { return this.getAttribute('schema-url') ?? ''; }
@@ -150,7 +160,7 @@ export class JigsawXML extends HTMLElement {
   connectedCallback(): void {
     for (const property of ['xml', 'schema', 'stylesheet', 'config', 'xmlUrl', 'schemaUrl',
       'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl', 'locale', 'translations', 'changeHooks',
-      'pickerCapabilities'] as const) {
+      'pickerCapabilities', 'schemaIncludes'] as const) {
       if (Object.prototype.hasOwnProperty.call(this, property)) {
         const value = Reflect.get(this, property);
         Reflect.deleteProperty(this, property);
@@ -298,7 +308,8 @@ export class JigsawXML extends HTMLElement {
           typeof documents.stylesheet !== 'string') {
         throw new TypeError('XML, schema and stylesheet must be strings.');
       }
-      const editor = new JigsawEditor(documents);
+      const editor = new JigsawEditor(Object.keys(this.includedSchemas).length
+        ? { ...documents, schemaIncludes: this.includedSchemas } : documents);
       await editor.ready;
       if (!this.isConnected || generation !== this.generation) return;
       editor.changeHooks = this.hooks;

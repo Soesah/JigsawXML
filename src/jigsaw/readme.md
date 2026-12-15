@@ -682,7 +682,14 @@ The fallback script is loaded only when needed and is approximately 1.46 MB
 editor. Reload the page after correcting a failed polyfill initialization.
 The host can supply XML, XSD, XSL and editor configuration contents or their
 resource URLs. URL loading assumes the resources can be fetched normally;
-external XSD/XSL imports/includes and XSLT `document()` are not implemented.
+External XSD imports, XSL imports/includes and XSLT `document()` are not implemented.
+For XSD includes, the host may set `schemaIncludes` to a map of exact
+`schemaLocation` strings to XSD text. The editor never fetches these resources.
+Nested includes are supported up to 100 distinct resources; cycles, missing
+resources, duplicate declarations, chameleon schemas and differing target
+namespaces or element/attribute form defaults are rejected. Set a new object to
+reinitialize, or `undefined` to clear the map. This does not change the four
+primary XML, schema, stylesheet and config inputs.
 The enrichment stylesheet is bundled with the component and needs no
 host-provided URL.
 
