@@ -16,6 +16,12 @@ body {
   padding: 16px 32px;
 }
 
+.article-container .section .section {
+  margin-inline-start: 1.5em;
+  padding-inline-start: 1em;
+  border-inline-start: 2px solid #d1d9e0;
+}
+
 /* Headings */
 .article-container h1 {
   font-size: 2em;

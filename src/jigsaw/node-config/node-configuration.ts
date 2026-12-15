@@ -37,11 +37,13 @@ export const blockRoles = ['paragraph', 'heading1', 'heading2', 'heading3', 'hea
   'blockquote', 'codeBlock'] as const;
 export const listRoles = ['bulletList', 'orderedList', 'listItem'] as const;
 export const tableRoles = ['table', 'tableHeader', 'tableBody', 'tableRow', 'tableHeaderCell', 'tableCell'] as const;
+export const sectionRoles = ['section', 'sectionHeading'] as const;
 export type InlineRole = typeof inlineRoles[number];
 export type BlockRole = typeof blockRoles[number];
 export type TextEditorRole = InlineRole | BlockRole | typeof listRoles[number];
 export type TableRole = typeof tableRoles[number];
-export type EditorRole = TextEditorRole | TableRole;
+export type SectionRole = typeof sectionRoles[number];
+export type EditorRole = TextEditorRole | TableRole | SectionRole;
 export interface ElementMapping {
   name: string;
   namespaceURI: string | null;
@@ -136,7 +138,7 @@ export class NodeConfiguration {
       return { values: entry.values.map(choice => ({ name: choice.name, value: choice.value })),
         restrictValues: entry.restrictValues ?? true };
     };
-    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles];
+    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles];
     this.config = (nodes as NodeConfig[]).map(entry => {
       if (entry.roles !== undefined) {
         if (!Array.isArray(entry.roles) || !entry.roles.length || !entry.node || entry.node.includes(':') ||
@@ -194,6 +196,17 @@ export class NodeConfiguration {
     }
     if (tableRoles.some(role => this.roles[role]) && !tableRoles.every(role => this.roles[role])) {
       throw new Error('Editor table roles must include table, tableHeader, tableBody, tableRow, tableHeaderCell and tableCell.');
+    }
+    if (sectionRoles.some(role => this.roles[role]) && !sectionRoles.every(role => this.roles[role])) {
+      throw new Error('Editor section roles must include section and sectionHeading.');
+    }
+    if (this.roles.section && this.roles.sectionHeading) {
+      const identities = [this.roles.section, this.roles.sectionHeading, this.roles.paragraph]
+        .filter((role): role is ElementMapping => !!role)
+        .map(role => JSON.stringify([role.name, role.namespaceURI]));
+      if (new Set(identities).size !== identities.length) {
+        throw new Error('Editor section, sectionHeading and paragraph roles must name different elements.');
+      }
     }
   }
 

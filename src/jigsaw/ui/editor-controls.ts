@@ -7,7 +7,7 @@ import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
 import { button, createIcon, helpToggle, node, positionMenu } from './control-dom';
 import './editor-toolbar';
-import { ToolbarAction, tableFailureKey } from './editor-toolbar';
+import { ToolbarAction, sectionFailureKey, tableFailureKey } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
 import logo from '../assets/front-crafter.svg';
 import { valueControl } from './value-control';
@@ -154,6 +154,11 @@ export class EditorControls {
       case 'save': this.editor.save(); break;
       case 'inline': this.editor.applyInline(action.role); break;
       case 'block': this.editor.convertBlock(action.role, context); break;
+      case 'section': {
+        const failure = this.editor.editSection(action.action, context);
+        if (failure) this.editor.emit('editError', this.label(sectionFailureKey[failure]));
+        break;
+      }
       case 'table': {
         const failure = this.editor.editTable(action.action, context, action.rows, action.columns);
         if (failure) this.editor.emit('editError', this.label(tableFailureKey[failure]));
@@ -466,6 +471,41 @@ export class EditorControls {
         const refresh = () => {
           control.textContent = this.label(action);
           control.title = failure ? this.label(tableFailureKey[failure]) : this.label(action);
+        };
+        this.localized.set(control, refresh);
+        refresh();
+        group.append(control);
+      }
+      if (failures.size) {
+        const notice = node('p', undefined, 'jigsaw-table-notice');
+        const refresh = () => { notice.textContent = [...failures].map(key => this.label(key)).join(' '); };
+        this.localized.set(notice, refresh);
+        refresh();
+        group.append(notice);
+      }
+      popup.append(group);
+    }
+    const section = this.editor.sectionContext(model);
+    if (section) {
+      const group = node('section', undefined, 'jigsaw-context-group');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', this.label('section'));
+      this.localized.set(group, () => group.setAttribute('aria-label', this.label('section')));
+      const failures = new Set<TranslationKey>();
+      for (const action of ['indentSection', 'outdentSection'] as const) {
+        const failure = this.editor.sectionFailure(action, section);
+        const control = button(this.label(action), () => {
+          this.restoreSelection();
+          const error = this.editor.editSection(action, section);
+          if (error) this.editor.emit('editError', this.label(sectionFailureKey[error]));
+          this.closePopup();
+        }, true);
+        control.setAttribute('role', 'menuitem');
+        control.disabled = !!failure;
+        if (failure) failures.add(sectionFailureKey[failure]);
+        const refresh = () => {
+          control.textContent = this.label(action);
+          control.title = failure ? this.label(sectionFailureKey[failure]) : this.label(action);
         };
         this.localized.set(control, refresh);
         refresh();

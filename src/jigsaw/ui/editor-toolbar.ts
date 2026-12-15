@@ -1,4 +1,4 @@
-import { JigsawEditor } from '../jigsaw-editor';
+import { JigsawEditor, SectionAction, SectionFailure } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
 import { blockRoles, inlineRoles, BlockRole, InlineRole, TextEditorRole } from '../node-config/node-configuration';
 import { SchemaAttributeUse } from '../schema/definition/schema-definition';
@@ -15,12 +15,16 @@ export type ToolbarAction =
   | { type: 'insert'; target: ComplexNode; name: string }
   | { type: 'delete'; target: ComplexNode }
   | { type: 'table'; action: TableAction; rows?: number; columns?: number }
+  | { type: 'section'; action: SectionAction }
   | { type: 'block'; role: BlockRole | 'bulletList' | 'orderedList' };
 
 export const tableFailureKey: Record<TableFailure, TranslationKey> = {
   context: 'tableContext', spans: 'tableSpans', structure: 'tableStructure',
   schema: 'tableSchema', metadata: 'tableMetadata', boundary: 'tableBoundary',
   attributes: 'tableAttributes', geometry: 'tableGeometry', size: 'tableSizeLimit',
+};
+export const sectionFailureKey: Record<SectionFailure, TranslationKey> = {
+  context: 'sectionContext', boundary: 'sectionBoundary', schema: 'sectionSchema',
 };
 
 export class EditorToolbar extends HTMLElement {
@@ -95,6 +99,15 @@ export class EditorToolbar extends HTMLElement {
       control.dataset.list = role; blocks.append(control);
     }
     if (blocks.childElementCount) this.toolbar.append(blocks);
+    if (editor.nodeConfig.getMapping('section') && editor.nodeConfig.getMapping('sectionHeading')) {
+      const sections = node('div', undefined, 'jigsaw-toolbar-group');
+      for (const action of ['indentSection', 'outdentSection'] as const) {
+        const control = button(this.label(action), () => this.action({ type: 'section', action }), true, action);
+        control.dataset.sectionAction = action;
+        sections.append(control);
+      }
+      this.toolbar.append(sections);
+    }
     const history = node('div', undefined, 'jigsaw-toolbar-group');
     const undo = button(this.label("undo"), () => this.action({ type: 'undo' }), false, 'undo');
     undo.dataset.action = 'undo';
@@ -230,6 +243,14 @@ export class EditorToolbar extends HTMLElement {
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {
+    this.toolbar.querySelectorAll<HTMLButtonElement>('[data-section-action]').forEach(control => {
+      const action = control.dataset.sectionAction as SectionAction;
+      const failure = editor.sectionFailure(action, context);
+      control.disabled = !!failure;
+      control.title = failure ? this.label(sectionFailureKey[failure]) : this.label(action);
+      if (failure) control.setAttribute('aria-description', this.label(sectionFailureKey[failure]));
+      else control.removeAttribute('aria-description');
+    });
     const table = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="table"]');
     if (table) {
       const failures: TableFailure[] = [];

@@ -1,5 +1,84 @@
 import { expect, test } from '@playwright/test';
 
+for (const processor of ['fallback', 'native'] as const) {
+  test(`edits the article section hierarchy using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const heading = page.locator('.jigsaw-content .section > h2').first();
+    await heading.click();
+    await expect(page.getByRole('button', { name: 'Indent section', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Outdent section', exact: true })).toBeDisabled();
+    await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
+    await expect(page.getByRole('button', { name: 'Sectie inspringen', exact: true })).toBeDisabled();
+    await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'en'));
+    await heading.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 6);
+      range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await page.keyboard.press('Enter');
+    await expect(heading).toHaveText('Eerste');
+    const split = page.locator('.jigsaw-content .section > p').first();
+    await expect(split).toHaveText(' hoofdstuk');
+    await expect(split).toBeFocused();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(heading).toHaveText('Eerste hoofdstuk');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(heading).toHaveText('Eerste');
+
+    await page.locator('.jigsaw-content h1').click();
+    const insert = page.locator('details[data-action="insert"]');
+    await insert.locator('summary').click();
+    await insert.getByRole('button', { name: 'Section (Article)', exact: true }).click();
+    const top = page.locator('.jigsaw-content .article-container > .section').last();
+    await expect(top.locator(':scope > h2')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(top.locator(':scope > p')).toHaveCount(2);
+    await expect(top.locator(':scope > p').first()).toBeFocused();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await top.locator(':scope > h2').click();
+    await page.keyboard.insertText('Parent');
+    await top.locator(':scope > p').click();
+    await page.keyboard.press('Enter');
+    const sibling = page.locator('.jigsaw-content .article-container > .section').last();
+    await expect(sibling.locator(':scope > h2')).toBeFocused();
+    await page.keyboard.insertText('Child');
+    const indent = page.getByRole('button', { name: 'Indent section', exact: true });
+    await expect(indent).toBeEnabled();
+    await indent.click();
+    const child = top.locator(':scope > .section');
+    await expect(child.locator(':scope > h2')).toHaveText('Child');
+    await expect(child.locator(':scope > h2')).toBeFocused();
+    await expect(child).toHaveCSS('border-inline-start-width', '2px');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(top.locator(':scope > .section')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(child.locator(':scope > h2')).toHaveText('Child');
+    await child.locator(':scope > h2').click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Document actions' });
+    await menu.getByRole('menuitem', { name: 'Outdent section', exact: true }).click();
+    await expect(top.locator(':scope > .section')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<section><heading>Parent<\/heading><paragraph\/><\/section><section><heading>Child<\/heading><paragraph\/><\/section>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(child.locator(':scope > h2')).toHaveText('Child');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(top.locator(':scope > .section')).toHaveCount(0);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+}
+
 test('toggles a recipe list back to a paragraph with undo and redo', async ({ page }) => {
   await page.goto('/recipe/recipe-demo.html');
   const paragraph = page.locator('.jigsaw-content .description > p').first();
@@ -36,7 +115,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.locator('.jigsaw-content h1').click();
     const insert = page.locator('details[data-action="insert"]');
     await insert.locator('summary').click();
-    await insert.getByRole('button', { name: 'section (Article)', exact: true }).click();
+    await insert.getByRole('button', { name: 'Section (Article)', exact: true }).click();
     const section = page.locator('.jigsaw-content .section').last();
     const heading = section.locator('h2');
     await expect(heading).toBeFocused();

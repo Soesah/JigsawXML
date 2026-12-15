@@ -61,6 +61,17 @@ interface UnlistPlan {
   focus: ComplexNode;
 }
 
+export type SectionAction = 'indentSection' | 'outdentSection';
+export type SectionFailure = 'context' | 'boundary' | 'schema';
+interface SectionMovePlan {
+  action: SectionAction;
+  section: ComplexNode;
+  source: ComplexNode;
+  target: ComplexNode;
+  sourceChildren: ComplexNodes[];
+  targetChildren: ComplexNodes[];
+}
+
 export interface TextSearchOptions {
   /** Defaults to true; false uses JavaScript Unicode case folding, not locale rules. */
   caseSensitive?: boolean;
@@ -207,6 +218,15 @@ export class JigsawEditor extends EventEmitter {
     if (!el.contains(range.startContainer) && range.startContainer !== el) return;
     if (key === KeyUtil.EnterKey) {
       evt.preventDefault();
+      const paragraph = [...node.getPath()].reverse().find(candidate =>
+        this.matchesRole(candidate, 'paragraph') && candidate.parentNode &&
+        this.matchesRole(candidate.parentNode, 'section'));
+      if (paragraph) {
+        if (selection.isCollapsed && node === paragraph && this.matchesRenderedModel(paragraph, el) &&
+            this.insertSectionAfterEmptyParagraph(paragraph)) return;
+        if (!this.hookFailure) this.emit('editError', 'A new section requires the final empty paragraph of a section.');
+        return;
+      }
     }
     let target: Element | null = el;
     while (target) {
@@ -224,6 +244,13 @@ export class JigsawEditor extends EventEmitter {
       if (target.textContent !== this.textValue(candidate)) break;
       if (key === KeyUtil.EnterKey) {
         prefix.setEnd(range.endContainer, range.endOffset);
+        if (this.matchesRole(candidate, 'sectionHeading') && candidate.parentNode &&
+            this.matchesRole(candidate.parentNode, 'section')) {
+          if (selection.isCollapsed && this.matchesRenderedModel(candidate, target) &&
+              this.splitSectionHeading(candidate, offset)) return;
+          if (!this.hookFailure) this.emit('editError', 'This heading cannot be split into a paragraph without changing the document structure.');
+          return;
+        }
         if (this.splitTextNode(candidate, offset, prefix.toString().length) || this.hookFailure) return;
         if (target === el && (this.splitConfiguredItem(candidate, offset, prefix.toString().length) || this.hookFailure)) return;
       } else {
@@ -521,6 +548,32 @@ export class JigsawEditor extends EventEmitter {
     return plan && !this.valueTreeError(plan.parent, plan.children) ? plan : null;
   }
 
+  private matchesRenderedModel(model: ComplexNode, dom: Element): boolean {
+    if (model.hasXMLMetadata) return false;
+    const modelParts: Array<string | ComplexNode> = [];
+    const domParts: Array<string | Element> = [];
+    const append = <T>(parts: Array<string | T>, value: string | T) => {
+      if (typeof value === 'string' && typeof parts[parts.length - 1] === 'string') {
+        parts[parts.length - 1] = (parts[parts.length - 1] as string) + value;
+      } else if (value !== '') parts.push(value);
+    };
+    model.childNodes.forEach((child) => {
+      if (isText(child)) append(modelParts, child.value);
+      else if (isElement(child)) append(modelParts, child);
+    });
+    for (const child of Array.from(dom.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) append(domParts, child.textContent ?? '');
+      else if (child instanceof Element) append(domParts, child);
+      else return false;
+    }
+    return modelParts.length === domParts.length && modelParts.every((part, index) => {
+      const rendered = domParts[index];
+      if (typeof part === 'string') return typeof rendered === 'string' && part === rendered;
+      return rendered instanceof Element && rendered.getAttribute('data-editor-node-id') === part.uuid &&
+        this.matchesRenderedModel(part, rendered);
+    });
+  }
+
   private buildInlinePlan(role: InlineRole): InlinePlan | null {
     const mapping = this.nodeConfig.getMapping(role);
     const selection = document.getSelection();
@@ -545,32 +598,7 @@ export class JigsawEditor extends EventEmitter {
         element.getAttribute('contenteditable') !== 'true') return null;
     const id = element.getAttribute('data-editor-node-id');
     const node = id && this.document.root.getComplexNode(id);
-    const matchesModel = (model: ComplexNode, dom: Element): boolean => {
-      if (model.hasXMLMetadata) return false;
-      const modelParts: Array<string | ComplexNode> = [];
-      const domParts: Array<string | Element> = [];
-      const append = <T>(parts: Array<string | T>, value: string | T) => {
-        if (typeof value === 'string' && typeof parts[parts.length - 1] === 'string') {
-          parts[parts.length - 1] = (parts[parts.length - 1] as string) + value;
-        } else if (value !== '') parts.push(value);
-      };
-      model.childNodes.forEach((child) => {
-        if (isText(child)) append(modelParts, child.value);
-        else if (isElement(child)) append(modelParts, child);
-      });
-      for (const child of Array.from(dom.childNodes)) {
-        if (child.nodeType === Node.TEXT_NODE) append(domParts, child.textContent ?? '');
-        else if (child instanceof Element) append(domParts, child);
-        else return false;
-      }
-      return modelParts.length === domParts.length && modelParts.every((part, index) => {
-        const rendered = domParts[index];
-        if (typeof part === 'string') return typeof rendered === 'string' && part === rendered;
-        return rendered instanceof Element && rendered.getAttribute('data-editor-node-id') === part.uuid &&
-          matchesModel(part, rendered);
-      });
-    };
-    if (!node || !matchesModel(node, element)) return null;
+    if (!node || !this.matchesRenderedModel(node, element)) return null;
     const prefix = range.cloneRange();
     prefix.selectNodeContents(element);
     prefix.setEnd(range.startContainer, range.startOffset);
@@ -590,7 +618,7 @@ export class JigsawEditor extends EventEmitter {
       }
       const parentElement = element.parentElement?.closest('[data-editor-node-id]');
       if (!parentElement || parentElement.getAttribute('data-editor-node-id') !== parent.uuid ||
-          parentElement.getAttribute('contenteditable') !== 'true' || !matchesModel(parent, parentElement)) return null;
+          parentElement.getAttribute('contenteditable') !== 'true' || !this.matchesRenderedModel(parent, parentElement)) return null;
       const tail = this.splitChildren(node, end);
       if (!tail) return null;
       const prefix = new ComplexNode(node.name, null, node.schema, 0, node.namespaceURI);
@@ -995,6 +1023,165 @@ export class JigsawEditor extends EventEmitter {
       if (!(error instanceof Error) || error.name !== 'Error') throw error;
       return false;
     }
+    return true;
+  }
+
+  private matchesRole(node: ComplexNode, role: 'section' | 'sectionHeading' | 'paragraph'): boolean {
+    const mapping = this.nodeConfig?.getMapping(role);
+    return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+  }
+
+  public sectionContext(context: ComplexNode): ComplexNode | null {
+    const current = this.liveNode(context);
+    return current ? [...current.getPath()].reverse().find(node => this.matchesRole(node, 'section')) ?? null : null;
+  }
+
+  private sectionBoundarySafe(nodes: ComplexNodes[], ancestor: ComplexNode): boolean {
+    const preservesSpace = [...ancestor.getPath()].reverse().some(node =>
+      node.attributes.some(attribute => attribute.namespaceURI === 'http://www.w3.org/XML/1998/namespace' &&
+        attribute.name.split(':').pop() === 'space' && attribute.value === 'preserve'));
+    return nodes.every(child => isText(child) && !child.cdata &&
+      (preservesSpace ? child.value === '' : child.value.trim() === ''));
+  }
+
+  private sectionInheritanceSafe(source: ComplexNode, target: ComplexNode, changedAncestor: ComplexNode): boolean {
+    return source.namespaceURI === target.namespaceURI && !changedAncestor.attributes.some(attribute =>
+      attribute.namespaceURI === 'http://www.w3.org/XML/1998/namespace' ||
+      attribute.namespaceURI === 'http://www.w3.org/2000/xmlns/');
+  }
+
+  private stageSectionMove(root: ComplexNode, plan: SectionMovePlan): void {
+    const stage = (node: ComplexNode, children: ComplexNodes[]) => this.stageChildren(root.getComplexNode(node.uuid)!, children);
+    if (plan.action === 'indentSection') {
+      stage(plan.source, plan.sourceChildren);
+      stage(plan.target, plan.targetChildren);
+    } else {
+      stage(plan.target, plan.targetChildren);
+      stage(plan.source, plan.sourceChildren);
+    }
+  }
+
+  private sectionMovePlan(action: SectionAction, context: ComplexNode): SectionMovePlan | SectionFailure {
+    if (this.composing || this.runningHooks) return 'context';
+    const section = this.sectionContext(context);
+    const source = section?.parentNode;
+    if (!section || !source) return 'context';
+    let target: ComplexNode;
+    let targetChildren: ComplexNodes[];
+    if (action === 'indentSection') {
+      const siblings = source.elementChildNodes;
+      const previous = siblings[siblings.indexOf(section) - 1];
+      if (!previous || !this.matchesRole(previous, 'section') ||
+          !this.sectionBoundarySafe(source.childNodes.slice(previous.index + 1, section.index), source) ||
+          !this.sectionInheritanceSafe(source, previous, previous)) return 'boundary';
+      target = previous;
+      targetChildren = [...target.childNodes, section];
+    } else {
+      if (!this.matchesRole(source, 'section') || !source.parentNode ||
+          source.elementChildNodes.at(-1) !== section ||
+          !this.sectionBoundarySafe(source.childNodes.slice(section.index + 1), source) ||
+          !this.sectionInheritanceSafe(source, source.parentNode, source)) return 'boundary';
+      target = source.parentNode;
+      targetChildren = [...target.childNodes];
+      targetChildren.splice(source.index + 1, 0, section);
+    }
+    const sourceChildren = source.childNodes.filter(child => child !== section);
+    if (!source.acceptsChildren(sourceChildren) || !target.acceptsChildren(targetChildren)) return 'schema';
+    const plan: SectionMovePlan = { action, section, source, target, sourceChildren, targetChildren };
+    const root = this.cloneNode(this.document.root, null);
+    this.stageSectionMove(root, plan);
+    return this.validStagedRoot(root) ? plan : 'schema';
+  }
+
+  public sectionFailure(action: SectionAction, context: ComplexNode): SectionFailure | null {
+    const plan = this.sectionMovePlan(action, context);
+    return typeof plan === 'string' ? plan : null;
+  }
+
+  public editSection(action: SectionAction, context: ComplexNode): SectionFailure | null {
+    this.hookFailure = false;
+    const plan = this.sectionMovePlan(action, context);
+    if (typeof plan === 'string') return plan;
+    const selection = this.captureSelection();
+    const focus = [...context.getPath()].reverse().find(node =>
+      node === plan.section || node.parentNode === plan.section) ?? plan.section;
+    const retained = selection && plan.section.getComplexNode(selection.id) ? selection : { id: focus.uuid, offset: 0 };
+    const derived = this.structuralChangeHooks(root => this.stageSectionMove(root, plan));
+    if (!derived) return null;
+    this.recordHistory(this.snapshot());
+    plan.source.setChildNodes(plan.sourceChildren);
+    plan.target.setChildNodes(plan.targetChildren);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedDocument', retained);
+    this.emit('changedFocus', this.document.root.getComplexNode(retained.id) ?? plan.section);
+    return null;
+  }
+
+  private insertSectionAfterEmptyParagraph(paragraph: ComplexNode): boolean {
+    const section = paragraph.parentNode;
+    const parent = section?.parentNode;
+    if (!section || !parent || this.composing || this.runningHooks ||
+        section.elementChildNodes.at(-1) !== paragraph || paragraph.attributes.length ||
+        paragraph.childNodes.some(child => !isText(child) || child.cdata || child.value !== '') ||
+        !this.sectionBoundarySafe(section.childNodes.slice(paragraph.index + 1), section)) return false;
+    const next = this.createInsertionNode(parent, section.schema.name, section.namespaceURI);
+    const heading = next?.elementChildNodes.find(child => this.matchesRole(child, 'sectionHeading'));
+    if (!next || !heading || this.textValue(heading) !== '') return false;
+    const siblings = [...parent.childNodes];
+    siblings.splice(section.index + 1, 0, next);
+    if (!parent.acceptsChildren(siblings)) return false;
+    const remaining = section.childNodes.filter(child => child !== paragraph);
+    const removeEmpty = section.acceptsChildren(remaining);
+    const stage = (root: ComplexNode) => {
+      this.stageChildren(root.getComplexNode(parent.uuid)!, siblings);
+      if (removeEmpty) this.stageChildren(root.getComplexNode(section.uuid)!, remaining);
+    };
+    const root = this.cloneNode(this.document.root, null);
+    stage(root);
+    if (!this.validStagedRoot(root)) return false;
+    const derived = this.structuralChangeHooks(stage);
+    if (!derived) return false;
+    this.recordHistory(this.snapshot());
+    if (removeEmpty) section.setChildNodes(remaining);
+    parent.setChildNodes(siblings);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedDocument', { id: heading.uuid, offset: 0 });
+    this.emit('changedFocus', heading);
+    return true;
+  }
+
+  private splitSectionHeading(heading: ComplexNode, offset: number): boolean {
+    const section = heading.parentNode;
+    const mapping = this.nodeConfig.getMapping('paragraph');
+    if (!section || !mapping || this.composing || this.runningHooks) return false;
+    const parts = this.splitChildren(heading, offset);
+    const paragraph = this.createInsertionNode(section, mapping.name, mapping.namespaceURI);
+    if (!parts || !paragraph || paragraph.childNodes.length || !heading.acceptsChildren(parts[0]) ||
+        !paragraph.acceptsChildren(parts[1]) || this.valueTreeError(heading, parts[0])) return false;
+    paragraph.childNodes = parts[1];
+    if (this.valueTreeError(paragraph)) return false;
+    const children = [...section.childNodes];
+    children.splice(heading.index + 1, 0, paragraph);
+    if (!section.acceptsChildren(children)) return false;
+    const stage = (root: ComplexNode) => {
+      this.stageChildren(root.getComplexNode(section.uuid)!, children);
+      this.stageChildren(root.getComplexNode(heading.uuid)!, parts[0]);
+    };
+    const root = this.cloneNode(this.document.root, null);
+    stage(root);
+    if (!this.validStagedRoot(root)) return false;
+    const derived = this.structuralChangeHooks(stage);
+    if (!derived) return false;
+    this.recordHistory(this.snapshot());
+    heading.setChildNodes(parts[0]);
+    paragraph.setChildNodes(parts[1]);
+    section.setChildNodes(children);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedDocument', { id: paragraph.uuid, offset: 0 });
+    this.emit('changedFocus', paragraph);
     return true;
   }
 

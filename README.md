@@ -22,6 +22,9 @@ Configured tables also offer a size picker and schema-checked row and column
 insertion and deletion. Tables with spanning cells are protected from row/column
 commands; compatible adjacent cells can be merged or split from the context menu.
 Cell alignment is an attribute when supplied by the schema.
+Configured sections support schema-checked indent/outdent, heading-to-paragraph
+splitting, and creating a sibling section from a final empty paragraph. The
+article schema allows nested sections only after their parent's body blocks.
 The toolbar's Insert menu lists schema-valid additions for the current element
 and its ancestors, and is hidden when none are available.
 The Delete menu lists only removable elements in that same context. Toolbar,

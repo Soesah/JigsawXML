@@ -24,6 +24,15 @@ describe('document schema validation', () => {
     expect(() => check(xsd, document.replace('colspan="2"', 'colspan="0"'))).toThrow(/at least 1/);
   });
 
+  it('accepts recursive sections only after all parent body blocks', () => {
+    const xsd = xml(readFileSync('demo/article/article.xsd', 'utf8'));
+    const wrap = (content: string) => `<article><title>T</title><section><heading>A</heading>${content}</section></article>`;
+    const nested = '<section><heading>B</heading><paragraph>B</paragraph><section><heading>C</heading><paragraph>C</paragraph></section></section>';
+    expect(() => check(xsd, wrap(`<paragraph>A</paragraph>${nested}`))).not.toThrow();
+    expect(() => check(xsd, wrap(`<paragraph>A</paragraph>${nested}<paragraph>Too late</paragraph>`))).toThrow();
+    expect(() => check(xsd, wrap(nested))).toThrow();
+  });
+
   it('configures article table metadata for the declared elements and span attributes', () => {
     const schema = new SchemaParser().parse(xml(readFileSync('demo/article/article.xsd', 'utf8')));
     const config = new NodeConfiguration(JSON.parse(readFileSync('demo/article/config.json', 'utf8')));

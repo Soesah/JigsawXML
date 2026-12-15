@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added recursive article sections with node-level section/heading roles, schema-checked indent/outdent, heading-to-paragraph splitting and sibling creation from a final empty paragraph.
 - **Breaking:** Replaced top-level `mappings` and `table` configuration with `roles` on node entries; existing configurations must migrate.
 - Added paragraph-role defaults for required insertion choices and schema-checked, undoable list-to-paragraph toggling; removed the redundant Paragraph block-style option.
 - Added directional, schema-checked cell merging and splitting in the context menu, plus article cell alignment choices.

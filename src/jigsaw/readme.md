@@ -308,6 +308,40 @@ other ambiguous choices remain unavailable. Paragraph is not a block-style
 selector option, and the selector is omitted when no other block roles exist.
 Every operation rechecks current schema constraints and is undoable.
 
+### Section commands
+
+Assign `section` and `sectionHeading` roles to distinct node entries and
+`paragraph` to the basic body element:
+
+```json
+{
+  "nodes": [
+    { "node": "section", "name": "Section", "roles": ["section"] },
+    { "node": "heading", "name": "Heading", "roles": ["sectionHeading"] },
+    { "node": "paragraph", "name": "Paragraph", "roles": ["paragraph"] }
+  ]
+}
+```
+
+The heading and paragraph must be direct children of the section and accepted
+by the schema. Enter in a section heading splits it at the caret into the
+heading and a new paragraph immediately after it. Enter in a section's final,
+empty paragraph creates a following sibling section and focuses its heading.
+The empty paragraph is removed if the schema permits; otherwise it is retained.
+Enter in a non-empty or non-terminal section paragraph is refused.
+Splits that would lose XML metadata, split a Unicode surrogate pair or violate
+schema or configured values are refused without modifying the document.
+
+The toolbar and context menu indent a section under its preceding section
+sibling, or outdent the last nested section to immediately after its parent.
+Outdenting earlier nested siblings is disabled to preserve their order. XML
+metadata or significant whitespace at a move boundary also prevents the move.
+Moves across `xml:*` attributes or namespace declarations on the added or
+removed ancestor are refused to preserve inherited XML context.
+Moves preserve the section subtree and selection, validate the resulting
+document and are one undoable operation. The article schema accepts nested
+sections only after all body blocks; the recipe has no section roles.
+
 ## Editing
 
 In the editing view, unmodified Left/Right move between visible editable

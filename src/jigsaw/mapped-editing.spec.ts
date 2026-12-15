@@ -7,6 +7,7 @@ import { JigsawEditor } from './jigsaw-editor';
 import { NodeConfiguration } from './node-config/node-configuration';
 import { parseXMLDocument } from './util/dom.util';
 import { DOMRenderer } from './renderer/dom-renderer';
+import { validateDocument } from './schema/schema-validation';
 
 const schema = readFileSync(join(process.cwd(), 'demo/recipe/recipe.xsd'), 'utf8');
 const articleSchema = readFileSync(join(process.cwd(), 'demo/article/article.xsd'), 'utf8');
@@ -373,6 +374,246 @@ it('inserts a section with the mapped paragraph choice and focuses its heading',
   expect(xml(editor)).not.toContain('<section><heading/><paragraph/></section>');
   editor.redo();
   expect(xml(editor)).toContain('<section><heading/><paragraph/></section>');
+});
+
+it('indents and outdents sections atomically while preserving descendants and history', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><paragraph>A</paragraph></section>' +
+    '<section><heading>B</heading><paragraph>B <bold>bold</bold><![CDATA[!]]><!--note--></paragraph>' +
+    '<section><heading>Child</heading><paragraph>Inside</paragraph></section></section>' +
+    '<section><heading>C</heading><paragraph>C</paragraph></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const section = editor.document.root.elementChildNodes[2];
+  const content = section.elementChildNodes[1];
+  select(content, 'B <b>bold</b>!', 1, 1);
+  expect(editor.sectionFailure('indentSection', content)).toBeNull();
+  expect(editor.editSection('indentSection', content)).toBeNull();
+  expect(section.parentNode?.elementChildNodes[0].name).toBe('heading');
+  expect(xml(editor)).toContain('<section><heading>A</heading><paragraph>A</paragraph><section><heading>B</heading>');
+  expect(xml(editor)).toContain('<bold>bold</bold><![CDATA[!]]><!--note-->');
+  validateDocument(editor.document.getXML(), editor.document.schema);
+  expect(editor.editSection('outdentSection', content)).toBeNull();
+  expect(section.parentNode).toBe(editor.document.root);
+  expect(xml(editor)).toBe(source);
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>A</paragraph><section><heading>B</heading>');
+  editor.redo();
+  expect(xml(editor)).toBe(source);
+});
+
+it('refuses section moves that cross siblings or XML metadata', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><paragraph>A</paragraph>' +
+    '<section><heading>B</heading><paragraph>B</paragraph></section><section><heading>C</heading><paragraph>C</paragraph></section>' +
+    '</section><!--boundary--><section><heading>D</heading><paragraph>D</paragraph></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const first = editor.document.root.elementChildNodes[1];
+  const nested = first.elementChildNodes[2];
+  const last = editor.document.root.elementChildNodes[2];
+  expect(editor.sectionFailure('indentSection', first)).toBe('boundary');
+  expect(editor.sectionFailure('outdentSection', nested)).toBe('boundary');
+  expect(editor.sectionFailure('indentSection', last)).toBe('boundary');
+  expect(editor.editSection('outdentSection', nested)).toBe('boundary');
+  expect(xml(editor)).toBe(source);
+  expect(editor.canUndo).toBe(false);
+});
+
+it.each([
+  '<section xml:lang="nl"><heading>A</heading><paragraph>A</paragraph></section>',
+  '<section xmlns:p="urn:other"><heading>A</heading><paragraph>A</paragraph></section>',
+])('refuses to change inherited XML context when indenting under %s', previous => {
+  const source = `<article><title>Example</title>${previous}<section><heading>B</heading><paragraph>B</paragraph></section></article>`;
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const section = editor.document.root.elementChildNodes[2];
+  expect(editor.sectionFailure('indentSection', section)).toBe('boundary');
+  expect(editor.editSection('indentSection', section)).toBe('boundary');
+  expect(xml(editor)).toBe(source);
+});
+
+it('refuses to outdent across inherited XML context', () => {
+  const source = '<article><title>Example</title><section xml:lang="nl"><heading>A</heading><paragraph>A</paragraph>' +
+    '<section><heading>B</heading><paragraph>B</paragraph></section></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const nested = editor.document.root.elementChildNodes[1].elementChildNodes[2];
+  expect(editor.sectionFailure('outdentSection', nested)).toBe('boundary');
+  expect(xml(editor)).toBe(source);
+});
+
+it('preserves expanded names while moving namespace-qualified sections', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="t:section" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="section" type="t:Section"/>
+    <xs:complexType name="Section"><xs:sequence><xs:element ref="t:heading"/><xs:element ref="t:p"/>
+      <xs:element ref="t:section" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+    <xs:element name="heading" type="xs:string"/><xs:element name="p" type="xs:string"/>
+  </xs:schema>`;
+  const source = '<t:doc xmlns:t="urn:test"><t:section><t:heading>A</t:heading><t:p>A</t:p></t:section>' +
+    '<t:section><t:heading>B</t:heading><t:p>B</t:p></t:section></t:doc>';
+  const roles = { nodes: [
+    { node: 'section', name: 'Section', namespaceURI: 'urn:test', roles: ['section'] },
+    { node: 'heading', name: 'Heading', namespaceURI: 'urn:test', roles: ['sectionHeading'] },
+    { node: 'p', name: 'P', namespaceURI: 'urn:test', roles: ['paragraph'] },
+  ] };
+  const editor = makeEditor(source, xsd, roles);
+  const section = editor.document.root.elementChildNodes[1];
+  expect(editor.editSection('indentSection', section)).toBeNull();
+  expect(xml(editor)).toContain('<t:p>A</t:p><t:section><t:heading>B</t:heading>');
+  expect(editor.editSection('outdentSection', section)).toBeNull();
+  expect(xml(editor)).toBe(source);
+});
+
+it('creates a sibling section on Enter in a terminal empty paragraph', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><paragraph>Text</paragraph><paragraph/></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[2];
+  const focus = jest.fn();
+  editor.on('changedFocus', focus);
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe('<article><title>Example</title><section><heading>A</heading><paragraph>Text</paragraph></section><section><heading/><paragraph/></section></article>');
+  expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'heading' }) }));
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+  editor.redo();
+  expect(xml(editor)).toContain('<section><heading/><paragraph/></section>');
+});
+
+it('retains the last required empty paragraph when creating a section', () => {
+  const editor = makeEditor('<article><title>Example</title><section><heading>A</heading><paragraph/></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toContain('<section><heading>A</heading><paragraph/></section><section><heading/><paragraph/></section>');
+  validateDocument(editor.document.getXML(), editor.document.schema);
+});
+
+it('refuses section creation when the rendered empty paragraph has unmapped children', () => {
+  const editor = makeEditor('<article><title>Example</title><section><heading>A</heading><paragraph/></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.innerHTML = '<span></span>';
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  const before = xml(editor);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
+});
+
+it.each([
+  ['Heading', 3, 'Hea', 'ding'],
+  ['Heading', 0, '', 'Heading'],
+  ['Heading', 7, 'Heading', ''],
+  ['', 0, '', ''],
+])('splits a section heading %s at offset %i into a paragraph', (value, offset, before, after) => {
+  const source = `<article><title>Example</title><section><heading>${value}</heading><paragraph>Existing</paragraph></section></article>`;
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const heading = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = document.createElement('h2');
+  element.setAttribute('data-editor-node-id', heading.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.textContent = value;
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element.firstChild ?? element, offset); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  const focus = jest.fn();
+  editor.on('changedFocus', focus);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  const section = editor.document.root.elementChildNodes[1];
+  expect(section.elementChildNodes.map(child => child.name)).toEqual(['heading', 'paragraph', 'paragraph']);
+  expect(section.elementChildNodes[0].buildXML(new Document(), false).textContent).toBe(before);
+  expect(section.elementChildNodes[1].buildXML(new Document(), false).textContent).toBe(after);
+  expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'paragraph' }) }));
+  validateDocument(editor.document.getXML(), editor.document.schema);
+  editor.undo();
+  expect(editor.document.root.elementChildNodes[1].elementChildNodes).toHaveLength(2);
+  editor.redo();
+  expect(editor.document.root.elementChildNodes[1].elementChildNodes).toHaveLength(3);
+});
+
+it('splits inline heading markup into the new paragraph without losing it', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="section"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="section"><xs:complexType><xs:sequence><xs:element ref="heading"/><xs:element ref="p" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:complexType name="text" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="bold"/></xs:choice></xs:complexType>
+    <xs:element name="heading" type="text"/><xs:element name="p" type="text"/><xs:element name="bold" type="xs:string"/>
+  </xs:schema>`;
+  const source = '<doc><section><heading>Start <bold>Bold</bold> End</heading><p>Existing</p></section></doc>';
+  const editor = makeEditor(source, xsd, { nodes: [
+    { node: 'section', name: 'Section', roles: ['section'] },
+    { node: 'heading', name: 'Heading', roles: ['sectionHeading'] },
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+  ] });
+  const heading = editor.document.root.firstElementChild.firstElementChild;
+  const element = document.createElement('h2');
+  element.setAttribute('data-editor-node-id', heading.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.innerHTML = 'Start <b>Bold</b> End';
+  element.querySelector('b')!.setAttribute('data-editor-node-id', heading.firstElementChild.uuid);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element.querySelector('b')!.firstChild!, 2); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe('<doc><section><heading>Start <bold>Bo</bold></heading><p><bold>ld</bold> End</p><p>Existing</p></section></doc>');
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+});
+
+it('refuses to split a surrogate pair in a section heading', () => {
+  const editor = makeEditor('<article><title>Example</title><section><heading>A😀B</heading><paragraph>Text</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const heading = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(heading, 'A😀B', 2, 2);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  const before = xml(editor);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
+});
+
+it.each([
+  '<paragraph>Not empty</paragraph>',
+  '<paragraph/><paragraph>Later</paragraph>',
+  '<paragraph/><section><heading>Nested</heading><paragraph>Inside</paragraph></section>',
+])('does not create or split a section on Enter in an ineligible paragraph: %s', content => {
+  const source = `<article><title>Example</title><section><heading>A</heading>${content}</section></article>`;
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.textContent = content.includes('Not empty') ? 'Not empty' : '';
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element.firstChild ?? element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe(source);
+  expect(editor.canUndo).toBe(false);
 });
 
 it.each(['ul', 'ol'] as const)('toggles an article %s into paragraphs without losing inline or XML nodes', listName => {

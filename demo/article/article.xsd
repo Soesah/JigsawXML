@@ -6,24 +6,26 @@
       <xs:sequence>
         <xs:element name="title" type="xs:string"/>
         <xs:element name="intro" type="xs:string" minOccurs="0"/>
-        <xs:element name="section" maxOccurs="unbounded">
-          <xs:complexType>
-            <xs:sequence>
-              <xs:element name="heading" type="xs:string"/>
-              <xs:choice maxOccurs="unbounded">
-                <xs:element ref="paragraph"/>
-                <xs:element ref="pre"/>
-                <xs:element ref="image"/>
-                <xs:element ref="ul"/>
-                <xs:element ref="ol"/>
-                <xs:element ref="table"/>
-              </xs:choice>
-            </xs:sequence>
-          </xs:complexType>
-        </xs:element>
+        <xs:element ref="section" maxOccurs="unbounded"/>
       </xs:sequence>
     </xs:complexType>
   </xs:element>
+
+  <xs:element name="section" type="sectionType"/>
+  <xs:complexType name="sectionType">
+    <xs:sequence>
+      <xs:element name="heading" type="xs:string"/>
+      <xs:choice maxOccurs="unbounded">
+        <xs:element ref="paragraph"/>
+        <xs:element ref="pre"/>
+        <xs:element ref="image"/>
+        <xs:element ref="ul"/>
+        <xs:element ref="ol"/>
+        <xs:element ref="table"/>
+      </xs:choice>
+      <xs:element ref="section" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
 
   <!-- Reusable mixed-content type supporting nested inline styles -->
   <xs:complexType name="inlineContentType" mixed="true">

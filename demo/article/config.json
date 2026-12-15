@@ -15,8 +15,10 @@
     {
       "node": "heading",
       "name": "Heading",
+      "roles": ["sectionHeading"],
       "placeholder": { "en": "Heading", "nl": "Kop" }
     },
+    { "node": "section", "name": "Section", "roles": ["section"] },
     { "node": "paragraph", "name": "Paragraph", "roles": ["paragraph"], "help": "Write text and use inline formatting where appropriate." },
     { "node": "ul", "name": "Bulleted list", "roles": ["bulletList"] },
     { "node": "ol", "name": "Numbered list", "roles": ["orderedList"] },
