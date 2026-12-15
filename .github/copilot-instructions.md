@@ -13,7 +13,7 @@ and avoid unnecessary dependencies. Use the existing npm scripts and lockfile.
   exports the library. Preserve the deprecated `JigsawElement` aliases.
 - `jigsaw-editor.ts` implements model commands and history; `document/` owns XML
   nodes; `schema/` parses supported XSD; `renderer/` maps XSLT output back to model
-  nodes. Use the active `schema/` implementation, not the experimental `schema2/`.
+  nodes. Use the active `schema/` implementation.
 - `ui/editor-controls.ts`, `ui/editor-toolbar.ts` and `ui/editor-breadcrumbs.ts`
   own editor chrome. Keep parsing and editing logic independent of UI elements.
 - Preserve `xml`, `schema`, `stylesheet` and `config` content properties,
