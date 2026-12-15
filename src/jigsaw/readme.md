@@ -193,6 +193,25 @@ combined safely, the split is refused. Insertion and its defaults are one
 undoable change. Focus moves to the first text-editable template element.
 The demo creates an empty `amount` alongside `name` for new ingredients.
 
+### Placeholders
+
+A node entry can specify a visual hint for an empty mapped text-editable element:
+
+```json
+{ "node": "name", "name": "Name",
+  "placeholder": { "en": "e.g. Flour", "nl": "bijv. Bloem" } }
+```
+
+Use a nonempty string for every language or a nonempty object of BCP 47 locale
+tags and nonempty strings. Lookup tries the exact locale, its base language,
+then English; if none exists, no hint is shown. Namespace-specific entries take
+precedence over wildcard node entries. Locale changes update hints immediately.
+
+Hints appear for safely mapped empty elements, including existing and newly
+inserted elements. They disappear during composition and when text is entered,
+and return when emptied. They are visual and exposed as accessible descriptions,
+not editable or selectable XML content, and never enter saved XML or history.
+
 The `config` property can contain the original array of node labels. To opt in
 to text-editor controls, use an object containing that array as `nodes` and a
 `mappings` object. Each mapping names an XSD element by **local name** and,

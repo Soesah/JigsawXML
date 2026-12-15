@@ -67,11 +67,13 @@
   },
   {
     "node": "amount",
-    "name": "Amount"
+    "name": "Amount",
+    "placeholder": { "en": "e.g. 200 g", "nl": "bijv. 200 g" }
   },
   {
     "node": "name",
-    "name": "Name"
+    "name": "Name",
+    "placeholder": { "en": "e.g. Flour", "nl": "bijv. Bloem" }
   },
   {
     "node": "remark",

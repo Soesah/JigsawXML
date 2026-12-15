@@ -96,6 +96,20 @@ jigsaw-xml [data-editor-node-id][contenteditable="true"]:empty { min-inline-size
 jigsaw-xml :is(span, a, b, strong, i, em, u, s, sup, sub, code)[data-editor-node-id][contenteditable="true"]:empty {
   display: inline-block; vertical-align: baseline;
 }
+jigsaw-xml .jigsaw-content [data-editor-node-id][contenteditable="true"][data-jigsaw-placeholder-active] {
+  min-inline-size: 1ch; min-block-size: 1em;
+}
+jigsaw-xml .jigsaw-content :is(span, a, b, strong, i, em, u, s, sup, sub, code)[data-editor-node-id][contenteditable="true"][data-jigsaw-placeholder-active] {
+  display: inline-block; vertical-align: baseline;
+}
+jigsaw-xml .jigsaw-content [data-jigsaw-placeholder-active]::before {
+  content: attr(data-jigsaw-placeholder) / ""; opacity: .5;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+}
+jigsaw-xml .jigsaw-placeholder-descriptions {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; user-select: none; -webkit-user-select: none;
+}
 jigsaw-xml [data-jigsaw-edit-attribute][role="button"] { cursor: pointer; }
 jigsaw-xml .jigsaw-status:not(:empty) { padding: 4px 10px; }
 jigsaw-xml .jigsaw-status { color: var(--muted-text); }
@@ -189,6 +203,7 @@ jigsaw-xml .jigsaw-content button.jigsaw-direct-attribute { cursor: pointer; tex
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"] { text-decoration: underline wavy var(--error); }
 jigsaw-xml .jigsaw-content .jigsaw-direct-attribute[aria-invalid="true"]:focus { outline-color: var(--error); }
 @media (forced-colors: active) {
+  jigsaw-xml .jigsaw-content [data-jigsaw-placeholder-active]::before { color: GrayText; opacity: 1; }
   jigsaw-xml .jigsaw-attribute-panel :is(input[type="text"], select):disabled { color: GrayText; background: Canvas; border-color: GrayText; -webkit-text-fill-color: GrayText; }
   jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence { appearance: auto; -webkit-appearance: auto; display: inline-block; border: revert; background: revert; opacity: 1; }
   jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-field input.jigsaw-attribute-presence:checked { border: revert; background: revert; }

@@ -18,6 +18,7 @@ export interface DOMRendererHandlers {
   directAttribute?: DirectAttributeHandlers;
   locale?: 'en' | 'nl' | (() => 'en' | 'nl');
   registerAttributeLocalization?: (element: HTMLElement, owner: ComplexNode, field: AttributeField, refresh?: () => void) => void;
+  registerPlaceholder?: (element: HTMLElement, node: ComplexNode) => void;
 }
 
 export class DOMRenderer {
@@ -61,11 +62,14 @@ export class DOMRenderer {
         else element.setAttribute(attr.name, attr.value);
       }
       const id = this.nodeId(node);
+      let placeholderNode: ComplexNode | undefined;
       if (id) {
         element.setAttribute('data-editor-node-id', id);
         const editable = counts.get(id) === 1 && this.isContentEditable(id, node);
         element.setAttribute('contenteditable', String(editable));
         if (editable) {
+          const model = this.model.root.getComplexNode(id);
+          if (model && config?.hasNodePlaceholder(model.schema.name, model.namespaceURI)) placeholderNode = model;
           element.setAttribute('tabindex', '0');
           element.addEventListener('keydown', handlers.keydown as EventListener);
           element.addEventListener('input', handlers.input);
@@ -131,6 +135,9 @@ export class DOMRenderer {
           element.appendChild(document.createTextNode(child.textContent ?? ''));
         }
         else if (child.nodeType === Node.ELEMENT_NODE) element.appendChild(renderNode(child as Element));
+      }
+      if (placeholderNode && element instanceof HTMLElement && element.getAttribute('contenteditable') === 'true') {
+        handlers.registerPlaceholder?.(element, placeholderNode);
       }
       return element;
     };

@@ -29,6 +29,11 @@ remain in the panel until corrected and do not change the XML.
 Node configuration can supply labeled value choices, including restrictive
 category selects or advisory suggestions. Existing unlisted values remain
 intact and are clearly marked. See [value configuration](src/jigsaw/readme.md#labeled-values-and-restrictions).
+
+Empty editable elements can show visual-only, localized hints using a node
+configuration `placeholder`, for example `{ "node": "amount", "name": "Amount",
+"placeholder": { "en": "e.g. 200 g", "nl": "bijv. 200 g" } }`. Hints are not
+part of the XML or undo history. See [placeholders](src/jigsaw/readme.md#placeholders).
 It can also provide schema-checked XML insertion templates for new elements;
 see [insertion templates](src/jigsaw/readme.md#insertion-templates).
 Configured element and attribute help expands inline in context menus; attribute
@@ -310,7 +315,8 @@ missing or extra interpolation placeholders are rejected. Exported
 Direction is inferred from common RTL scripts, which a custom catalog
 may override with `direction: 'ltr'` or `'rtl'`.
 
-XML text and host-configured names, choices and help are not translated.
+XML text and host-configured names, choices and help are not translated;
+placeholder locale dictionaries are resolved separately.
 Underlying model diagnostics and public error payloads remain unchanged.
 
 The component renders into its light DOM, rather than a shadow root, so

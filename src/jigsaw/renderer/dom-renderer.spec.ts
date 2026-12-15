@@ -57,6 +57,26 @@ it('does not enable editing for duplicate mappings or transformed text', () => {
     element.getAttribute('contenteditable') === 'false')).toBe(true);
 });
 
+it('registers placeholders only for safe, unique text mappings', () => {
+  const { handlers } = setup();
+  handlers.registerPlaceholder = jest.fn();
+  const config = new NodeConfiguration([{ node: 'b', name: 'Bold', placeholder: 'Hint' }]);
+  const model = new ComplexDocument(parseXMLDocument('<doc id="one"><p>Hello <b>world</b></p></doc>'),
+    parseXMLDocument(schema));
+  const renderer = new DOMRenderer(model);
+  const p = model.root.firstElementChild;
+  const b = p.firstElementChild;
+  renderer.render(parseXMLDocument(`<main><?editor-id ${model.root.uuid}?>
+    <p><?editor-id ${p.uuid}?>Hello <strong><?editor-id ${b.uuid}?>world</strong></p></main>`).documentElement, handlers, config);
+  expect(handlers.registerPlaceholder).toHaveBeenCalledTimes(1);
+  expect(handlers.registerPlaceholder).toHaveBeenCalledWith(expect.any(HTMLElement), b);
+  jest.mocked(handlers.registerPlaceholder).mockClear();
+  renderer.render(parseXMLDocument(`<main><?editor-id ${model.root.uuid}?>
+    <p><?editor-id ${p.uuid}?>Hello <strong><?editor-id ${b.uuid}?>changed</strong></p>
+    <strong><?editor-id ${b.uuid}?>world</strong></main>`).documentElement, handlers, config);
+  expect(handlers.registerPlaceholder).not.toHaveBeenCalled();
+});
+
 it('opens a supported mapped attribute with mouse and keyboard', () => {
   const { root, handlers, render } = setup();
   const output = render(`<main><?editor-id ${root.uuid}?><span data-jigsaw-edit-attribute="id">one</span></main>`);

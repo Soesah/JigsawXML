@@ -10,6 +10,8 @@ import { Localization, TranslationCatalog } from './i18n';
 import { ChangeHook, normalizeChangeHooks } from './change-hook';
 import { installEditableNavigation } from './ui/editable-navigation';
 
+let nextPlaceholderId = 0;
+
 export interface JigsawSaveDetail { xml: string }
 export interface JigsawErrorDetail {
   message: string; error: unknown; phase: 'initialize' | 'render' | 'edit';
@@ -294,6 +296,8 @@ export class JigsawXML extends HTMLElement {
     const controls = this.controls;
     try {
       const renderer = new DOMRenderer(editor.document);
+      const descriptions = document.createElement('div');
+      descriptions.className = 'jigsaw-placeholder-descriptions';
       const element = renderer.render(editor.getXHTML().documentElement, {
         keydown: editor.handleDomEvent.bind(editor),
         input: editor.handleInput.bind(editor),
@@ -301,6 +305,45 @@ export class JigsawXML extends HTMLElement {
         beforeInput: editor.handleBeforeInput.bind(editor),
         compositionStart: editor.handleCompositionStart.bind(editor),
         compositionEnd: editor.handleCompositionEnd.bind(editor),
+        registerPlaceholder: (element, node) => {
+          const description = document.createElement('span');
+          do { description.id = `jigsaw-placeholder-${++nextPlaceholderId}`; }
+          while (document.getElementById(description.id));
+          descriptions.append(description);
+          const originalDescription = element.getAttribute('aria-describedby');
+          let composing = false;
+          const update = () => {
+            const empty = !element.textContent &&
+              Array.from(element.children).every(child => child instanceof HTMLBRElement);
+            element.toggleAttribute('data-jigsaw-placeholder-active',
+              !composing && empty && element.hasAttribute('data-jigsaw-placeholder'));
+          };
+          const refresh = () => {
+            const value = editor.nodeConfig.getNodePlaceholder(node.schema.name, node.namespaceURI, this.locale);
+            if (value) {
+              element.setAttribute('data-jigsaw-placeholder', value);
+              description.textContent = value;
+              element.setAttribute('aria-describedby', [originalDescription, description.id].filter(Boolean).join(' '));
+            } else {
+              element.removeAttribute('data-jigsaw-placeholder');
+              description.textContent = '';
+              if (originalDescription === null) element.removeAttribute('aria-describedby');
+              else element.setAttribute('aria-describedby', originalDescription);
+            }
+            update();
+          };
+          element.addEventListener('compositionstart', () => { composing = true; update(); });
+          element.addEventListener('compositionend', () => { composing = false; queueMicrotask(update); });
+          element.addEventListener('beforeinput', event => {
+            if (event.inputType.startsWith('insert')) {
+              element.removeAttribute('data-jigsaw-placeholder-active');
+              queueMicrotask(update);
+            }
+          });
+          element.addEventListener('input', update);
+          this.localizedAttributes.set(element, refresh);
+          refresh();
+        },
         editAttribute: (node: ComplexNode, field: AttributeField) => controls.openAttributes(node, field),
         attributeLabel: (node, field) => this.localization.text("editName", {
           name: editor.nodeConfig.getAttributePrettyName(node.name, node.namespaceURI, field.name, field.namespaceURI, field.qualifiedName),
@@ -325,6 +368,8 @@ export class JigsawXML extends HTMLElement {
       }, editor.nodeConfig);
       controls.dismissPopup();
       this.content.replaceChildren(element);
+      this.querySelector(':scope > .jigsaw-placeholder-descriptions')?.remove();
+      this.content.after(descriptions);
       this.renderAlert?.remove();
       this.renderAlert = null;
       const language = editor.document.root.attributes.find((attribute) =>

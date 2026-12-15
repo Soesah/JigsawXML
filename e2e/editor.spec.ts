@@ -230,6 +230,71 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(ingredients).toHaveCount(4);
     });
 
+    test('shows localized visual-only hints for empty ingredient fields and history', async ({ localPage: page }) => {
+      const xml = await page.evaluate(async () => (await (await fetch('/jigsaw-demo-recipe.xml')).text())
+        .replace('<name>Onion</name>', '<name/>'));
+      await mount(page, { xml });
+      const ingredients = page.locator('.jigsaw-content li.ingredient');
+      const existing = ingredients.nth(1).locator('.name[contenteditable="true"]');
+      await expect(existing).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await expect(existing).toHaveAccessibleDescription('e.g. Flour');
+      expect(await existing.evaluate(element => getComputedStyle(element, '::before').content)).toContain('e.g. Flour');
+      expect(await existing.evaluate(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const selection = document.getSelection()!;
+        selection.removeAllRanges(); selection.addRange(range);
+        return selection.toString();
+      })).toBe('');
+      expect(await save(page)).not.toContain('e.g. Flour');
+      await existing.dispatchEvent('compositionstart');
+      await expect(existing).not.toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await existing.dispatchEvent('compositionend', { data: '' });
+      await expect(existing).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await existing.click();
+      await page.keyboard.insertText('Salt');
+      await expect(existing).not.toHaveAttribute('data-jigsaw-placeholder-active', '');
+      expect(await save(page)).toContain('<name>Salt</name>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(existing).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(existing).toHaveText('Salt');
+      await selectText(existing, 0, 4);
+      await page.keyboard.press('Backspace');
+      await expect(existing).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      expect(await save(page)).toContain('<name/>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(existing).toHaveText('Salt');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(existing).toHaveAttribute('data-jigsaw-placeholder-active', '');
+
+      await selectText(ingredients.first().locator('.name[contenteditable="true"]'), 0, 0);
+      await page.locator('[data-action="insert"] summary').click();
+      await page.getByRole('button', { name: 'Ingredient (Ingredients)', exact: true }).click();
+      const inserted = ingredients.last();
+      const name = inserted.locator('.name[contenteditable="true"]');
+      const amount = inserted.locator('.amount[contenteditable="true"]');
+      await expect(name).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await expect(amount).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await expect(name).toBeFocused();
+      expect(await name.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(0);
+      expect(await save(page)).toContain('<ingredient><name/><amount/></ingredient>');
+      await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).locale = 'nl-BE'; });
+      await expect(name).toHaveAccessibleDescription('bijv. Bloem');
+      await expect(amount).toHaveAttribute('data-jigsaw-placeholder', 'bijv. 200 g');
+      await page.emulateMedia({ colorScheme: 'dark', forcedColors: 'active' });
+      expect(await name.evaluate(element => getComputedStyle(element, '::before').opacity)).toBe('1');
+      await page.emulateMedia({ colorScheme: 'light', forcedColors: 'none' });
+      await page.keyboard.insertText('Zout');
+      await expect(name).not.toHaveAttribute('data-jigsaw-placeholder-active', '');
+      expect(await save(page)).toContain('<ingredient><name>Zout</name><amount/></ingredient>');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      const split = ingredients.last();
+      await expect(split.locator('.name[contenteditable="true"]')).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await expect(split.locator('.amount[contenteditable="true"]')).toHaveAttribute('data-jigsaw-placeholder-active', '');
+    });
+
     test('navigates editable values and structured items with unmodified cursor keys', async ({ localPage: page }) => {
       await mount(page);
       const before = await save(page);

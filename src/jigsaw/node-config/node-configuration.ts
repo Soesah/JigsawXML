@@ -18,6 +18,7 @@ export interface NodeConfig extends ValueConfiguration {
   help?: string;
   namespaceURI?: string | null;
   insertTemplate?: string | string[];
+  placeholder?: string | Record<string, string>;
   attributes?: AttributeConfig[];
 }
 
@@ -120,7 +121,25 @@ export class NodeConfiguration {
     };
     this.config = (nodes as NodeConfig[]).map(entry => {
       const key = JSON.stringify([entry.node.split(':').pop(), entry.namespaceURI !== undefined, entry.namespaceURI || null]);
-      return { ...entry, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
+      let placeholder: NodeConfig['placeholder'];
+      if (typeof entry.placeholder === 'string') {
+        if (!entry.placeholder.trim()) throw new Error('Editor placeholders must be nonempty strings.');
+        placeholder = entry.placeholder;
+      } else if (entry.placeholder !== undefined) {
+        if (!entry.placeholder || typeof entry.placeholder !== 'object' || Array.isArray(entry.placeholder) ||
+            !Object.keys(entry.placeholder).length) throw new Error('Editor placeholders must be strings or locale dictionaries.');
+        placeholder = {};
+        for (const [tag, value] of Object.entries(entry.placeholder)) {
+          let locale: string;
+          try { locale = Intl.getCanonicalLocales(tag)[0]; }
+          catch { throw new Error('Editor placeholder locale must be a valid language tag.'); }
+          if (!locale || Object.hasOwn(placeholder, locale) || typeof value !== 'string' || !value.trim()) {
+            throw new Error('Editor placeholder locales must have unique nonempty strings.');
+          }
+          placeholder[locale] = value;
+        }
+      }
+      return { ...entry, placeholder, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
         ...attribute, ...options(attribute, `${key}\0${attribute.namespaceURI || ''}\0${attribute.attribute}`),
       })) };
     });
@@ -173,6 +192,18 @@ export class NodeConfiguration {
 
   public getInsertTemplateEntries(): NodeConfig[] {
     return this.config.filter(entry => entry.insertTemplate !== undefined);
+  }
+
+  public hasNodePlaceholder(name: string, namespaceURI: string | null): boolean {
+    return this.matchingNodes(name, namespaceURI).some(entry => entry.placeholder !== undefined);
+  }
+
+  public getNodePlaceholder(name: string, namespaceURI: string | null, locale: string): string | undefined {
+    const placeholder = this.matchingNodes(name, namespaceURI).find(entry => entry.placeholder !== undefined)?.placeholder;
+    if (typeof placeholder === 'string') return placeholder;
+    if (!placeholder) return undefined;
+    const canonical = Intl.getCanonicalLocales(locale)[0];
+    return placeholder[canonical] ?? placeholder[new Intl.Locale(canonical).language] ?? placeholder.en;
   }
 
   public canSplitItem(container: ElementMapping, item: ElementMapping, content: ElementMapping): boolean {

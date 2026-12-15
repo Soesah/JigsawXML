@@ -12,6 +12,27 @@ const valueSchema = () => new ComplexDocument(parseXMLDocument('<doc/>'), parseX
   </xs:schema>`)).schema;
 
 describe('editor mappings', () => {
+  it('resolves localized placeholders by expanded name and copies their values', () => {
+    const translations = { en: 'General', nl: 'Algemeen', 'nl-BE': 'Specifiek' };
+    const config = new NodeConfiguration([
+      { node: 'name', name: 'Name', placeholder: 'Fallback' },
+      { node: 'name', namespaceURI: 'urn:recipe', name: 'Scoped', placeholder: translations },
+    ]);
+    translations.en = 'Changed';
+    expect(config.getNodePlaceholder('p:name', 'urn:recipe', 'nl-be')).toBe('Specifiek');
+    expect(config.getNodePlaceholder('name', 'urn:recipe', 'nl-NL')).toBe('Algemeen');
+    expect(config.getNodePlaceholder('name', 'urn:recipe', 'fr')).toBe('General');
+    expect(config.getNodePlaceholder('name', null, 'nl')).toBe('Fallback');
+    expect(config.hasNodePlaceholder('other', null)).toBe(false);
+    expect(new NodeConfiguration([{ node: 'name', name: 'Name', placeholder: { nl: 'Naam' } }])
+      .getNodePlaceholder('name', null, 'en')).toBeUndefined();
+  });
+
+  it.each(['', {}, [], null, 2, { en: '' }, { 'not_a_locale': 'Text' }, { en: 'A', EN: 'B' }])(
+    'rejects malformed placeholders', placeholder => {
+      expect(() => new NodeConfiguration([{ node: 'name', name: 'Name', placeholder }])).toThrow(/placeholder/i);
+    });
+
   it('compares boolean choices by value and rejects invalid or duplicate choices', () => {
     const schema = new ComplexDocument(parseXMLDocument('<doc flag="1"/>'), parseXMLDocument(
       `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="doc"><xs:complexType>

@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added localized, visual-only placeholders for empty editable elements; demo ingredient names and amounts show hints.
 - Added arrow-key navigation between visible editing fields and structured items, with visual Up/Down movement.
 - Added schema-validated XML insertion templates for new nodes and split items; demo ingredients include an amount.
 - Refresh open attribute fields after host-derived changes and undo/redo while retaining unrelated drafts and focus.
