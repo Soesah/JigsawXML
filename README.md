@@ -32,7 +32,8 @@ selected, inserting a compatible text block or list replaces it without dropping
 its content, subject to schema and metadata checks.
 Rich clipboard HTML can be mapped to configured XML roles, including lists,
 inline formatting and headings in required section wrappers. Unmapped attributes
-are ignored; unsupported structures may be refused to preserve content. See
+are ignored; headings fall back to paragraphs when needed to preserve order,
+and unsupported structures may be refused to preserve content. See
 [rich-text paste](src/jigsaw/readme.md#rich-text-paste).
 The Delete menu lists only removable elements in that same context. Toolbar,
 breadcrumb and right-click deletion actions respect required nodes and minimum

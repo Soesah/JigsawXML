@@ -194,6 +194,47 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(page.locator('#saved-xml')).toHaveValue(/<section><heading>New heading<\/heading><paragraph>Body <bold>bold<\/bold><\/paragraph><ul><li>First<\/li><li>Second<\/li><\/ul><\/section>/);
     await expect(page.locator('#demo-error')).toBeEmpty();
   });
+
+  test(`simplifies a heading when a section cannot fit using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await page.locator('jigsaw-xml').evaluate(async element => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml =
+        '<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph><codeblock>Later</codeblock></section></article>';
+      await ready;
+    });
+    const paragraph = page.locator('.jigsaw-content .section > p').first();
+    await paragraph.click();
+    await paragraph.evaluate(element => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 6); range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+      const data = new DataTransfer();
+      data.setData('text/plain', 'First\nHeading\nBody\nLast');
+      data.setData('text/html', '<p>First</p><div><h2>Heading</h2><p>Body</p><p>Last</p></div>');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      element.dispatchEvent(event);
+    });
+    const paragraphs = page.locator('.jigsaw-content .section > p');
+    await expect(paragraphs).toHaveText(['Before', 'First', 'Heading', 'Body', 'Last', 'After']);
+    await expect(page.locator('.jigsaw-content .section > pre')).toHaveText('Later');
+    await expect(page.locator('.jigsaw-content .section > .section')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(paragraphs).toHaveText(['BeforeAfter']);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(paragraphs).toHaveText(['Before', 'First', 'Heading', 'Body', 'Last', 'After']);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<paragraph>Before<\/paragraph><paragraph>First<\/paragraph><paragraph>Heading<\/paragraph><paragraph>Body<\/paragraph><paragraph>Last<\/paragraph><paragraph>After<\/paragraph><codeblock>Later<\/codeblock>/);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
 }
 
 test('refuses unsupported rich content without fetching resources or changing XML', async ({ page }) => {

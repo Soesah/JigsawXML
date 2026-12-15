@@ -118,19 +118,97 @@ it('creates required body content and nested sections for heading-only rich text
   expect(xml(editor)).toContain('<section><heading>Parent</heading><paragraph/><section><heading>Child</heading><paragraph/></section></section>');
 });
 
-it('retains the document when rich blocks cannot fit the schema at the caret', () => {
-  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph><codeblock>After</codeblock></section></article>',
+it('falls back to paragraphs when a pasted section would put existing content out of schema order', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph><codeblock>Later</codeblock></section></article>',
     articleSchema, articleConfig);
+  const original = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'BeforeAfter', 6, 6);
+  pasteHTML(editor, element, '<p>First</p><div><h2>Heading</h2><p>Body</p><p>Last</p></div>');
+  const expected = '<paragraph>Before</paragraph><paragraph>First</paragraph><paragraph>Heading</paragraph>' +
+    '<paragraph>Body</paragraph><paragraph>Last</paragraph><paragraph>After</paragraph><codeblock>Later</codeblock>';
+  expect(xml(editor)).toContain(expected);
+  editor.undo();
+  expect(xml(editor)).toBe(original);
+  editor.redo();
+  expect(xml(editor)).toContain(expected);
+});
+
+it('preserves existing inline content when simplifying a heading at the start of a block', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading>' +
+    '<paragraph>Before<bold>Inline</bold>After</paragraph><paragraph>Existing</paragraph></section></article>',
+  articleSchema, articleConfig);
+  const original = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Before<strong>Inline</strong>After', 0, 0);
+  pasteHTML(editor, element, '<p>First</p><h2>Heading</h2><p>Body</p>');
+  const expected = '<paragraph>First</paragraph><paragraph>Heading</paragraph><paragraph>Body</paragraph>' +
+    '<paragraph>Before<bold>Inline</bold>After</paragraph><paragraph>Existing</paragraph>';
+  expect(xml(editor)).toContain(expected);
+  editor.undo();
+  expect(xml(editor)).toBe(original);
+  editor.redo();
+  expect(xml(editor)).toContain(expected);
+});
+
+it('preserves a safe outer heading when only a nested heading needs to be simplified', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element name="body"><xs:complexType>
+      <xs:choice maxOccurs="unbounded"><xs:element ref="p"/><xs:element ref="section"/></xs:choice>
+    </xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="p" type="xs:string"/>
+    <xs:element name="section"><xs:complexType><xs:sequence><xs:element name="title" type="xs:string"/>
+      <xs:element ref="p" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+  </xs:schema>`;
+  const mappings = { nodes: [
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+    { node: 'section', name: 'Section', roles: ['section'] },
+    { node: 'title', name: 'Heading', roles: ['sectionHeading'] },
+  ] };
+  const editor = makeEditor('<doc><body><p>Before</p></body></doc>', xsd, mappings);
+  const paragraph = editor.document.root.firstElementChild.firstElementChild;
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<h1>Top</h1><p>A</p><h2>Sub</h2><p>B</p>');
+  expect(xml(editor)).toContain('<p>Before</p><section><title>Top</title><p>A</p><p>Sub</p><p>B</p></section>');
+});
+
+it('finds a valid mixed heading plan when neither preserving nor simplifying every heading fits', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element name="body"><xs:complexType><xs:sequence>
+      <xs:element ref="p" minOccurs="0" maxOccurs="3"/><xs:element ref="section" maxOccurs="2"/>
+    </xs:sequence></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="p" type="xs:string"/>
+    <xs:element name="section"><xs:complexType><xs:sequence><xs:element name="title" type="xs:string"/>
+      <xs:element ref="p" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+  </xs:schema>`;
+  const mappings = { nodes: [
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+    { node: 'section', name: 'Section', roles: ['section'] },
+    { node: 'title', name: 'Heading', roles: ['sectionHeading'] },
+  ] };
+  const editor = makeEditor('<doc><body><p>Before</p><section><title>Existing</title><p>Keep</p></section></body></doc>',
+    xsd, mappings);
+  const paragraph = editor.document.root.firstElementChild.firstElementChild;
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<h1>One</h1><p>A</p><h1>Two</h1><p>B</p>');
+  expect(xml(editor)).toContain('<p>Before</p><p>One</p><p>A</p><section><title>Two</title><p>B</p></section>' +
+    '<section><title>Existing</title><p>Keep</p></section>');
+});
+
+it('refuses rich blocks when neither sections nor paragraphs fit without losing content', () => {
+  const limited = articleSchema.replace('<xs:choice maxOccurs="unbounded">', '<xs:choice maxOccurs="1">');
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    limited, articleConfig);
   const original = xml(editor);
   const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
   const element = select(paragraph, 'Before', 6, 6);
   const error = jest.fn();
   editor.on('editError', error);
-  pasteHTML(editor, element, '<h2>Heading</h2><p>Body</p>');
+  pasteHTML(editor, element, '<p>First</p><h2>Heading</h2><p>Body</p>');
   expect(xml(editor)).toBe(original);
   expect(editor.canUndo).toBe(false);
   expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
-    message: expect.stringContaining('do not fit the schema'),
+    message: expect.stringContaining('schema'),
   }) }));
 });
 

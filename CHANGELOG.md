@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Rich paste falls back to paragraphs for headings that cannot safely form sections at the cursor.
 - Updated warning and error notifications with stronger backgrounds and white text.
 - Rich-text paste ignores unmapped clipboard attributes and styles, handles common word-processor wrappers, and preserves text when inline roles are unavailable.
 - Added schema-checked rich-text paste using configured roles, including required section wrappers, with atomic undo and explicit refusal of unsupported markup.

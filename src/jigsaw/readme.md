@@ -485,7 +485,10 @@ to configured node roles. A heading can create a section and its required
 heading and body when the schema requires that structure. Pasted content is
 validated against the live schema and configured values, and is one undoable
 change. Existing text around the selection is retained when it can be placed
-without losing XML metadata or violating the schema.
+without losing XML metadata or violating the schema. If a heading cannot be
+placed as a heading or section without moving existing content, it is pasted
+as a paragraph where the schema permits. If no safe placement is found, the
+paste is refused without changing the document.
 
 Supported inline HTML includes `b`/`strong`, `i`/`em`, `u`, `s`/`strike`/`del`,
 `code`, `sup`, `sub`, `a`, `span`, `font`, `o:p` and `br`. Bold, italic,

@@ -818,7 +818,8 @@ export class JigsawEditor extends EventEmitter {
         list.setChildNodes(items);
         return list;
       };
-      const buildBlocks = (owner: ComplexNode, index: number, level: number): [ComplexNode[], number] => {
+      const buildBlocks = (owner: ComplexNode, index: number, level: number,
+        flattened: ReadonlySet<number>): [ComplexNode[], number] => {
         const output: ComplexNode[] = [];
         while (index < blocks.length) {
           const block = blocks[index];
@@ -826,11 +827,14 @@ export class JigsawEditor extends EventEmitter {
           const headingLevel = heading && block.kind === 'text' ? Number(block.role.slice(-1)) : 0;
           if (heading && headingLevel <= level) break;
           const headingMapping = heading && block.kind === 'text' ? this.nodeConfig.getMapping(block.role) : undefined;
-          if (heading && block.kind === 'text' &&
+          if (heading && block.kind === 'text' && flattened.has(index)) {
+            output.push(makeText('paragraph', owner, block.children));
+            index++;
+          } else if (heading && block.kind === 'text' &&
               (!headingMapping || !this.mappedNode(headingMapping, owner, current))) {
             const section = mapped('section', owner);
             const title = makeText('sectionHeading', section, block.children);
-            const [body, next] = buildBlocks(section, index + 1, headingLevel);
+            const [body, next] = buildBlocks(section, index + 1, headingLevel, flattened);
             const parts = [title, ...body];
             if (!section.acceptsChildren(parts)) {
               const paragraph = mapped('paragraph', section);
@@ -847,26 +851,81 @@ export class JigsawEditor extends EventEmitter {
         }
         return [output, index];
       };
-      const [inserted, consumed] = buildBlocks(blockParent, 0, 0);
-      if (!inserted.length || consumed !== blocks.length) return fail('the pasted blocks cannot be placed here.');
-      const fragments: ComplexNode[] = [];
       const makeFragment = (parts: ComplexNodes[], retainId: boolean) => {
         const fragment = new ComplexNode(current.name, blockParent, current.schema, 0, current.namespaceURI);
         if (retainId) fragment.uuid = current.uuid;
         fragment.setChildNodes(parts);
         return fragment;
       };
-      if (head[0].length) fragments.push(makeFragment(head[0], true));
-      fragments.push(...inserted);
-      if (tail[1].length) fragments.push(makeFragment(tail[1], !head[0].length));
-      children = [...blockParent.childNodes];
-      children.splice(current.index, 1, ...fragments);
-      if (!blockParent.acceptsChildren(children) && !head[0].length && !tail[1].length && !current.childNodes.length) {
-        children.splice(current.index, 0, current);
+      const plan = (flattened: ReadonlySet<number>) => {
+        const [inserted, consumed] = buildBlocks(blockParent, 0, 0, flattened);
+        if (!inserted.length || consumed !== blocks.length) return fail('the pasted blocks cannot be placed here.');
+        const fragments: ComplexNode[] = [];
+        if (head[0].length) fragments.push(makeFragment(head[0], true));
+        fragments.push(...inserted);
+        if (tail[1].length) fragments.push(makeFragment(tail[1], !head[0].length));
+        const children = [...blockParent.childNodes];
+        children.splice(current.index, 1, ...fragments);
+        if (!blockParent.acceptsChildren(children) && !head[0].length && !tail[1].length && !current.childNodes.length) {
+          children.splice(current.index, 0, current);
+        }
+        if (!blockParent.acceptsChildren(children)) return fail('the pasted blocks do not fit the schema at this position.');
+        const staged = this.cloneNode(this.document.root, null);
+        this.stageChildren(staged.getComplexNode(blockParent.uuid)!, children);
+        if (!this.validStagedRoot(staged)) return fail('the result violates the schema or configured values.');
+        return { children, inserted };
+      };
+      const tryPlan = (flattened: ReadonlySet<number>) => {
+        try { return { result: plan(flattened) }; }
+        catch (error) {
+          if (!(error instanceof RichPasteError)) throw error;
+          return { error };
+        }
+      };
+      const headings = blocks.flatMap((block, index) =>
+        block.kind === 'text' && /^heading[1-6]$/.test(block.role) ? [index] : []);
+      const original = tryPlan(new Set());
+      let chosen = original.result;
+      if (!chosen && headings.length) {
+        let flattened = new Set(headings);
+        chosen = tryPlan(flattened).result;
+        // Each candidate validates the staged document; bound work on large clipboard fragments.
+        const limit = Math.min(64, Math.max(1, Math.floor(50000 / blocks.length)));
+        let attempts = 0;
+        if (!chosen) {
+          const candidates: Array<{ kept: number[]; next: number }> = [{ kept: [], next: 0 }];
+          while (candidates.length && attempts < limit && !chosen) {
+            const candidate = candidates.shift()!;
+            for (let i = candidate.next; i < headings.length && attempts < limit; i++) {
+              const kept = [...candidate.kept, headings[i]];
+              const trial = new Set(headings);
+              kept.forEach(index => trial.delete(index));
+              attempts++;
+              const result = tryPlan(trial).result;
+              if (result) { chosen = result; flattened = trial; break; }
+              candidates.push({ kept, next: i + 1 });
+            }
+          }
+        }
+        if (chosen) {
+          for (const index of headings) {
+            if (!flattened.has(index)) continue;
+            if (attempts >= limit) break;
+            flattened.delete(index);
+            attempts++;
+            const candidate = tryPlan(flattened).result;
+            if (candidate) chosen = candidate;
+            else flattened.add(index);
+          }
+        }
       }
-      if (!blockParent.acceptsChildren(children)) return fail('the pasted blocks do not fit the schema at this position.');
+      if (!chosen) {
+        if (!headings.length) throw original.error;
+        return fail('no safe schema-valid placement was found for the pasted headings.');
+      }
+      children = chosen.children;
       parent = blockParent;
-      const last = inserted[inserted.length - 1];
+      const last = chosen.inserted[chosen.inserted.length - 1];
       const lastEditable = (node: ComplexNode): ComplexNode =>
         node.elementChildNodes.length ? lastEditable(node.elementChildNodes[node.elementChildNodes.length - 1]) : node;
       focus = lastEditable(last);
