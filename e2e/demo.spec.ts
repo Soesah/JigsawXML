@@ -104,6 +104,10 @@ for (const kind of ['paragraphs', 'list items'] as const) {
     const suffix = kind === 'paragraphs' ? ' paragraph' : ' item';
     const expected = `rst${suffix}Last`;
     const drag = async (reverse: boolean) => {
+      // Undo can restore a selection; a click starts a fresh drag instead of dragging selected text.
+      await blocks.nth(1).click();
+      await blocks.first().scrollIntoViewIfNeeded();
+      await expect.poll(() => page.evaluate(() => document.getSelection()?.isCollapsed)).toBe(true);
       const points = await blocks.evaluateAll(elements => elements.map((element, index) => {
         const range = document.createRange();
         range.setStart(element.firstChild!, index ? 4 : 2);
@@ -159,6 +163,7 @@ for (const kind of ['paragraphs', 'list items'] as const) {
 }
 
 test('drags across recipe steps while preserving attributes and XML whitespace', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
   await page.goto('/recipe/recipe-demo.html');
   const editor = page.locator('jigsaw-xml');
   const steps = page.locator('.jigsaw-content li.step');
@@ -172,6 +177,10 @@ test('drags across recipe steps while preserving attributes and XML whitespace',
   };
   const originalWhitespace = await page.evaluate(whitespace, original);
   const drag = async () => {
+    // Scroll both endpoints into view and clear any selection restored by Undo.
+    await steps.nth(1).click();
+    await steps.first().scrollIntoViewIfNeeded();
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.isCollapsed)).toBe(true);
     const points = await steps.evaluateAll(elements => elements.slice(0, 2).map((element, index) => {
       const range = document.createRange();
       range.setStart(element.firstChild!, index ? 6 : 5);
