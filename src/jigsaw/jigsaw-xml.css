@@ -133,6 +133,16 @@ jigsaw-xml .jigsaw-menu-actions, jigsaw-xml .jigsaw-context-menu {
   border: 1px solid var(--border-subtle); border-radius: 6px; box-shadow: 0 4px 12px #0005;
 }
 jigsaw-xml .jigsaw-menu-actions { top: 100%; inset-inline-start: 0; max-width: min(24rem, calc(100vw - 16px)); }
+jigsaw-xml .jigsaw-submenu-trigger::after { content: '›'; margin-inline-start: auto; }
+jigsaw-xml [dir="rtl"] .jigsaw-submenu-trigger::after { content: '‹'; }
+jigsaw-xml .jigsaw-submenu-panel {
+  position: fixed; z-index: 40; display: grid; min-width: 190px; max-width: calc(100vw - 8px);
+  max-height: calc(100vh - 8px); overflow: auto; padding: 4px; color: var(--foreground);
+  background: var(--background); border: 1px solid var(--border-subtle); border-radius: 6px;
+  box-shadow: 0 4px 12px #0005;
+}
+jigsaw-xml .jigsaw-submenu-panel[hidden] { display: none; }
+jigsaw-xml .jigsaw-submenu-panel button { display: flex; align-items: center; width: 100%; text-align: start; }
 jigsaw-xml .jigsaw-table-size, jigsaw-xml .jigsaw-table-notice { margin: 4px; font-size: .85em; }
 jigsaw-xml .jigsaw-table-grid { display: grid; gap: 2px; padding: 4px; width: max-content; }
 jigsaw-xml .jigsaw-table-grid-row { display: grid; grid-template-columns: repeat(12, 16px); gap: 2px; }

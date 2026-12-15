@@ -3,9 +3,12 @@ import { ComplexNode } from '../document/elements/complex-node';
 import { button, helpToggle, node, positionMenu } from './control-dom';
 import { attributePanelTargets } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
+import { TableAction } from '../document/table-edit';
+import { tableFailureKey } from './editor-toolbar';
 
 export type ContextAction =
   | { type: 'attributes' | 'delete'; target: ComplexNode }
+  | { type: 'table'; target: ComplexNode; action: TableAction }
   | { type: 'insert'; target: ComplexNode; name: string };
 
 export function appendContextActions(container: HTMLElement, editor: JigsawEditor, target: ComplexNode,
@@ -114,6 +117,33 @@ export class EditorBreadcrumbs extends HTMLElement {
         this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', { detail, bubbles: true, composed: true }));
         details.open = false;
       }, undefined, () => positionMenu(details), true, translate);
+      const mapping = editor.nodeConfig.getTableMapping();
+      if (mapping) {
+        const is = (target: ComplexNode | null, role: { name: string; namespaceURI: string | null }) =>
+          !!target && target.schema.name === role.name && target.namespaceURI === role.namespaceURI;
+        const row = is(item, mapping.row) ? item : item.parentNode;
+        const part = row?.parentNode ?? null;
+        const inTable = is(row ?? null, mapping.row) &&
+          (is(part, mapping.header) || is(part, mapping.body)) && is(part?.parentNode ?? null, mapping.table);
+        const tableActions = inTable && item === row ? ['addRowBefore', 'addRowAfter', 'deleteRow'] as const
+          : inTable && (is(item, mapping.cell) || is(item, mapping.headerCell))
+            ? ['addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const : [];
+        for (const action of tableActions) {
+          const failure = editor.tableFailure(action, item);
+          const control = button(label(action), () => {
+            this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', {
+              detail: { type: 'table', target: item, action }, bubbles: true, composed: true,
+            }));
+            details.open = false;
+          }, true);
+          control.disabled = !!failure;
+          if (failure) {
+            control.title = label(tableFailureKey[failure]);
+            control.setAttribute('aria-description', control.title);
+          }
+          actions.append(control);
+        }
+      }
       if (!actions.childElementCount) {
         const label = node('span', editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI), 'jigsaw-breadcrumb-label');
         if (index === path.length - 1) label.setAttribute('aria-current', 'location');

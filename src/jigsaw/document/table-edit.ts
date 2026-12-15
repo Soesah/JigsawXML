@@ -8,7 +8,7 @@ import { planCells } from './table-cells';
 
 export type TableAction = 'insert' | 'addRowBefore' | 'addRowAfter' | 'deleteRow' |
   'addColumnBefore' | 'addColumnAfter' | 'deleteColumn' |
-  'mergeLeft' | 'mergeRight' | 'mergeUp' | 'mergeDown' | 'splitCell';
+  'mergeLeft' | 'mergeRight' | 'mergeUp' | 'mergeDown' | 'splitCell' | 'splitRows' | 'splitColumns';
 export type TableFailure = 'context' | 'spans' | 'structure' | 'schema' | 'metadata' | 'boundary' | 'attributes' | 'geometry' | 'size';
 export interface TablePlan {
   changes: Array<{ parent: ComplexNode; children: ComplexNodes[] }>;
@@ -67,7 +67,9 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
   if (!table) return 'context';
   const section = path.find(node => node.parentNode === table);
   const row = section && path.find(node => node.parentNode === section);
-  const cell = row && path.find(node => node.parentNode === row);
+  const cell = row && (path.find(node => node.parentNode === row) ??
+    (context === row && (action.startsWith('addRow') || action === 'deleteRow')
+      ? row.elementChildNodes[0] : undefined));
   if (!section || !row || !cell || !matches(row, mapping.row) ||
       !(matches(section, mapping.header) || matches(section, mapping.body)) ||
       !matches(cell, matches(section, mapping.header) ? mapping.headerCell : mapping.cell)) return 'context';
@@ -88,8 +90,9 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
     current.childNodes.some(child => isText(child) && child.value.trim() !== '')) ||
     allCells.some(current => current.attributes.some(attribute => attribute.namespaceURI !== xmlns &&
       !(attribute.namespaceURI === null && ['rowspan', 'colspan', 'align'].includes(attribute.name))))) return 'structure';
-  if (action.startsWith('merge') || action === 'splitCell') {
-    return planCells(action, sections, section, cell, mapping, create, config);
+  if (action.startsWith('merge') || action.startsWith('split') ||
+      action.startsWith('addRow') || action.startsWith('addColumn')) {
+    return planCells(action, sections, section, row, cell, mapping, create, config);
   }
   if (allCells.some(current => current.attributes.some(attribute => attribute.namespaceURI === null &&
       ['rowspan', 'colspan'].includes(attribute.name) && !/^[+]?0*1$/.test(attribute.value.trim())))) return 'spans';
@@ -98,18 +101,7 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
   if (index < 0) return 'context';
   const changes: TablePlan['changes'] = [];
   let focus: ComplexNode = cell;
-  if (action === 'addRowBefore' || action === 'addRowAfter') {
-    const newRow = create(section, mapping.row);
-    if (!newRow) return 'schema';
-    const cells = row.elementChildNodes.map(() => create(newRow,
-      matches(section, mapping.header) ? mapping.headerCell : mapping.cell));
-    if (cells.some(child => !child) || !newRow.acceptsChildren(cells as ComplexNode[])) return 'schema';
-    newRow.setChildNodes(cells as ComplexNode[]);
-    const children = [...section.childNodes];
-    children.splice(children.indexOf(row) + (action === 'addRowAfter' ? 1 : 0), 0, newRow);
-    changes.push({ parent: section, children });
-    focus = newRow.elementChildNodes[index];
-  } else if (action === 'deleteRow') {
+  if (action === 'deleteRow') {
     if (row.hasXMLMetadata) return 'metadata';
     const siblings = section.elementChildNodes;
     if (siblings.length <= 1) return 'schema';
@@ -117,21 +109,14 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
     focus = target.elementChildNodes[index];
     changes.push({ parent: section, children: section.childNodes.filter(child => child !== row) });
   } else {
-    if (action === 'deleteColumn' && row.elementChildNodes.length <= 1) return 'schema';
+    if (action !== 'deleteColumn') return 'context';
+    if (row.elementChildNodes.length <= 1) return 'schema';
     for (const current of allRows) {
       const original = current.elementChildNodes[index];
-      if (action === 'deleteColumn' && original.hasXMLMetadata) return 'metadata';
+      if (original.hasXMLMetadata) return 'metadata';
       const children = [...current.childNodes];
-      const position = children.indexOf(original);
-      if (action === 'deleteColumn') {
-        children.splice(position, 1);
-        if (current === row) focus = current.elementChildNodes[index + 1] ?? current.elementChildNodes[index - 1];
-      } else {
-        const added = create(current, matches(current.parentNode!, mapping.header) ? mapping.headerCell : mapping.cell);
-        if (!added) return 'schema';
-        children.splice(position + (action === 'addColumnAfter' ? 1 : 0), 0, added);
-        if (current === row) focus = added;
-      }
+      children.splice(children.indexOf(original), 1);
+      if (current === row) focus = current.elementChildNodes[index + 1] ?? current.elementChildNodes[index - 1];
       changes.push({ parent: current, children });
     }
   }

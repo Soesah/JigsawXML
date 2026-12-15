@@ -58,7 +58,7 @@ function grid(section: ComplexNode): Grid | 'size' | 'structure' {
   return { rows, slots, anchors };
 }
 
-export function planCells(action: TableAction, sections: ComplexNode[], section: ComplexNode, cell: ComplexNode,
+export function planCells(action: TableAction, sections: ComplexNode[], section: ComplexNode, row: ComplexNode, cell: ComplexNode,
   mapping: TableMapping, create: (parent: ComplexNode, mapping: ElementMapping) => ComplexNode | null,
   config?: NodeConfiguration): TablePlan | TableFailure {
   const results = sections.map(grid);
@@ -86,6 +86,108 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
     const result = buildAttributes(target, values, config);
     return 'error' in result ? null : result.attributes;
   };
+  const makeCell = (parent: ComplexNode, currentSection: ComplexNode) => {
+    const added = create(parent, same(currentSection, mapping.header) ? mapping.headerCell : mapping.cell);
+    if (!added || added.attributes.some(attribute => attribute.namespaceURI === null &&
+        ['colspan', 'rowspan'].includes(attribute.name))) return null;
+    return added;
+  };
+  if (action === 'addRowBefore' || action === 'addRowAfter') {
+    if (currentGrid.rows.length >= 100) return 'size';
+    const index = currentGrid.rows.indexOf(row) + (action === 'addRowAfter' ? 1 : 0);
+    if (index < 0) return 'context';
+    const newRow = create(section, mapping.row);
+    if (!newRow) return 'schema';
+    const crossing = currentGrid.anchors.filter(anchor => anchor.row < index && anchor.row + anchor.height > index);
+    const attributes: NonNullable<TablePlan['attributes']> = [];
+    for (const anchor of crossing) {
+      const updated = spanAttributes(anchor.cell, anchor.width, anchor.height + 1);
+      if (!updated) return 'schema';
+      attributes.push({ node: anchor.cell, attributes: updated });
+    }
+    const cells: ComplexNode[] = [];
+    for (let column = 0; column < currentGrid.slots[0].length; column++) {
+      if (crossing.some(anchor => column >= anchor.column && column < anchor.column + anchor.width)) continue;
+      const added = makeCell(newRow, section);
+      if (!added) return 'schema';
+      cells.push(added);
+    }
+    if (!cells.length || !newRow.acceptsChildren(cells)) return 'schema';
+    newRow.setChildNodes(cells);
+    const children = [...section.childNodes];
+    children.splice(children.indexOf(row) + (action === 'addRowAfter' ? 1 : 0), 0, newRow);
+    if (!section.acceptsChildren(children)) return 'schema';
+    return { changes: [{ parent: section, children }], attributes, focus: cells[0] };
+  }
+  if (action === 'addColumnBefore' || action === 'addColumnAfter') {
+    const width = currentGrid.slots[0].length;
+    if (width >= 100) return 'size';
+    const column = current.column + (action === 'addColumnAfter' ? current.width : 0);
+    const changes: TablePlan['changes'] = [];
+    const attributes: NonNullable<TablePlan['attributes']> = [];
+    let focus: ComplexNode | undefined;
+    for (let part = 0; part < grids.length; part++) {
+      const grid = grids[part];
+      const crossing = grid.anchors.filter(anchor => anchor.column < column && anchor.column + anchor.width > column);
+      for (const anchor of crossing) {
+        const updated = spanAttributes(anchor.cell, anchor.width + 1, anchor.height);
+        if (!updated) return 'schema';
+        attributes.push({ node: anchor.cell, attributes: updated });
+      }
+      for (let y = 0; y < grid.rows.length; y++) {
+        if (crossing.some(anchor => y >= anchor.row && y < anchor.row + anchor.height)) continue;
+        const currentRow = grid.rows[y];
+        const added = makeCell(currentRow, sections[part]);
+        if (!added) return 'schema';
+        const children = [...currentRow.childNodes];
+        const next = grid.anchors.find(anchor => anchor.row === y && anchor.column >= column);
+        children.splice(next ? children.indexOf(next.cell) : children.length, 0, added);
+        if (!currentRow.acceptsChildren(children)) return 'schema';
+        changes.push({ parent: currentRow, children });
+        if (currentRow === row) focus = added;
+      }
+    }
+    return focus ? { changes, attributes, focus } : 'geometry';
+  }
+  if (action === 'splitRows' || action === 'splitColumns') {
+    const intoRows = action === 'splitRows';
+    const count = intoRows ? current.height : current.width;
+    if (count === 1) return 'boundary';
+    const attributes = spanAttributes(cell, intoRows ? current.width : 1, intoRows ? 1 : current.height);
+    if (!attributes) return 'schema';
+    const changes: TablePlan['changes'] = [];
+    if (intoRows) {
+      for (let y = current.row + 1; y < current.row + current.height; y++) {
+        const target = currentGrid.rows[y];
+        const added = makeCell(target, section);
+        if (!added) return 'schema';
+        const attrs = spanAttributes(added, current.width, 1);
+        if (!attrs) return 'schema';
+        added.setAttributes(attrs);
+        const children = [...target.childNodes];
+        const next = currentGrid.anchors.find(anchor => anchor.row === y &&
+          anchor.column >= current.column + current.width);
+        children.splice(next ? children.indexOf(next.cell) : children.length, 0, added);
+        if (!target.acceptsChildren(children)) return 'schema';
+        changes.push({ parent: target, children });
+      }
+    } else {
+      const target = currentGrid.rows[current.row];
+      const children = [...target.childNodes];
+      let index = children.indexOf(cell) + 1;
+      for (let x = 1; x < current.width; x++) {
+        const added = makeCell(target, section);
+        if (!added) return 'schema';
+        const attrs = spanAttributes(added, 1, current.height);
+        if (!attrs) return 'schema';
+        added.setAttributes(attrs);
+        children.splice(index++, 0, added);
+      }
+      if (!target.acceptsChildren(children)) return 'schema';
+      changes.push({ parent: target, children });
+    }
+    return { changes, attributes: [{ node: cell, attributes }], focus: cell };
+  }
   if (action === 'splitCell') {
     if (current.width === 1 && current.height === 1) return 'boundary';
     if (current.width * current.height - 1 > 1000) return 'size';

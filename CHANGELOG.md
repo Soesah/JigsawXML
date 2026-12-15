@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added table picker, merge and directional split submenus, row/column breadcrumb actions, and schema-checked insertion across spans.
 - Fixed Enter in ordinary section paragraphs to split the paragraph rather than attempting to create a section; Enter in a final empty list item exits into a paragraph when valid.
 - Added recursive article sections with node-level section/heading roles, schema-checked indent/outdent, heading-to-paragraph splitting and sibling creation from a final empty paragraph.
 - **Breaking:** Replaced top-level `mappings` and `table` configuration with `roles` on node entries; existing configurations must migrate.

@@ -5,7 +5,7 @@ import { countDocumentWords } from '../util/word-count';
 import { countBlockNodes } from '../util/block-node-count';
 import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
-import { button, createIcon, helpToggle, node, positionMenu } from './control-dom';
+import { button, createIcon, helpToggle, node, positionMenu, submenu } from './control-dom';
 import './editor-toolbar';
 import { ToolbarAction, sectionFailureKey, tableFailureKey } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
@@ -357,7 +357,10 @@ export class EditorControls {
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     const restoreFocus = this.breadcrumbs.contains(active);
     const target = this.editor.document.root.getComplexNode(action.target.uuid) ?? action.target;
-    if (action.type === 'insert') {
+    if (action.type === 'table') {
+      const error = this.editor.editTable(action.action, target);
+      if (error) this.editor.emit('editError', this.label(tableFailureKey[error]));
+    } else if (action.type === 'insert') {
       if (!this.editor.insertChild(target, action.name) && !this.editor.changeHookFailed) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
     } else if (!this.editor.removeNode(target) && !this.editor.changeHookFailed) {
       this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
@@ -456,8 +459,7 @@ export class EditorControls {
       this.localized.set(group, () => group.setAttribute('aria-label', this.label('table')));
       const failures = new Set<TranslationKey>();
       for (const action of ['addRowBefore', 'addRowAfter', 'deleteRow',
-        'addColumnBefore', 'addColumnAfter', 'deleteColumn',
-        'mergeLeft', 'mergeRight', 'mergeUp', 'mergeDown', 'splitCell'] as const) {
+        'addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const) {
         const failure = this.editor.tableFailure(action, cell);
         const control = button(this.label(action), () => {
           this.restoreSelection();
@@ -475,6 +477,41 @@ export class EditorControls {
         this.localized.set(control, refresh);
         refresh();
         group.append(control);
+      }
+      for (const [label, choices] of [
+        ['mergeCells', ['mergeLeft', 'mergeRight', 'mergeUp', 'mergeDown']],
+        ['splitCell', ['splitRows', 'splitColumns']],
+      ] as const) {
+        const nested = submenu(this.label(label), true);
+        const disabled: boolean[] = [];
+        for (const action of choices) {
+          const failure = this.editor.tableFailure(action, cell);
+          disabled.push(!!failure);
+          const control = button(this.label(action), () => {
+            this.restoreSelection();
+            const error = this.editor.editTable(action, cell);
+            if (error) this.editor.emit('editError', this.label(tableFailureKey[error]));
+            this.closePopup();
+          }, true);
+          control.setAttribute('role', 'menuitem');
+          control.disabled = !!failure;
+          if (failure) failures.add(tableFailureKey[failure]);
+          const refresh = () => {
+            control.textContent = this.label(action);
+            control.title = failure ? this.label(tableFailureKey[failure]) : this.label(action);
+          };
+          this.localized.set(control, refresh);
+          refresh();
+          nested.panel.append(control);
+        }
+        nested.trigger.disabled = disabled.every(Boolean);
+        this.localized.set(nested.trigger, () => {
+          nested.trigger.textContent = this.label(label);
+          nested.trigger.title = this.label(label);
+          nested.trigger.setAttribute('aria-label', this.label(label));
+          nested.panel.setAttribute('aria-label', this.label(label));
+        });
+        group.append(nested.container);
       }
       if (failures.size) {
         const notice = node('p', undefined, 'jigsaw-table-notice');
@@ -627,7 +664,8 @@ export class EditorControls {
     popup.addEventListener('keydown', (event) => {
       onKeydown?.(event);
       if (event.defaultPrevented) return;
-      const buttons = Array.from(popup.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      const buttons = Array.from(popup.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        .filter(control => !control.closest('[hidden]'));
       if (event.key === 'Escape') {
         event.preventDefault(); event.stopPropagation(); this.closePopup(); restore();
       }

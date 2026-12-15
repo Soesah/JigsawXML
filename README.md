@@ -19,8 +19,9 @@ contains it, and lets list buttons turn compatible lists back into paragraphs.
 accepted. Assign their semantic roles to node entries instead; see the
 [editor guide](src/jigsaw/readme.md).
 Configured tables also offer a size picker and schema-checked row and column
-insertion and deletion. Tables with spanning cells are protected from row/column
-commands; compatible adjacent cells can be merged or split from the context menu.
+insertion and deletion. Insertion preserves spanning cells; deletion of rows or
+columns in spanned tables remains unavailable. Compatible adjacent cells can be
+merged or directionally split from the context menu.
 Cell alignment is an attribute when supplied by the schema.
 Configured sections support schema-checked indent/outdent, heading-to-paragraph
 splitting, and creating a sibling section from a final empty paragraph. The

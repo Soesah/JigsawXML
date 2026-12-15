@@ -265,23 +265,28 @@ schemas with separate header and body sections:
 ```
 
 Partial table role sets are rejected. The picker creates 2–12 rows (including one header row) and 1–12 columns; the
-default is 3 by 3. Commands are checked against the live schema and each is
-one undoable edit. They require a rectangular table with one body section,
-at most one header section and at least one row and cell per section. Tables
-with spanning cells, unrecognized structural attributes, insertion templates
-on table elements, or unsupported structure are refused for row/column commands.
+default selection is 3 by 3. The grid opens from the Insert table submenu.
+Commands are checked against the live schema and each is one undoable edit.
+They require a rectangular table with one body section, at most one header
+section and at least one row and cell per section. Inserting a row or column
+extends spans crossing the insertion boundary and creates unspanned cells for
+uncovered positions. Deleting rows or columns in a table with spans is refused.
+Unrecognized structural attributes, insertion templates on table elements, or
+unsupported structure also prevent these operations.
 Deletion also refuses XML comments, processing instructions and CDATA in the
 removed row or cells.
 Generic insertion and deletion of mapped table sections, rows and cells are
 withheld; use the table row/column commands to avoid an irregular grid.
 
-The cell context menu offers directional merging and splitting. Merging uses a
+Row breadcrumb menus offer row actions; cell breadcrumb menus offer column
+actions. The cell context menu offers merge and split direction submenus. Merging uses a
 single adjacent cell in the same header or body section; the cells must have
 matching edges and form a rectangle. Their content is kept in document order,
 without inserting whitespace. Merging is refused if the removed cell has
 non-span attributes, or if schema constraints would be violated. Splitting
-keeps content and attributes in the top-left cell and creates empty cells for
-the other positions. Both operations support existing spans, require a complete
+keeps content and attributes in the top-left cell, splitting into rows or
+columns while preserving the other dimension of a two-dimensional span.
+Both operations support existing spans, require a complete
 rectangular grid of at most 100 rows per section and 100 columns. A split can
 create at most 1,000 cells. Each operation is one undoable edit and neither
 crosses a section boundary. Unsupported or unsafe actions are disabled with

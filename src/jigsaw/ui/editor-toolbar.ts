@@ -3,7 +3,7 @@ import { ComplexNode } from '../document/elements/complex-node';
 import { blockRoles, inlineRoles, BlockRole, InlineRole, TextEditorRole } from '../node-config/node-configuration';
 import { SchemaAttributeUse } from '../schema/definition/schema-definition';
 import { attributePanelTargets } from './attribute-targets';
-import { button, createIcon, node, positionMenu } from './control-dom';
+import { button, createIcon, node, positionMenu, submenu } from './control-dom';
 import logo from '../assets/front-crafter.svg';
 import { Localization, TranslationKey } from '../i18n';
 import { TableAction, TableFailure } from '../document/table-edit';
@@ -130,7 +130,7 @@ export class EditorToolbar extends HTMLElement {
     save.setAttribute('aria-label', this.label("save"));
     save.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
     this.toolbar.append(save);
-    this.toolbar.querySelectorAll<HTMLDetailsElement>('details').forEach((current) => {
+    this.toolbar.querySelectorAll<HTMLDetailsElement>('details.jigsaw-menu').forEach((current) => {
       current.querySelector('summary')?.addEventListener('click', () => {
         if (!current.open) this.toolbar.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((other) => {
           if (other !== current) other.open = false;
@@ -170,9 +170,9 @@ export class EditorToolbar extends HTMLElement {
       menu.open = false;
       this.action({ type: 'table', action, rows, columns });
     };
-    const insert = button(this.label('insertTable'), () => send('insert', 3, 3), true);
-    insert.dataset.tableAction = 'insert';
-    actions.append(insert);
+    const insert = submenu(this.label('insertTable'));
+    insert.trigger.dataset.tableAction = 'insert';
+    actions.append(insert.container);
     const size = node('p', undefined, 'jigsaw-table-size');
     size.setAttribute('aria-live', 'polite');
     const grid = node('div', undefined, 'jigsaw-table-grid');
@@ -213,7 +213,7 @@ export class EditorToolbar extends HTMLElement {
       grid.append(line);
     }
     updateSize(3, 3);
-    actions.append(size, grid);
+    insert.panel.append(size, grid);
     for (const action of ['addRowBefore', 'addRowAfter', 'deleteRow',
       'addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const) {
       const control = button(this.label(action), () => send(action), true);
@@ -224,7 +224,7 @@ export class EditorToolbar extends HTMLElement {
     notice.setAttribute('role', 'status');
     actions.append(notice);
     menu.append(summary, actions);
-    menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
+    menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); else insert.close(); });
     menu.addEventListener('keydown', event => {
       if (event.key === 'Escape' && menu.open) {
         event.preventDefault(); event.stopPropagation();

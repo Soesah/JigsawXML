@@ -20,6 +20,68 @@ export function button(label: string, action: () => void, preserveSelection = fa
   return element;
 }
 
+export function submenu(label: string, menuItem = false) {
+  const container = node('div', undefined, 'jigsaw-submenu');
+  const panel = node('div', undefined, 'jigsaw-submenu-panel');
+  panel.hidden = true;
+  panel.setAttribute('role', menuItem ? 'menu' : 'group');
+  panel.setAttribute('aria-label', label);
+  const trigger = button(label, () => open(true), true);
+  trigger.className = 'jigsaw-submenu-trigger';
+  trigger.setAttribute('aria-label', label);
+  trigger.setAttribute('aria-haspopup', menuItem ? 'menu' : 'true');
+  trigger.setAttribute('aria-expanded', 'false');
+  if (menuItem) trigger.setAttribute('role', 'menuitem');
+  const close = (focus = false) => {
+    panel.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (focus) trigger.focus();
+  };
+  const open = (focus = false) => {
+    if (trigger.disabled) return;
+    container.parentElement?.querySelectorAll<HTMLElement>('.jigsaw-submenu-panel').forEach(other => {
+      if (other !== panel) {
+        other.hidden = true;
+        other.parentElement?.querySelector('.jigsaw-submenu-trigger')?.setAttribute('aria-expanded', 'false');
+      }
+    });
+    panel.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    const anchor = trigger.getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    const rtl = getComputedStyle(trigger).direction === 'rtl';
+    const preferred = rtl ? anchor.left - bounds.width : anchor.right;
+    const alternate = rtl ? anchor.right : anchor.left - bounds.width;
+    const left = preferred < 4 || preferred + bounds.width > window.innerWidth - 4 ? alternate : preferred;
+    panel.style.left = `${Math.max(4, Math.min(left, window.innerWidth - bounds.width - 4))}px`;
+    panel.style.top = `${Math.max(4, Math.min(anchor.top, window.innerHeight - bounds.height - 4))}px`;
+    if (focus) (panel.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]') ??
+      panel.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+  };
+  trigger.addEventListener('pointerenter', () => open());
+  trigger.addEventListener('keydown', event => {
+    const openKey = getComputedStyle(trigger).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    if (event.key === openKey) { event.preventDefault(); event.stopPropagation(); open(true); }
+  });
+  panel.addEventListener('keydown', event => {
+    const closeKey = getComputedStyle(trigger).direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
+    if (event.key === 'Escape' || (menuItem && event.key === closeKey)) {
+      event.preventDefault(); event.stopPropagation(); close(true);
+    } else if (menuItem && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const controls = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      if (!controls.length) return;
+      const root = panel.getRootNode();
+      const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+      const index = controls.indexOf(active as HTMLButtonElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1
+        : event.key === 'ArrowDown' ? (index + 1) % controls.length : (index - 1 + controls.length) % controls.length;
+      event.preventDefault(); event.stopPropagation(); controls[next].focus();
+    }
+  });
+  container.append(trigger, panel);
+  return { container, trigger, panel, close };
+}
+
 let nextHelpId = 0;
 
 export function helpToggle(label: string, text: string, menu = false, onToggle?: () => void) {

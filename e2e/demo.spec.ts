@@ -240,6 +240,49 @@ for (const processor of ['fallback', 'native'] as const) {
 }
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`inserts across spans from table breadcrumbs using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const table = page.locator('.jigsaw-content table').first();
+    const body = table.locator('tbody');
+    await body.locator('tr').first().locator('td').last().click();
+    const breadcrumbs = page.getByRole('navigation', { name: 'Document context' });
+    const rowMenu = breadcrumbs.locator('details').filter({ has: page.locator('summary', { hasText: /^Table Row$/ }) });
+    await rowMenu.locator('summary').click();
+    await expect(rowMenu.getByRole('button', { name: 'Add column after' })).toHaveCount(0);
+    await rowMenu.getByRole('button', { name: 'Add row after' }).click();
+    await expect(body.locator('tr')).toHaveCount(3);
+    await expect(body.locator('tr').first().locator('td').first()).toHaveAttribute('rowspan', '3');
+    await expect(body.locator('tr').nth(1).locator('td')).toHaveCount(2);
+    await expect(body.locator('tr').nth(1).locator('td').first()).not.toHaveAttribute('rowspan');
+    await expect(body.locator('tr').nth(1).locator('td').first()).not.toHaveAttribute('colspan');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(body.locator('tr')).toHaveCount(2);
+    await body.locator('tr').first().locator('td').last().click();
+    const cellMenu = breadcrumbs.locator('details').filter({ has: page.locator('summary', { hasText: /^Table Cell$/ }) });
+    await cellMenu.locator('summary').click();
+    await expect(cellMenu.getByRole('button', { name: 'Add row after' })).toHaveCount(0);
+    await cellMenu.getByRole('button', { name: 'Add column before' }).click();
+    await expect(table.locator('thead th').nth(1)).toHaveAttribute('colspan', '3');
+    await expect(body.locator('tr').first().locator('td')).toHaveCount(4);
+    await expect(body.locator('tr').first().locator('td').nth(2)).not.toHaveAttribute('colspan');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<thcell colspan="3">Samengevoegde Header<\/thcell>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(table.locator('thead th').nth(1)).toHaveAttribute('colspan', '2');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(table.locator('thead th').nth(1)).toHaveAttribute('colspan', '3');
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
   test(`merges, splits and aligns article cells using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
@@ -254,8 +297,14 @@ for (const processor of ['fallback', 'native'] as const) {
     const header = table.locator('thead th').nth(1);
     await table.locator('thead th').first().click({ button: 'right' });
     let menu = page.getByRole('menu', { name: 'Document actions' });
+    const merge = () => menu.getByRole('menuitem', { name: 'Merge cells', exact: true });
+    const split = () => menu.getByRole('menuitem', { name: 'Split cell', exact: true });
+    await merge().focus();
+    await page.keyboard.press('ArrowRight');
     await expect(menu.getByRole('menuitem', { name: 'Merge with cell on the left' })).toBeDisabled();
     await expect(menu.getByRole('menuitem', { name: 'Merge with cell above' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(merge()).toBeFocused();
     await expect(menu.getByText('No adjacent cell is available, or the cell has no span to split.', { exact: false })).toBeVisible();
     await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
     await expect(page.locator('.jigsaw-context-menu').getByRole('menuitem', { name: 'Cel splitsen' })).toBeVisible();
@@ -263,7 +312,10 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.keyboard.press('Escape');
     await header.click({ button: 'right' });
     menu = page.getByRole('menu', { name: 'Document actions' });
-    await menu.getByRole('menuitem', { name: 'Split cell' }).click();
+    await split().click();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: 'Split into columns' })).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(table.locator('thead th')).toHaveCount(3);
     await expect(header).toHaveText('Samengevoegde Header');
     await expect(header).not.toHaveAttribute('colspan');
@@ -273,6 +325,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(table.locator('thead th')).toHaveCount(3);
     await header.click({ button: 'right' });
     menu = page.getByRole('menu', { name: 'Document actions' });
+    await merge().click();
     await menu.getByRole('menuitem', { name: 'Merge with cell on the right' }).click();
     await expect(header).toHaveAttribute('colspan', '2');
     await expect(header).toHaveText('Samengevoegde Header');
@@ -283,11 +336,13 @@ for (const processor of ['fallback', 'native'] as const) {
     const bodyCell = table.locator('tbody td').first();
     await bodyCell.click({ button: 'right' });
     menu = page.getByRole('menu', { name: 'Document actions' });
-    await menu.getByRole('menuitem', { name: 'Split cell' }).click();
+    await split().click();
+    await menu.getByRole('menuitem', { name: 'Split into rows' }).click();
     await expect(bodyCell).not.toHaveAttribute('rowspan');
     await expect(table.locator('tbody tr').nth(1).locator('td')).toHaveCount(3);
     await bodyCell.click({ button: 'right' });
     menu = page.getByRole('menu', { name: 'Document actions' });
+    await merge().click();
     await menu.getByRole('menuitem', { name: 'Merge with cell below' }).click();
     await expect(bodyCell).toHaveAttribute('rowspan', '2');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -338,13 +393,18 @@ for (const processor of ['fallback', 'native'] as const) {
     const oldCell = page.locator('.jigsaw-content tbody td').first();
     await oldCell.click();
     await summary.click();
-    await expect(tableMenu.getByText('Row and column commands are unavailable for tables with spanning cells.')).toBeVisible();
+    await expect(tableMenu.getByText('Deleting rows or columns is unavailable for tables with spanning cells.')).toBeVisible();
     await expect(tableMenu.getByRole('button', { name: 'Delete row' })).toBeDisabled();
+    await expect(tableMenu.getByRole('button', { name: 'Add row after' })).toBeEnabled();
     await summary.click();
     await page.locator('.jigsaw-content h2').first().click();
     await summary.click();
     const selected = tableMenu.getByRole('gridcell', { name: 'Table size: 3 rows by 3 columns' });
-    await selected.focus();
+    await expect(selected).toBeHidden();
+    const insertTable = tableMenu.getByRole('button', { name: 'Insert table', exact: true });
+    await insertTable.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(selected).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Enter');
@@ -440,6 +500,7 @@ for (const processor of ['fallback', 'native'] as const) {
       selection.addRange(range);
     });
     await summary.click();
+    await tableMenu.getByRole('button', { name: 'Insert table', exact: true }).click();
     const pointerChoice = tableMenu.getByRole('gridcell', { name: 'Table size: 4 rows by 1 columns' });
     await pointerChoice.hover();
     await expect(tableMenu.locator('.jigsaw-table-size')).toHaveText('Table size: 4 rows by 1 columns');

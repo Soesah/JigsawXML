@@ -52,16 +52,121 @@ describe('table operations', () => {
     expect(editor.editTable('addRowAfter', cell)).toBe('context');
   });
 
-  it('refuses spanned tables and never alters the XML', () => {
+  it('refuses deletion from spanned tables without altering the XML', () => {
     const { editor, document } = setup();
     const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
     const table = section.elementChildNodes.find(node => node.name === 'table')!;
     const cell = table.elementChildNodes[1].firstElementChild.firstElementChild;
     const original = serialize(document);
-    expect(editor.editTable('addColumnAfter', cell)).toBe('spans');
     expect(editor.editTable('deleteRow', cell)).toBe('spans');
+    expect(editor.editTable('deleteColumn', cell)).toBe('spans');
     expect(serialize(document)).toBe(original);
     expect(editor.canUndo).toBe(false);
+  });
+
+  it('inserts a row across a rowspan with unit cells and preserves coverage', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell><thcell>C</thcell></row></thead>
+      <tbody><row><cell colspan="2" rowspan="2">Keep</cell><cell>One</cell></row>
+      <row><cell>Two</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const table = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!;
+    const body = table.elementChildNodes[1];
+    const merged = body.firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('addRowAfter', merged)).toBeNull();
+    expect(merged.attributes.find(attribute => attribute.name === 'rowspan')?.value).toBe('3');
+    expect(body.elementChildNodes).toHaveLength(3);
+    expect(body.elementChildNodes[1].elementChildNodes).toHaveLength(1);
+    expect(body.elementChildNodes[1].firstElementChild.attributes).toHaveLength(0);
+    expect(serialize(document)).toContain('>Keep</cell>');
+    validateDocument(document.getXML(), document.schema);
+    const result = serialize(document);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(result);
+  });
+
+  it('inserts a column through a two-dimensional span without adding spanned cells', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell><thcell>C</thcell></row></thead>
+      <tbody><row><cell colspan="2" rowspan="2">Keep</cell><cell>One</cell></row>
+      <row><cell>Two</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const table = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!;
+    const header = table.firstElementChild.firstElementChild;
+    const body = table.elementChildNodes[1];
+    const merged = body.firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('addColumnBefore', header.elementChildNodes[1])).toBeNull();
+    expect(header.elementChildNodes).toHaveLength(4);
+    expect(header.elementChildNodes[1].attributes).toHaveLength(0);
+    expect(merged.attributes.find(attribute => attribute.name === 'colspan')?.value).toBe('3');
+    expect(merged.attributes.find(attribute => attribute.name === 'rowspan')?.value).toBe('2');
+    expect(body.elementChildNodes.map(row => row.elementChildNodes.length)).toEqual([2, 1]);
+    validateDocument(document.getXML(), document.schema);
+    const result = serialize(document);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(result);
+  });
+
+  it('refuses insertion when a crossing span is read-only', () => {
+    const { editor, document } = setup();
+    const config = JSON.parse(fixture('config.json'));
+    config.nodes.find((entry: { node: string }) => entry.node === 'cell').attributes
+      .find((entry: { attribute: string }) => entry.attribute === 'rowspan').readOnly = true;
+    editor.nodeConfig = new NodeConfiguration(config);
+    const table = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!;
+    const cell = table.elementChildNodes[1].firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('addRowAfter', cell)).toBe('schema');
+    expect(serialize(document)).toBe(original);
+    expect(editor.canUndo).toBe(false);
+  });
+
+  it('inserts plain cells in every uncovered row when columns are added alongside a rowspan', () => {
+    const { editor, document } = setup();
+    const table = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!;
+    const body = table.elementChildNodes[1];
+    const spanned = body.firstElementChild.firstElementChild;
+    expect(editor.editTable('addColumnAfter', spanned)).toBeNull();
+    expect(spanned.attributes.find(attribute => attribute.name === 'rowspan')?.value).toBe('2');
+    for (const row of body.elementChildNodes) {
+      expect(row.elementChildNodes.find(cell => cell.childNodes.length === 0)?.attributes).toHaveLength(0);
+    }
+    validateDocument(document.getXML(), document.schema);
+  });
+
+  it.each(['splitRows', 'splitColumns'] as const)('splits a two-dimensional span by %s while preserving the other dimension', action => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell><thcell>C</thcell></row></thead>
+      <tbody><row><cell colspan="2" rowspan="2"><bold>Keep</bold></cell><cell>One</cell></row>
+      <row><cell>Two</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const body = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!.elementChildNodes[1];
+    const cell = body.firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable(action, cell)).toBeNull();
+    const result = serialize(document);
+    if (action === 'splitRows') {
+      expect(result).toContain('<cell colspan="2"><bold>Keep</bold></cell>');
+      expect(body.elementChildNodes[1].firstElementChild.attributes.find(attribute => attribute.name === 'colspan')?.value).toBe('2');
+    } else {
+      expect(result).toContain('<cell rowspan="2"><bold>Keep</bold></cell><cell rowspan="2"/>');
+    }
+    validateDocument(document.getXML(), document.schema);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(result);
   });
 
   it('protects the last body row and column and validates picker bounds', () => {
