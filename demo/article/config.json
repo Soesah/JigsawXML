@@ -58,7 +58,10 @@
       "help": "Label a column or group of columns.",
       "attributes": [
         { "attribute": "colspan", "name": "Column span", "help": "Enter the number of columns spanned, at least 1." },
-        { "attribute": "rowspan", "name": "Row span", "help": "Enter the number of rows spanned, at least 1." }
+        { "attribute": "rowspan", "name": "Row span", "help": "Enter the number of rows spanned, at least 1." },
+        { "attribute": "align", "name": "Alignment", "help": "Choose the cell text alignment.", "values": [
+          { "name": "Left", "value": "left" }, { "name": "Center", "value": "center" }, { "name": "Right", "value": "right" }
+        ] }
       ]
     },
     {
@@ -67,7 +70,10 @@
       "help": "Enter the data for this cell.",
       "attributes": [
         { "attribute": "colspan", "name": "Column span", "help": "Enter the number of columns spanned, at least 1." },
-        { "attribute": "rowspan", "name": "Row span", "help": "Enter the number of rows spanned, at least 1." }
+        { "attribute": "rowspan", "name": "Row span", "help": "Enter the number of rows spanned, at least 1." },
+        { "attribute": "align", "name": "Alignment", "help": "Choose the cell text alignment.", "values": [
+          { "name": "Left", "value": "left" }, { "name": "Center", "value": "center" }, { "name": "Right", "value": "right" }
+        ] }
       ]
     }
   ]

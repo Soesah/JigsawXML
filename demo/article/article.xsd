@@ -74,6 +74,15 @@
       <xs:extension base="inlineContentType">
         <xs:attribute name="colspan" type="xs:positiveInteger" use="optional"/>
         <xs:attribute name="rowspan" type="xs:positiveInteger" use="optional"/>
+        <xs:attribute name="align" use="optional">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="left"/>
+              <xs:enumeration value="center"/>
+              <xs:enumeration value="right"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
       </xs:extension>
     </xs:complexContent>
   </xs:complexType>

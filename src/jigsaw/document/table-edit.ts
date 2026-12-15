@@ -2,22 +2,27 @@ import { ComplexNode, ComplexNodes } from './elements/complex-node';
 import { isElement, isText } from './elements/complex-node-base';
 import { ElementMapping, TableMapping } from '../node-config/node-configuration';
 import { insertionIndex } from './insertable-nodes';
+import { ComplexAttribute } from './elements/complex-attribute';
+import { NodeConfiguration } from '../node-config/node-configuration';
+import { planCells } from './table-cells';
 
 export type TableAction = 'insert' | 'addRowBefore' | 'addRowAfter' | 'deleteRow' |
-  'addColumnBefore' | 'addColumnAfter' | 'deleteColumn';
-export type TableFailure = 'context' | 'spans' | 'structure' | 'schema' | 'metadata';
+  'addColumnBefore' | 'addColumnAfter' | 'deleteColumn' |
+  'mergeLeft' | 'mergeRight' | 'mergeUp' | 'mergeDown' | 'splitCell';
+export type TableFailure = 'context' | 'spans' | 'structure' | 'schema' | 'metadata' | 'boundary' | 'attributes' | 'geometry' | 'size';
 export interface TablePlan {
   changes: Array<{ parent: ComplexNode; children: ComplexNodes[] }>;
+  attributes?: Array<{ node: ComplexNode; attributes: ComplexAttribute[] }>;
   focus: ComplexNode;
 }
 
 const matches = (node: ComplexNode, mapping: ElementMapping): boolean =>
   node.name.split(':').pop() === mapping.name && node.namespaceURI === mapping.namespaceURI;
 
-/** Plans only rectangular, unspanned tables. No live node is mutated during planning. */
+/** Plans table changes without mutating live nodes. */
 export function planTable(action: TableAction, context: ComplexNode, mapping: TableMapping,
   create: (parent: ComplexNode, mapping: ElementMapping) => ComplexNode | null,
-  rows = 3, columns = 3): TablePlan | TableFailure {
+  rows = 3, columns = 3, config?: NodeConfiguration): TablePlan | TableFailure {
   if (action === 'insert') {
     if (!Number.isInteger(rows) || rows < 2 || rows > 12 ||
         !Number.isInteger(columns) || columns < 1 || columns > 12) return 'schema';
@@ -82,7 +87,10 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
     current.attributes.some(attribute => attribute.namespaceURI !== xmlns) ||
     current.childNodes.some(child => isText(child) && child.value.trim() !== '')) ||
     allCells.some(current => current.attributes.some(attribute => attribute.namespaceURI !== xmlns &&
-      !(attribute.namespaceURI === null && ['rowspan', 'colspan'].includes(attribute.name))))) return 'structure';
+      !(attribute.namespaceURI === null && ['rowspan', 'colspan', 'align'].includes(attribute.name))))) return 'structure';
+  if (action.startsWith('merge') || action === 'splitCell') {
+    return planCells(action, sections, section, cell, mapping, create, config);
+  }
   if (allCells.some(current => current.attributes.some(attribute => attribute.namespaceURI === null &&
       ['rowspan', 'colspan'].includes(attribute.name) && !/^[+]?0*1$/.test(attribute.value.trim())))) return 'spans';
   if (allRows.some(current => current.elementChildNodes.length !== row.elementChildNodes.length)) return 'structure';

@@ -1,6 +1,89 @@
 import { expect, test } from '@playwright/test';
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`merges, splits and aligns article cells using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const table = page.locator('.jigsaw-content table').first();
+    const header = table.locator('thead th').nth(1);
+    await table.locator('thead th').first().click({ button: 'right' });
+    let menu = page.getByRole('menu', { name: 'Document actions' });
+    await expect(menu.getByRole('menuitem', { name: 'Merge with cell on the left' })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: 'Merge with cell above' })).toBeDisabled();
+    await expect(menu.getByText('No adjacent cell is available, or the cell has no span to split.', { exact: false })).toBeVisible();
+    await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
+    await expect(page.locator('.jigsaw-context-menu').getByRole('menuitem', { name: 'Cel splitsen' })).toBeVisible();
+    await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'en'));
+    await page.keyboard.press('Escape');
+    await header.click({ button: 'right' });
+    menu = page.getByRole('menu', { name: 'Document actions' });
+    await menu.getByRole('menuitem', { name: 'Split cell' }).click();
+    await expect(table.locator('thead th')).toHaveCount(3);
+    await expect(header).toHaveText('Samengevoegde Header');
+    await expect(header).not.toHaveAttribute('colspan');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(header).toHaveAttribute('colspan', '2');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(table.locator('thead th')).toHaveCount(3);
+    await header.click({ button: 'right' });
+    menu = page.getByRole('menu', { name: 'Document actions' });
+    await menu.getByRole('menuitem', { name: 'Merge with cell on the right' }).click();
+    await expect(header).toHaveAttribute('colspan', '2');
+    await expect(header).toHaveText('Samengevoegde Header');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(table.locator('thead th')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(header).toHaveAttribute('colspan', '2');
+    const bodyCell = table.locator('tbody td').first();
+    await bodyCell.click({ button: 'right' });
+    menu = page.getByRole('menu', { name: 'Document actions' });
+    await menu.getByRole('menuitem', { name: 'Split cell' }).click();
+    await expect(bodyCell).not.toHaveAttribute('rowspan');
+    await expect(table.locator('tbody tr').nth(1).locator('td')).toHaveCount(3);
+    await bodyCell.click({ button: 'right' });
+    menu = page.getByRole('menu', { name: 'Document actions' });
+    await menu.getByRole('menuitem', { name: 'Merge with cell below' }).click();
+    await expect(bodyCell).toHaveAttribute('rowspan', '2');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(bodyCell).not.toHaveAttribute('rowspan');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(bodyCell).toHaveAttribute('rowspan', '2');
+    await header.click();
+    await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+    await panel.getByRole('checkbox', { name: 'Presence of Alignment' }).check();
+    await panel.getByRole('combobox', { name: 'Alignment', exact: true }).selectOption('center');
+    await expect(header).toHaveAttribute('align', 'center');
+    await expect(header).toHaveCSS('text-align', 'center');
+    await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+    await bodyCell.click();
+    await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+    await panel.getByRole('checkbox', { name: 'Presence of Alignment' }).check();
+    await panel.getByRole('combobox', { name: 'Alignment', exact: true }).selectOption('right');
+    await expect(bodyCell).toHaveAttribute('align', 'right');
+    await expect(bodyCell).toHaveCSS('text-align', 'right');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(bodyCell).toHaveAttribute('align', 'left');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(bodyCell).toHaveAttribute('align', 'right');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const xml = await page.locator('#saved-xml').inputValue();
+    expect(xml).toContain('align="center"');
+    expect(xml).toContain('align="right"');
+    expect(xml).toContain('Samengevoegde Header');
+    expect(xml).toContain('Hoge cel');
+    expect(xml).not.toContain('editor:node-id');
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
   test(`inserts and edits tables using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
@@ -34,6 +117,50 @@ for (const processor of ['fallback', 'native'] as const) {
     await table.locator('tbody td').first().click();
     await page.keyboard.insertText('Value');
     await expect(table.locator('tbody td').first()).toHaveText('Value');
+    const firstCell = table.locator('tbody td').first();
+    await firstCell.evaluate(element => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 0);
+      range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+    });
+    await page.keyboard.press('Backspace');
+    await firstCell.evaluate(element => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 2);
+      range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+    });
+    await page.keyboard.press('Enter');
+    await expect(firstCell).toHaveText('Value');
+    await expect(table.locator('tbody td')).toHaveCount(2);
+    const insertMenu = page.locator('details[data-action="insert"]');
+    await insertMenu.locator('summary').click();
+    await expect(insertMenu.getByRole('button', { name: /Table Cell/ })).toHaveCount(0);
+    await insertMenu.locator('summary').click();
+    const deleteMenu = page.locator('details[data-action="delete"]');
+    await deleteMenu.locator('summary').click();
+    await expect(deleteMenu.getByRole('button', { name: /Table Cell/ })).toHaveCount(0);
+    await deleteMenu.locator('summary').click();
+    await firstCell.click({ button: 'right' });
+    let context = page.getByRole('menu', { name: 'Document actions' });
+    await expect(context.getByRole('menuitem', { name: /^(Add:|Delete) Table Cell$/ })).toHaveCount(0);
+    await context.getByRole('menuitem', { name: 'Add row after' }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+    await table.locator('tbody tr').nth(1).locator('td').first().click({ button: 'right' });
+    context = page.getByRole('menu', { name: 'Document actions' });
+    await context.getByRole('menuitem', { name: 'Add column after' }).click();
+    await expect(table.locator('tbody td')).toHaveCount(6);
+    await table.locator('tbody tr').nth(1).locator('td').nth(1).click({ button: 'right' });
+    context = page.getByRole('menu', { name: 'Document actions' });
+    await context.getByRole('menuitem', { name: 'Delete column' }).click();
+    await expect(table.locator('tbody td')).toHaveCount(4);
+    await table.locator('tbody tr').nth(1).locator('td').first().click({ button: 'right' });
+    context = page.getByRole('menu', { name: 'Document actions' });
+    await context.getByRole('menuitem', { name: 'Delete row' }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(1);
     await summary.click();
     await tableMenu.getByRole('button', { name: 'Add row after' }).click();
     await expect(table.locator('tbody tr')).toHaveCount(2);

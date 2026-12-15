@@ -114,14 +114,14 @@
 
   <xsl:template match="thcell">
     <th>
-      <xsl:copy-of select="@colspan | @rowspan"/>
+      <xsl:copy-of select="@colspan | @rowspan | @align"/>
       <xsl:apply-templates/>
     </th>
   </xsl:template>
 
   <xsl:template match="cell">
     <td>
-      <xsl:copy-of select="@colspan | @rowspan"/>
+      <xsl:copy-of select="@colspan | @rowspan | @align"/>
       <xsl:apply-templates/>
     </td>
   </xsl:template>

@@ -38,9 +38,9 @@ The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
 The article page (`/article/article-demo.html`) uses the supplied files grouped under `demo/article/` and a
-configuration with labels, placeholders, attribute help and formatting mappings.
-Table entries provide labels and span-attribute help, not dedicated row/column
-or merge/split commands. Its sample image points to an external URL. The
+configuration with labels, placeholders, attribute help, formatting and table mappings.
+Table cells support context-menu merge/split and a schema-defined alignment attribute.
+Its sample image points to an external URL. The
 preformatted block is read-only because its stylesheet adds an unmapped wrapper.
 
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
@@ -272,10 +272,27 @@ default is 3 by 3. Commands are checked against the live schema and each is
 one undoable edit. They require a rectangular table with one body section,
 at most one header section and at least one row and cell per section. Tables
 with spanning cells, unrecognized structural attributes, insertion templates
-on table elements, or unsupported structure are refused rather than changed.
+on table elements, or unsupported structure are refused for row/column commands.
 Deletion also refuses XML comments, processing instructions and CDATA in the
-removed row or cells. Alignment and merge/split commands are not implemented.
-The article demo provides a complete example.
+removed row or cells.
+Generic insertion and deletion of mapped table sections, rows and cells are
+withheld; use the table row/column commands to avoid an irregular grid.
+
+The cell context menu offers directional merging and splitting. Merging uses a
+single adjacent cell in the same header or body section; the cells must have
+matching edges and form a rectangle. Their content is kept in document order,
+without inserting whitespace. Merging is refused if the removed cell has
+non-span attributes, or if schema constraints would be violated. Splitting
+keeps content and attributes in the top-left cell and creates empty cells for
+the other positions. Both operations support existing spans, require a complete
+rectangular grid of at most 100 rows per section and 100 columns. A split can
+create at most 1,000 cells. Each operation is one undoable edit and neither
+crosses a section boundary. Unsupported or unsafe actions are disabled with
+an explanation.
+
+Alignment is edited in the Attributes panel when declared by the schema. The
+article demo declares optional `align` on both kinds of cell and configures
+`left`, `center` and `right` choices; its stylesheet applies those values.
 
 Inline controls wrap nonempty selections across text and inline XML nodes within
 one uniquely mapped editable block, or unwrap selected portions of existing

@@ -7,11 +7,12 @@ import { NodeConfiguration } from '../node-config/node-configuration';
 import { parseXMLDocument } from '../util/dom.util';
 import { ComplexComment } from './elements/complex-comment';
 import { ComplexText } from './elements/complex-text';
+import { validateDocument } from '../schema/schema-validation';
 
 const fixture = (name: string) => readFileSync(join(process.cwd(), 'demo/article', name), 'utf8');
 const serialize = (doc: ComplexDocument) => new XMLSerializer().serializeToString(doc.getXML());
-const setup = () => {
-  const document = new ComplexDocument(parseXMLDocument(fixture('article.xml')), parseXMLDocument(fixture('article.xsd')));
+const setup = (xml = fixture('article.xml')) => {
+  const document = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(fixture('article.xsd')));
   const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
   Object.assign(editor, { document, subscribers: [], nodeConfig: new NodeConfiguration(JSON.parse(fixture('config.json'))) });
   return { document, editor };
@@ -146,5 +147,200 @@ describe('table operations', () => {
     expect(editor.changeHookFailed).toBe(true);
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.any(Error) }));
     expect(serialize(document)).toBe(original);
+  });
+
+  it('splits existing column and row spans without losing their contents and supports undo', () => {
+    const { editor, document } = setup();
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const table = section.elementChildNodes.find(node => node.name === 'table')!;
+    const header = table.firstElementChild.firstElementChild;
+    const body = table.elementChildNodes[1];
+    const original = serialize(document);
+    const headerCell = header.elementChildNodes[1];
+    expect(editor.editTable('splitCell', headerCell)).toBeNull();
+    expect(header.elementChildNodes).toHaveLength(3);
+    expect(headerCell.attributes.some(attribute => attribute.name === 'colspan')).toBe(false);
+    const cell = body.firstElementChild.firstElementChild;
+    expect(editor.editTable('splitCell', cell)).toBeNull();
+    expect(body.elementChildNodes[1].elementChildNodes).toHaveLength(3);
+    expect(cell.attributes.some(attribute => attribute.name === 'rowspan')).toBe(false);
+    const result = serialize(document);
+    expect(result).toContain('Samengevoegde Header');
+    expect(result).toContain('Hoge cel');
+    editor.undo();
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    editor.redo();
+    expect(serialize(document)).toBe(result);
+  });
+
+  it('merges adjacent cells in document order without losing inline content', () => {
+    const { editor, document } = setup();
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    expect(editor.editTable('insert', section, 3, 2)).toBeNull();
+    const body = section.elementChildNodes.at(-1)!.elementChildNodes[1];
+    const [left, right] = body.firstElementChild.elementChildNodes;
+    left.setChildNodes([new ComplexText('left', left, 0)]);
+    right.setChildNodes([new ComplexText('right', right, 0)]);
+    const original = serialize(document);
+    expect(editor.editTable('mergeLeft', right)).toBeNull();
+    expect(serialize(document)).toContain('<cell colspan="2">leftright</cell>');
+    expect(body.firstElementChild.elementChildNodes).toHaveLength(1);
+    const merged = serialize(document);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(merged);
+  });
+
+  it('preserves attributed inline nodes, comments and CDATA through merge history', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell></row></thead>
+      <tbody><row><cell><bold>One</bold><!--keep--></cell>
+      <cell><link href="https://example.com">Two</link><![CDATA[Three]]></cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const body = section.elementChildNodes.find(node => node.name === 'table')!.elementChildNodes[1];
+    const [left, right] = body.firstElementChild.elementChildNodes;
+    const link = right.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('mergeRight', left)).toBeNull();
+    expect(left.elementChildNodes[1]).toBe(link);
+    expect(serialize(document)).toContain('<cell colspan="2"><bold>One</bold><!--keep--><link href="https://example.com">Two</link><![CDATA[Three]]></cell>');
+    const merged = serialize(document);
+    validateDocument(document.getXML(), document.schema);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(merged);
+  });
+
+  it('merges vertically inside a section and rejects boundaries and mismatched edges', () => {
+    const { editor, document } = setup();
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    expect(editor.editTable('insert', section, 3, 2)).toBeNull();
+    const table = section.elementChildNodes.at(-1)!;
+    const body = table.elementChildNodes[1];
+    const top = body.firstElementChild.firstElementChild;
+    expect(editor.editTable('mergeUp', top)).toBe('boundary');
+    expect(editor.editTable('mergeDown', top)).toBeNull();
+    expect(top.attributes.find(attribute => attribute.name === 'rowspan')?.value).toBe('2');
+    expect(editor.editTable('mergeRight', top)).toBe('geometry');
+    expect(editor.editTable('splitCell', top)).toBeNull();
+    expect(body.elementChildNodes[1].elementChildNodes).toHaveLength(2);
+    expect(editor.editTable('splitCell', top)).toBe('boundary');
+  });
+
+  it('validates configured values against the complete planned result', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell></row></thead>
+      <tbody><row><cell>One</cell><cell>Two</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const config = JSON.parse(fixture('config.json'));
+    config.nodes.find((entry: { node: string }) => entry.node === 'row').values =
+      [{ name: 'Both', value: 'OneTwo' }];
+    editor.nodeConfig = new NodeConfiguration(config);
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const cell = section.elementChildNodes.find(node => node.name === 'table')!
+      .elementChildNodes[1].firstElementChild.firstElementChild;
+    expect(editor.editTable('mergeRight', cell)).toBeNull();
+    expect(serialize(document)).toContain('<cell colspan="2">OneTwo</cell>');
+  });
+
+  it('splits a two-dimensional span while preserving inline markup and XML comments', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell><thcell>C</thcell></row></thead>
+      <tbody><row><cell colspan="2" rowspan="2"><bold>X</bold><!--keep--></cell><cell>Y</cell></row>
+      <row><cell>Z</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const table = section.elementChildNodes.find(node => node.name === 'table')!;
+    const body = table.elementChildNodes[1];
+    const cell = body.firstElementChild.firstElementChild;
+    const bold = cell.firstElementChild;
+    expect(editor.editTable('splitCell', cell)).toBeNull();
+    expect(body.elementChildNodes.map(row => row.elementChildNodes.length)).toEqual([3, 3]);
+    expect(cell.firstElementChild).toBe(bold);
+    expect(serialize(document)).toContain('<cell><bold>X</bold><!--keep--></cell>');
+    validateDocument(document.getXML(), document.schema);
+  });
+
+  it('refuses oversized splits before allocating cells', () => {
+    const header = '<thcell/>'.repeat(33);
+    const rest = '<row><cell/></row>'.repeat(31);
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/,
+      `<table><thead><row>${header}</row></thead><tbody><row><cell colspan="32" rowspan="32"/><cell/></row>${rest}</tbody></table>`);
+    const { editor, document } = setup(xml);
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const cell = section.elementChildNodes.find(node => node.name === 'table')!
+      .elementChildNodes[1].firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('splitCell', cell)).toBe('size');
+    expect(serialize(document)).toBe(original);
+  });
+
+  it('reports the grid size limit rather than treating a wide table as malformed', () => {
+    const header = '<thcell/>'.repeat(101);
+    const cells = '<cell/>'.repeat(101);
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/,
+      `<table><thead><row>${header}</row></thead><tbody><row>${cells}</row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const cell = section.elementChildNodes.find(node => node.name === 'table')!
+      .elementChildNodes[1].firstElementChild.firstElementChild;
+    expect(editor.tableFailure('mergeRight', cell)).toBe('size');
+  });
+
+  it("validates alignment choices and refuses to discard another cell's alignment", () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell></row></thead>
+      <tbody><row><cell>Left</cell><cell align="center">Right</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    validateDocument(document.getXML(), document.schema);
+    expect(() => validateDocument(parseXMLDocument(xml.replace('align="center"', 'align="justify"')), document.schema))
+      .toThrow(/enumeration/);
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const table = section.elementChildNodes.find(node => node.name === 'table')!;
+    const cells = table.elementChildNodes[1].firstElementChild.elementChildNodes;
+    const original = serialize(document);
+    expect(editor.editTable('mergeRight', cells[0])).toBe('attributes');
+    expect(serialize(document)).toBe(original);
+    expect(editor.editTable('addColumnBefore', cells[1])).toBeNull();
+    expect(serialize(document)).toContain('align="center"');
+  });
+
+  it('retains the surviving cell alignment through merge and split', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell></row></thead>
+      <tbody><row><cell align="right">One</cell><cell>Two</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    const cell = section.elementChildNodes.find(node => node.name === 'table')!
+      .elementChildNodes[1].firstElementChild.firstElementChild;
+    expect(editor.editTable('mergeRight', cell)).toBeNull();
+    expect(serialize(document)).toContain('align="right"');
+    expect(editor.editTable('splitCell', cell)).toBeNull();
+    expect(serialize(document)).toContain('<cell align="right">OneTwo</cell>');
+  });
+
+  it('protects table structure from generic insertion and removal', () => {
+    const { editor, document } = setup();
+    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
+    expect(editor.editTable('insert', section, 3, 2)).toBeNull();
+    const table = section.elementChildNodes.at(-1)!;
+    const body = table.elementChildNodes[1];
+    const row = body.firstElementChild;
+    const cell = row.firstElementChild;
+    expect(editor.getInsertableNames(row)).not.toContain('cell');
+    expect(editor.getInsertableNames(body)).not.toContain('row');
+    expect(editor.canRemoveNode(cell)).toBe(false);
+    expect(editor.canRemoveNode(row)).toBe(false);
+    const original = serialize(document);
+    expect(editor.removeNode(cell)).toBe(false);
+    expect(editor.removeNode(row)).toBe(false);
+    expect(serialize(document)).toBe(original);
+    expect(editor.canRemoveNode(table)).toBe(true);
+    expect(editor.editTable('deleteColumn', cell)).toBeNull();
   });
 });

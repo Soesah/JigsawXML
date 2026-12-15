@@ -145,6 +145,10 @@ body {
   border: 1px solid #d1d9e0;
 }
 
+.article-container :is(th, td)[align="left"] { text-align: left; }
+.article-container :is(th, td)[align="center"] { text-align: center; }
+.article-container :is(th, td)[align="right"] { text-align: right; }
+
 .article-container tbody tr:nth-child(2n) {
   background-color: #f6f8fa;
 }

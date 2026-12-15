@@ -823,10 +823,32 @@ export class JigsawEditor extends EventEmitter {
     return available
       .filter((schema) => {
         if (available.filter((item) => item.name === schema.name).length !== 1) return false;
+        if (this.tableStructureChild(parent, { name: schema.name, namespaceURI: schema.namespaceURI })) return false;
         const child = this.createInsertionNode(parent, schema.name, schema.namespaceURI);
         return child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null;
       })
       .map((schema) => schema.name);
+  }
+
+  private tableStructureChild(parent: ComplexNode, child: ElementMapping): boolean {
+    const table = this.nodeConfig?.getTableMapping();
+    if (!table) return false;
+    const same = (left: ElementMapping | null, right: ElementMapping) =>
+      !!left && left.name === right.name && left.namespaceURI === right.namespaceURI;
+    const identity = (node: ComplexNode | null): ElementMapping | null => node
+      ? { name: node.schema.name, namespaceURI: node.namespaceURI } : null;
+    const isSection = (node: ComplexNode | null) => !!node &&
+      (same(identity(node), table.header) || same(identity(node), table.body)) &&
+      same(identity(node.parentNode), table.table);
+    if (same(identity(parent), table.table)) return same(child, table.header) || same(child, table.body);
+    if (isSection(parent)) return same(child, table.row);
+    return same(identity(parent), table.row) && isSection(parent.parentNode) &&
+      (same(child, table.headerCell) || same(child, table.cell));
+  }
+
+  private isTableStructure(node: ComplexNode): boolean {
+    return !!node.parentNode && this.tableStructureChild(node.parentNode,
+      { name: node.schema.name, namespaceURI: node.namespaceURI });
   }
 
   private templateElement(definition: SchemaElement): Element | null {
@@ -890,12 +912,24 @@ export class JigsawEditor extends EventEmitter {
     if (new Set(roles.map(role => JSON.stringify([role.name, role.namespaceURI]))).size !== roles.length ||
         roles.some(role => this.nodeConfig.getInsertTemplate(role.name, role.namespaceURI) !== undefined)) return 'schema';
     const result = planTable(action, context, mapping,
-      (parent, role) => this.createInsertionNode(parent, role.name, role.namespaceURI), rows, columns);
+      (parent, role) => this.createInsertionNode(parent, role.name, role.namespaceURI), rows, columns, this.nodeConfig);
     if (typeof result === 'string') return result;
-    const valid = (node: ComplexNode): boolean => node.acceptsChildren(node.childNodes) &&
-      !this.nodeValueError(node, this.textValue(node)) && node.elementChildNodes.every(valid);
-    return result.changes.some(change => change.children.some(child => isElement(child) &&
-      !this.document.root.getComplexNode(child.uuid) && !valid(child))) ? 'schema' : result;
+    const root = this.cloneNode(this.document.root, null);
+    this.stageTablePlan(root, result);
+    if (this.valueTreeError(root)) return 'schema';
+    const document = new Document();
+    document.append(root.buildXML(document, false));
+    try { validateDocument(document, this.document.schema); }
+    catch (error) {
+      if (!(error instanceof Error) || error.name !== 'Error') throw error;
+      return 'schema';
+    }
+    return result;
+  }
+
+  private stageTablePlan(root: ComplexNode, plan: TablePlan): void {
+    for (const change of plan.changes) this.stageChildren(root.getComplexNode(change.parent.uuid)!, change.children);
+    for (const change of plan.attributes ?? []) root.getComplexNode(change.node.uuid)!.setAttributes(change.attributes);
   }
 
   public tableFailure(action: TableAction, context: ComplexNode, rows?: number, columns?: number): TableFailure | null {
@@ -907,12 +941,23 @@ export class JigsawEditor extends EventEmitter {
     this.hookFailure = false;
     const plan = this.tablePlan(action, context, rows, columns);
     if (typeof plan === 'string') return plan;
-    const derived = this.structuralChangeHooks(root => {
-      for (const change of plan.changes) this.stageChildren(root.getComplexNode(change.parent.uuid)!, change.children);
-    });
+    const derived = this.structuralChangeHooks(root => this.stageTablePlan(root, plan));
     if (!derived) return null;
+    for (const change of derived) {
+      const expected = plan.attributes?.find(item => item.node.uuid === change.id)?.attributes ??
+        this.document.root.getComplexNode(change.id)?.attributes ?? [];
+      const spans = (attributes: ComplexAttribute[]) => JSON.stringify(attributes.filter(attribute =>
+        attribute.namespaceURI === null && ['colspan', 'rowspan'].includes(attribute.name))
+        .map(attribute => [attribute.name, attribute.value]).sort());
+      if (spans(change.attributes) !== spans(expected)) {
+        this.hookFailure = true;
+        this.emit('editError', new Error('Change hooks cannot alter cell spans during a table operation.'));
+        return null;
+      }
+    }
     this.recordHistory(this.snapshot());
     for (const change of plan.changes) change.parent.setChildNodes(change.children);
+    for (const change of plan.attributes ?? []) change.node.setAttributes(change.attributes);
     this.applyChangeHooks(derived);
     this.emit('editError', null);
     this.emit('changedDocument', { id: plan.focus.uuid, offset: 0 });
@@ -922,7 +967,7 @@ export class JigsawEditor extends EventEmitter {
 
   public canRemoveNode(node: ComplexNode): boolean {
     const current = this.liveNode(node);
-    return !!current?.canBeRemoved() && !current.hasXMLMetadata;
+    return !!current?.canBeRemoved() && !current.hasXMLMetadata && !this.isTableStructure(current);
   }
 
   public removeNode(node: ComplexNode): boolean {
@@ -931,7 +976,7 @@ export class JigsawEditor extends EventEmitter {
     if (!current) return false;
     node = current;
     const parent = node.parentNode;
-    if (!parent || !parent.canRemoveChild(node) || node.hasXMLMetadata) return false;
+    if (!parent || !this.canRemoveNode(node)) return false;
     const children = parent.childNodes.filter((child) => child !== node);
     const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(parent.uuid)!, children));
     if (!derived) return false;
@@ -1396,7 +1441,7 @@ export class JigsawEditor extends EventEmitter {
 
   private splitTextNode(node: ComplexNode, start: number, end: number): boolean {
     const parent = node.parentNode;
-    if (!parent || parent.mixed || node.hasAttributes) return false;
+    if (!parent || parent.mixed || node.hasAttributes || this.isTableStructure(node)) return false;
     const item = this.nodeConfig?.getMapping('listItem');
     const isListItem = !!item && node.schema.name === item.name && node.namespaceURI === item.namespaceURI &&
       (['bulletList', 'orderedList'] as const).some((role) => {
@@ -1441,7 +1486,7 @@ export class JigsawEditor extends EventEmitter {
   private splitConfiguredItem(content: ComplexNode, start: number, end: number): boolean {
     const item = content.parentNode;
     const container = item?.parentNode;
-    if (!item || !container || item.hasAttributes || content.hasAttributes ||
+    if (!item || !container || item.hasAttributes || content.hasAttributes || this.isTableStructure(item) ||
         !this.nodeConfig?.canSplitItem(
           { name: container.schema.name, namespaceURI: container.namespaceURI },
           { name: item.schema.name, namespaceURI: item.namespaceURI },
@@ -1496,7 +1541,7 @@ export class JigsawEditor extends EventEmitter {
 
   private mergeTextNode(node: ComplexNode, previous: boolean): boolean {
     const parent = node.parentNode;
-    if (!parent || parent.mixed || !node.mixed) return false;
+    if (!parent || parent.mixed || !node.mixed || this.isTableStructure(node)) return false;
     const siblings = parent.elementChildNodes;
     const other = siblings[siblings.indexOf(node) + (previous ? -1 : 1)];
     if (!other || other.schema !== node.schema || !other.mixed) return false;
@@ -1527,7 +1572,7 @@ export class JigsawEditor extends EventEmitter {
   private removeEmptyContainer(node: ComplexNode, element: HTMLElement, before: EditorSnapshot): boolean {
     const parent = node.parentNode;
     const container = parent?.parentNode;
-    if (!parent || !container || parent.mixed || parent.hasAttributes || node.hasAttributes ||
+    if (!parent || !container || parent.mixed || parent.hasAttributes || node.hasAttributes || this.isTableStructure(parent) ||
         parent.hasXMLMetadata || parent.elementChildNodes.length !== 1 ||
         parent.elementChildNodes[0] !== node ||
         node.childNodes.some(child => !isText(child) || child.cdata) ||

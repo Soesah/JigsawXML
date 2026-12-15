@@ -14,8 +14,9 @@ side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls and structured item splitting require
 explicit mappings to elements in the host schema.
 Configured tables also offer a size picker and schema-checked row and column
-insertion and deletion. Tables with spanning cells are protected from these
-commands; alignment and cell merging or splitting are not provided.
+insertion and deletion. Tables with spanning cells are protected from row/column
+commands; compatible adjacent cells can be merged or split from the context menu.
+Cell alignment is an attribute when supplied by the schema.
 The toolbar's Insert menu lists schema-valid additions for the current element
 and its ancestors, and is hidden when none are available.
 The Delete menu lists only removable elements in that same context. Toolbar,

@@ -19,7 +19,8 @@ export type ToolbarAction =
 
 export const tableFailureKey: Record<TableFailure, TranslationKey> = {
   context: 'tableContext', spans: 'tableSpans', structure: 'tableStructure',
-  schema: 'tableSchema', metadata: 'tableMetadata',
+  schema: 'tableSchema', metadata: 'tableMetadata', boundary: 'tableBoundary',
+  attributes: 'tableAttributes', geometry: 'tableGeometry', size: 'tableSizeLimit',
 };
 
 export class EditorToolbar extends HTMLElement {

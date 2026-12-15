@@ -433,6 +433,53 @@ export class EditorControls {
     popup.setAttribute('aria-label', this.label("documentActions"));
     this.localized.set(popup, () => popup.setAttribute('aria-label', this.label("documentActions")));
     const inline = getComputedStyle(mapped).display.startsWith('inline') || model.parentNode?.mixed;
+    const tableMapping = this.editor.nodeConfig.getTableMapping();
+    const cell = tableMapping && [...model.getPath()].reverse().find(item =>
+      [tableMapping.cell, tableMapping.headerCell].some(mapping =>
+        item.name.split(':').pop() === mapping.name && item.namespaceURI === mapping.namespaceURI));
+    const sameName = (item: ComplexNode | null, mapping: { name: string; namespaceURI: string | null }) =>
+      !!item && item.name.split(':').pop() === mapping.name && item.namespaceURI === mapping.namespaceURI;
+    const cellRow = cell?.parentNode ?? null;
+    const cellSection = cellRow?.parentNode ?? null;
+    const cellTable = cellSection?.parentNode ?? null;
+    if (cell && tableMapping && sameName(cellRow, tableMapping.row) &&
+        (sameName(cellSection, tableMapping.header) || sameName(cellSection, tableMapping.body)) &&
+        sameName(cellTable, tableMapping.table)) {
+      const group = node('section', undefined, 'jigsaw-context-group');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', this.label('table'));
+      this.localized.set(group, () => group.setAttribute('aria-label', this.label('table')));
+      const failures = new Set<TranslationKey>();
+      for (const action of ['addRowBefore', 'addRowAfter', 'deleteRow',
+        'addColumnBefore', 'addColumnAfter', 'deleteColumn',
+        'mergeLeft', 'mergeRight', 'mergeUp', 'mergeDown', 'splitCell'] as const) {
+        const failure = this.editor.tableFailure(action, cell);
+        const control = button(this.label(action), () => {
+          this.restoreSelection();
+          const error = this.editor.editTable(action, cell);
+          if (error) this.editor.emit('editError', this.label(tableFailureKey[error]));
+          this.closePopup();
+        }, true);
+        control.setAttribute('role', 'menuitem');
+        control.disabled = !!failure;
+        if (failure) failures.add(tableFailureKey[failure]);
+        const refresh = () => {
+          control.textContent = this.label(action);
+          control.title = failure ? this.label(tableFailureKey[failure]) : this.label(action);
+        };
+        this.localized.set(control, refresh);
+        refresh();
+        group.append(control);
+      }
+      if (failures.size) {
+        const notice = node('p', undefined, 'jigsaw-table-notice');
+        const refresh = () => { notice.textContent = [...failures].map(key => this.label(key)).join(' '); };
+        this.localized.set(notice, refresh);
+        refresh();
+        group.append(notice);
+      }
+      popup.append(group);
+    }
     const targets = [model, model.parentNode, ...(inline ? [model.parentNode?.parentNode] : [])];
     for (const item of targets.filter((value): value is ComplexNode => !!value)) {
       const group = node('section', undefined, 'jigsaw-context-group');
