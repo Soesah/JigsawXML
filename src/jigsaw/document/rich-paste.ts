@@ -1,9 +1,11 @@
 import { InlineRole } from '../node-config/node-configuration';
 
 export type RichInline = string | { role: InlineRole | 'link'; children: RichInline[]; href?: string };
+export interface RichTableCell { header: boolean; colspan: number; rowspan: number; children: RichInline[] }
 export type RichBlock =
   | { kind: 'text'; role: 'paragraph' | 'codeBlock' | 'blockquote' | `heading${1 | 2 | 3 | 4 | 5 | 6}`; children: RichInline[] }
-  | { kind: 'list'; role: 'bulletList' | 'orderedList'; items: RichInline[][] };
+  | { kind: 'list'; role: 'bulletList' | 'orderedList'; items: RichInline[][] }
+  | { kind: 'table'; groups: { header: boolean; rows: RichTableCell[][] }[]; valid: boolean };
 
 export interface RichPaste { inline?: RichInline[]; blocks?: RichBlock[] }
 
@@ -102,6 +104,71 @@ export function parseRichPaste(html: string): RichPaste {
         flush(inherited);
         walk(child.childNodes, depth + 1, [...new Set([...inherited, ...styleRoles(child)])]);
         flush(inherited);
+      } else if (child instanceof HTMLElement && child.localName === 'table') {
+        flush(inherited);
+        const groups: Extract<RichBlock, { kind: 'table' }>['groups'] = [];
+        let valid = true;
+        const cellContent = (cell: HTMLElement): RichInline[] => {
+          const parts: RichInline[] = [];
+          let pendingNodes: ChildNode[] = [];
+          const flushCell = () => {
+            if (!pendingNodes.length) return;
+            const holder = document.createElement('template');
+            pendingNodes.forEach(item => holder.content.append(item.cloneNode(true)));
+            parts.push(...inline(holder.content.childNodes, depth + 1));
+            pendingNodes = [];
+          };
+          for (const item of Array.from(cell.childNodes)) {
+            if (item instanceof HTMLElement && ['p', 'div'].includes(item.localName)) {
+              flushCell();
+              if (parts.length) parts.push('\n');
+              parts.push(...decorate(inline(item.childNodes, depth + 1), styleRoles(item)));
+            } else pendingNodes.push(item);
+          }
+          flushCell();
+          return decorate(parts, [...new Set([...inherited, ...styleRoles(cell)])]);
+        };
+        for (const section of Array.from(child.children)) {
+          if (++count > 10000) return fail('content is too large.');
+          if (section.localName === 'caption') {
+            blocks.push({ kind: 'text', role: 'paragraph', children: cellContent(section as HTMLElement) });
+            continue;
+          }
+          if (section.localName === 'colgroup') continue;
+          if (!['thead', 'tbody', 'tfoot'].includes(section.localName)) return fail('unsupported table structure.');
+          const rows: RichTableCell[][] = [];
+          const rowElements = Array.from(section.children);
+          for (const [index, row] of rowElements.entries()) {
+            if (++count > 10000) return fail('content is too large.');
+            if (row.localName !== 'tr') return fail('unsupported table row.');
+            const cells: RichTableCell[] = [];
+            for (const cell of Array.from(row.children)) {
+              if (++count > 10000) return fail('content is too large.');
+              if (!(cell instanceof HTMLElement) || !['th', 'td'].includes(cell.localName)) return fail('unsupported table cell.');
+              const span = (name: 'rowspan' | 'colspan'): number => {
+                const raw = cell.getAttribute(name);
+                if (raw === null) return 1;
+                if (!/^\s*\d+\s*$/.test(raw)) { valid = false; return 1; }
+                const number = Number(raw);
+                if (name === 'rowspan' && number === 0) return rowElements.length - index;
+                if (!Number.isSafeInteger(number) || number < 1 || number > 100) { valid = false; return 1; }
+                return number;
+              };
+              cells.push({ header: cell.localName === 'th', colspan: span('colspan'), rowspan: span('rowspan'),
+                children: cellContent(cell) });
+            }
+            rows.push(cells);
+          }
+          if (rows.length) groups.push({ header: section.localName === 'thead', rows });
+        }
+        if (!groups.length) return fail('an empty table cannot be mapped.');
+        if (!groups.some(group => group.header) && groups[0].rows.length > 1 &&
+            groups[0].rows[0].every(cell => cell.header && cell.rowspan === 1)) {
+          groups.unshift({ header: true, rows: [groups[0].rows.shift()!] });
+        }
+        if (groups.filter(group => group.header).length > 1 ||
+            groups.some((group, index) => group.header && index !== 0)) valid = false;
+        blocks.push({ kind: 'table', groups, valid });
       } else if (child instanceof HTMLElement && /^(p|h[1-6]|pre|blockquote|ul|ol)$/.test(child.localName)) {
         flush(inherited);
         const styles = [...new Set([...inherited, ...styleRoles(child)])];
@@ -133,7 +200,7 @@ export function parseRichPaste(html: string): RichPaste {
       } else pending.push(child);
     }
   };
-  const hasBlocks = Array.from(template.content.querySelectorAll('p,div,section,h1,h2,h3,h4,h5,h6,pre,blockquote,ul,ol')).length > 0;
+  const hasBlocks = Array.from(template.content.querySelectorAll('p,div,section,h1,h2,h3,h4,h5,h6,pre,blockquote,ul,ol,table')).length > 0;
   if (!hasBlocks) return { inline: inline(template.content.childNodes) };
   walk(template.content.childNodes);
   flush([]);

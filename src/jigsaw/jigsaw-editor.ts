@@ -8,6 +8,7 @@ import {
   InlineRole,
   inlineRoles,
   BlockRole,
+  TableRole,
   ElementMapping,
   validateConfiguredValue,
 } from './node-config/node-configuration';
@@ -24,6 +25,7 @@ import { createInsertableNode, insertionIndex } from './document/insertable-node
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
 import { parseRichPaste, RichBlock, RichInline, RichPaste, RichPasteError } from './document/rich-paste';
 import { planTable, TableAction, TableFailure, TablePlan } from './document/table-edit';
+import { validTableGeometry } from './document/table-cells';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { markBuiltinAttributeDispatch } from './util/xslt-attribute-dispatch';
 import { markAttributeCopyOutputs } from './util/xslt-attribute-copy';
@@ -854,7 +856,7 @@ export class JigsawEditor extends EventEmitter {
     if (!head || head[1].some(containsAttributes)) return fail('the selection contains protected XML attributes.');
 
     const mapped = (role: InlineRole | BlockRole | 'bulletList' | 'orderedList' | 'listItem' |
-      'section' | 'sectionHeading', parent: ComplexNode): ComplexNode => {
+      'section' | 'sectionHeading' | TableRole, parent: ComplexNode): ComplexNode => {
       const mapping = this.nodeConfig.getMapping(role);
       if (!mapping) return fail(`the '${role}' role is not configured.`);
       if (this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined) {
@@ -946,6 +948,57 @@ export class JigsawEditor extends EventEmitter {
       };
       const makeBlock = (block: RichBlock, owner: ComplexNode): ComplexNode => {
         if (block.kind === 'text') return makeText(block.role, owner, block.children);
+        if (block.kind === 'table') {
+          if (!block.valid) return fail('the table has unsupported spans or sections.');
+          const table = mapped('table', owner);
+          const sections: ComplexNode[] = [];
+          for (const group of block.groups) {
+            const section = mapped(group.header ? 'tableHeader' : 'tableBody', table);
+            const rows = group.rows.map(cells => {
+              const row = mapped('tableRow', section);
+              const contents = cells.map(cell => {
+                const target = mapped(group.header ? 'tableHeaderCell' : 'tableCell', row);
+                const fields = attributeFields(target, this.nodeConfig);
+                for (const [name, value] of [['colspan', cell.colspan], ['rowspan', cell.rowspan]] as const) {
+                  if (value > 1 && !fields.some(field => field.namespaceURI === null && field.name === name && field.editable)) {
+                    return fail(`table ${name} is not supported.`);
+                  }
+                }
+                const attributes = buildAttributes(target, fields.filter(field => field.editable).map(field => {
+                  const value = field.namespaceURI === null && field.name === 'colspan' ? cell.colspan
+                    : field.namespaceURI === null && field.name === 'rowspan' ? cell.rowspan : 1;
+                  return { name: field.name, namespaceURI: field.namespaceURI,
+                    present: value > 1 || field.present, value: value > 1 ? String(value) : field.value };
+                }), this.nodeConfig);
+                if ('error' in attributes) return fail(attributes.error);
+                target.setAttributes(attributes.attributes);
+                const content = makeInline(target, cell.children);
+                if ((!target.mixed && content.some(isElement)) || !target.acceptsChildren(content)) {
+                  return fail('a table cell cannot contain the pasted content.');
+                }
+                target.setChildNodes(content);
+                return target;
+              });
+              if (!row.acceptsChildren(contents)) return fail('the table row is not allowed by the schema.');
+              row.setChildNodes(contents);
+              return row;
+            });
+            if (!section.acceptsChildren(rows)) return fail('the table section is not allowed by the schema.');
+            section.setChildNodes(rows);
+            sections.push(section);
+          }
+          if (!validTableGeometry(sections)) return fail('the table has invalid cell geometry.');
+          const header = block.groups[0].header ? sections.shift() : undefined;
+          const body = sections.shift();
+          if (!body) return fail('the table requires a body.');
+          const rows = [ ...body.childNodes, ...sections.flatMap(section => section.childNodes) ];
+          if (!body.acceptsChildren(rows)) return fail('the table body is not allowed by the schema.');
+          body.setChildNodes(rows);
+          const children = header ? [header, body] : [body];
+          if (!table.acceptsChildren(children)) return fail('the table is not allowed by the schema.');
+          table.setChildNodes(children);
+          return table;
+        }
         const list = mapped(block.role, owner);
         const items = block.items.map(parts => {
           const item = mapped('listItem', list);
@@ -969,7 +1022,17 @@ export class JigsawEditor extends EventEmitter {
           const headingLevel = heading && block.kind === 'text' ? Number(block.role.slice(-1)) : 0;
           if (heading && headingLevel <= level) break;
           const headingMapping = heading && block.kind === 'text' ? this.nodeConfig.getMapping(block.role) : undefined;
-          if (heading && block.kind === 'text' && flattened.has(index)) {
+          if (block.kind === 'table' && flattened.has(index)) {
+            for (const group of block.groups) for (const row of group.rows) {
+              const parts: RichInline[] = [];
+              row.forEach((cell, cellIndex) => {
+                if (cellIndex) parts.push('\t');
+                parts.push(...cell.children);
+              });
+              output.push(makeText('paragraph', owner, parts));
+            }
+            index++;
+          } else if (heading && block.kind === 'text' && flattened.has(index)) {
             output.push(makeText('paragraph', owner, block.children));
             index++;
           } else if (heading && block.kind === 'text' &&
@@ -1025,7 +1088,7 @@ export class JigsawEditor extends EventEmitter {
         }
       };
       const headings = blocks.flatMap((block, index) =>
-        block.kind === 'text' && /^heading[1-6]$/.test(block.role) ? [index] : []);
+        block.kind === 'table' || (block.kind === 'text' && /^heading[1-6]$/.test(block.role)) ? [index] : []);
       const original = tryPlan(new Set());
       let chosen = original.result;
       if (!chosen && headings.length) {
@@ -1062,8 +1125,31 @@ export class JigsawEditor extends EventEmitter {
         }
       }
       if (!chosen) {
+        if (blocks.some(block => block.kind === 'table') &&
+            blocks.every(block => block.kind === 'table' || (block.kind === 'text' && block.role === 'paragraph'))) {
+          const parts: RichInline[] = [];
+          let hasLine = false;
+          for (const block of blocks) {
+            if (block.kind === 'text') {
+              if (hasLine) parts.push('\n');
+              parts.push(...block.children);
+              hasLine = true;
+            } else if (block.kind === 'table') {
+              for (const group of block.groups) for (const row of group.rows) {
+                if (hasLine) parts.push('\n');
+                row.forEach((cell, index) => {
+                  if (index) parts.push('\t');
+                  parts.push(...cell.children);
+                });
+                hasLine = true;
+              }
+            }
+          }
+          this.pasteRichContent(element, range, { inline: parts });
+          return;
+        }
         if (!headings.length) throw original.error;
-        return fail('no safe schema-valid placement was found for the pasted headings.');
+        return fail('no safe schema-valid placement was found for the pasted content.');
       }
       children = chosen.children;
       parent = blockParent;

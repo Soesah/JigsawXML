@@ -195,6 +195,49 @@ test('inserts a paragraph near the caret without splitting existing content', as
 });
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`pastes merged tables into the article using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await page.locator('jigsaw-xml').evaluate(async element => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml =
+        '<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph></section></article>';
+      await ready;
+    });
+    const paragraph = page.locator('.jigsaw-content .section > p').first();
+    await paragraph.evaluate(element => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 6); range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+      const data = new DataTransfer();
+      data.setData('text/plain', 'Group\tQty\nA\tOne\t1\nTwo\t2');
+      data.setData('text/html', '<table class="MsoTable"><thead><tr><th colspan="2">Group</th><th>Qty</th></tr></thead>' +
+        '<tbody><tr><td rowspan="2">A</td><td><p>One <b>bold</b></p></td><td>1</td></tr>' +
+        '<tr><td>Two</td><td>2</td></tr></tbody></table>');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      element.dispatchEvent(event);
+    });
+    const table = page.locator('.jigsaw-content table');
+    await expect(table.locator('th[colspan="2"]')).toHaveText('Group');
+    await expect(table.locator('td[rowspan="2"]')).toHaveText('A');
+    await expect(table.locator('td strong')).toHaveText('bold');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(table).toHaveCount(0);
+    await expect(paragraph).toHaveText('BeforeAfter');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(table).toHaveCount(1);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<thcell colspan="2">Group<\/thcell>.*<cell rowspan="2">A<\/cell>/);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+
   test(`pastes rich text into schema-required article sections using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

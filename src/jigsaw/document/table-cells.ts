@@ -59,6 +59,12 @@ function grid(section: ComplexNode): Grid | 'size' | 'structure' {
   return { rows, slots, anchors };
 }
 
+export function validTableGeometry(sections: ComplexNode[]): boolean {
+  const grids = sections.map(grid);
+  return grids.length > 0 && grids.every((item): item is Grid => typeof item !== 'string') &&
+    grids.every(item => item.slots[0].length === grids[0].slots[0].length);
+}
+
 export function planCells(action: TableAction, sections: ComplexNode[], section: ComplexNode, row: ComplexNode, cell: ComplexNode,
   mapping: TableMapping, create: (parent: ComplexNode, mapping: ElementMapping) => ComplexNode | null,
   config?: NodeConfiguration): TablePlan | TableFailure {

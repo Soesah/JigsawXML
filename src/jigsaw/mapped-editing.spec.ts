@@ -192,6 +192,82 @@ it('pastes paragraphs and lists in schema order without losing surrounding conte
   expect(xml(editor)).toContain('<item><emphasis>Second</emphasis></item>');
 });
 
+it('pastes a table with headers, spans and formatted cell text as one edit', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const before = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'BeforeAfter', 6, 6);
+  const changes = jest.fn();
+  editor.on('changedDocument', changes);
+  pasteHTML(editor, element, '<table class="MsoTable"><thead><tr><th colspan="2">Group</th><th>Qty</th></tr></thead>' +
+    '<tbody><tr><td rowspan="2">A</td><td><p>one <b>bold</b></p></td><td>1</td></tr>' +
+    '<tr><td>two</td><td>2</td></tr></tbody></table>');
+  const expected = '<paragraph>Before</paragraph><table><thead><row><thcell colspan="2">Group</thcell>' +
+    '<thcell>Qty</thcell></row></thead><tbody><row><cell rowspan="2">A</cell>' +
+    '<cell>one <bold>bold</bold></cell><cell>1</cell></row><row><cell>two</cell><cell>2</cell></row></tbody>' +
+    '</table><paragraph>After</paragraph>';
+  expect(xml(editor)).toContain(expected);
+  expect(changes).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ offset: 1 }) }));
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  editor.redo();
+  expect(xml(editor)).toContain(expected);
+});
+
+it('promotes an initial header row and flattens unmappable tables without losing cell text', () => {
+  const article = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = article.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(article, select(paragraph, 'Before', 6, 6),
+    '<table><tr><th>Name</th><th>Value</th></tr><tr><td>Alpha</td><td>Beta</td></tr></table>');
+  expect(xml(article)).toContain('<thead><row><thcell>Name</thcell><thcell>Value</thcell></row></thead>' +
+    '<tbody><row><cell>Alpha</cell><cell>Beta</cell></row></tbody>');
+
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const original = xml(editor);
+  const node = editor.document.root.elementChildNodes[1].firstElementChild;
+  pasteHTML(editor, select(node, 'Before', 6, 6),
+    '<table><tr><th>Name</th><th>Value</th></tr><tr><td>Alpha</td><td><b>Beta</b></td></tr></table>');
+  expect(xml(editor)).toContain('<paragraph>Name\tValue</paragraph><paragraph>Alpha\t<strong>Beta</strong></paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(original);
+  editor.redo();
+  expect(xml(editor)).toContain('Alpha\t<strong>Beta</strong>');
+});
+
+it('simplifies invalid spans and refuses unsafe table content without mutating XML', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<table><tr><td colspan="0">Alpha</td><td>Beta</td></tr></table>');
+  expect(xml(editor)).toContain('<paragraph>Alpha\tBeta</paragraph>');
+  editor.undo();
+  const before = xml(editor);
+  const live = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, select(live, 'Before', 6, 6), '<table><tr><td>A<img src="https://invalid.example/a"></td></tr></table>');
+  expect(xml(editor)).toBe(before);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+    message: expect.stringContaining('unsupported element <img>'),
+  }) }));
+});
+
+it('preserves table text inside the current paragraph when sibling blocks cannot fit', () => {
+  const limited = articleSchema.replace('<xs:choice maxOccurs="unbounded">', '<xs:choice maxOccurs="1">');
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph></section></article>',
+    limited, articleConfig);
+  const before = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'BeforeAfter', 6, 6),
+    '<table><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></table>');
+  expect(xml(editor)).toContain('<paragraph>BeforeOne\tTwo\nThree\tFourAfter</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+});
+
 it('wraps pasted headings in schema-required sections', () => {
   const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
     articleSchema, articleConfig);
