@@ -6,6 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Moved the editor guide into focused documentation and added npm installation instructions.
+
 - Updated the DITA topic demo to use the official OASIS 1.3 Base grammar, adding named model groups, limited group redefinition, optional attribute defaults, XML name types and ID uniqueness checks; wildcard content remains unsupported.
 - Added an article-styled DITA topic demo with an explicitly limited, independently authored example schema.
 - Removed the unused experimental `schema2` implementation and its tests.
@@ -164,5 +166,4 @@ Schema support is partial, and editing operations are rejected when Jigsaw
 cannot preserve the XML safely. Browser fallback support, external XSLT
 resources, XSD constructs, selections, formatting boundaries and XML
 round-tripping have important limits documented in the
-[editor guide](src/jigsaw/readme.md). The repository is MIT-licensed and the
-package is private.
+[documentation hub](docs/jigsaw-xml.md). The repository is MIT-licensed.

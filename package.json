@@ -17,7 +17,7 @@
     "./style.css": { "types": "./dist/types/style.d.ts", "default": "./dist/lib/jigsaw.css" }
   },
   "typesVersions": { "*": { "style.css": ["dist/types/style.d.ts"] } },
-  "files": ["dist/lib", "dist/types", "README.md"],
+  "files": ["dist/lib", "dist/types", "docs", "README.md", "CHANGELOG.md"],
   "scripts": {
     "serve": "vite --host 127.0.0.1",
     "build": "npm run build:demo && npm run build:lib && npm run build:types",

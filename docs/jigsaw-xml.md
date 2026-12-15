@@ -20,4 +20,5 @@ sanitizer; XML and stylesheets must be trusted.
 - [Demo pages and DITA topic](dita-demo.md)
 - [Development, testing and releases](development.md)
 
-Start with the [integration guide](integration.md).
+Start with [installation](../README.md#installation) or the
+[integration guide](integration.md).

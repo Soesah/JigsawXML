@@ -43,3 +43,19 @@ an editable `<pre>`; Enter inserts a line break without splitting the XML node.
 The DITA topic page (`/dita/dita-demo.html`) uses the OASIS DITA 1.3 Base
 topic schema, with the editor's partial XSD support, not complete DITA validation.
 See the grammar and compatibility limitations above.
+
+## DITA example inputs
+
+The original sample in `demo/dita/topic.xml` contains a topic ID, title,
+short description, body, sections, lists and an empty paragraph. The empty
+paragraph has a localized visual placeholder and stays empty in saved XML until
+edited. `config.json` supplies node labels and roles; `topic.xsl` maps the
+sample's supported elements to article-styled HTML. The unmodified OASIS
+schema and its relative dependencies are stored under
+`demo/dita/oasis-dita-1.3/base/xsd/`.
+
+The example stylesheet and role configuration cover selected topic elements,
+not every element in the official grammar. An element accepted by the schema
+is not necessarily rendered as an editable surface. Validate production
+documents separately with an appropriate DITA validator; JigsawXML refuses
+unsupported content rather than providing complete DITA validation.

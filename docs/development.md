@@ -89,20 +89,5 @@ published; no rollback is claimed.
 
 ## History and licensing
 
-See [CHANGELOG.md](https://github.com/Soesah/JigsawXML/blob/develop/CHANGELOG.md) for a summary of the verified project
-evolution and current limitations. It is not a transcript or a release
-history for the original application.
-
-The history contains the available first-parent commits touching the former
-`src/editor` and `src/jigsaw` directories, in order, filtered to editor files
-and the included demo assets. Commits have new hashes and Carl Giesberts as
-author and committer; original messages and co-author trailers are retained.
-Unrelated application files, other branches, original merge topology, and the
-recipe collection are not included. Historical revisions are provided for
-context and are not guaranteed to build independently.
-
-The editor is licensed under the [MIT License](../LICENSE). The JigsawMD-derived
-assets retain their MIT notice in `src/jigsaw/assets/JigsawMD-LICENSE`; the
-Ubuntu font retains its licence and notice in `src/jigsaw/assets`; the bundled XSLT polyfill is BSD-3-Clause, with its notice in
-`third-party/xslt-polyfill-LICENSE`. Installed dependencies carry their own
-licenses in `node_modules`.
+See [history and licensing](../README.md#history-and-licensing) in the main
+README for the retained history and bundled-asset notices.

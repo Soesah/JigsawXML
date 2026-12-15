@@ -29,4 +29,4 @@ text-node find/replace remains possible. Formatting/splitting/removal that would
 discard metadata is refused. Document types are rejected before DOM parsing.
 Transformations that duplicate mappings, generate wrappers in editable
 content, or change its text cannot be edited safely. The editor guide lists
-the [full integration requirements and known limitations](../readme.md).
+the [full integration requirements and known limitations](../../../docs/integration.md).

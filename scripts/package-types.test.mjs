@@ -16,6 +16,11 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
     const packageDir = join(dir, 'node_modules', '@soesah', 'jigsaw-xml');
     const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
     verifyPackage(manifest, packed);
+    assert.equal(existsSync(join(packageDir, 'CHANGELOG.md')), true);
+    for (const name of ['jigsaw-xml', 'xml', 'schema', 'stylesheet', 'configuration', 'roles',
+      'editing', 'integration', 'editor-api', 'dita-demo', 'development']) {
+      assert.equal(existsSync(join(packageDir, 'docs', `${name}.md`)), true, `missing ${name} guide`);
+    }
     writeFileSync(join(dir, 'consumer.ts'), `
       import { JigsawXML, JigsawElement, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration,
         type TranslationCatalog, type TranslationKey, type ChangeHook, type JigsawPickerCapabilities,
