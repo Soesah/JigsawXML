@@ -1,6 +1,6 @@
 {
   "name": "@soesah/jigsaw-xml",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Browser-based, schema-aware XML editor Web Component",
   "author": "Carl Giesberts <carl@front-crafter.nl>",
   "license": "MIT",
@@ -13,11 +13,29 @@
   "module": "./dist/lib/jigsaw.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/types/index.d.ts", "import": "./dist/lib/jigsaw.js" },
-    "./style.css": { "types": "./dist/types/style.d.ts", "default": "./dist/lib/jigsaw.css" }
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/lib/jigsaw.js"
+    },
+    "./style.css": {
+      "types": "./dist/types/style.d.ts",
+      "default": "./dist/lib/jigsaw.css"
+    }
   },
-  "typesVersions": { "*": { "style.css": ["dist/types/style.d.ts"] } },
-  "files": ["dist/lib", "dist/types", "docs", "README.md", "CHANGELOG.md"],
+  "typesVersions": {
+    "*": {
+      "style.css": [
+        "dist/types/style.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist/lib",
+    "dist/types",
+    "docs",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "serve": "vite --host 127.0.0.1",
     "build": "npm run build:demo && npm run build:lib && npm run build:types",
