@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Replaced the CMS chooser event with capability-gated link and image search shown above manual URL entry; dialog actions now have button styling.
 - Insert elements, images and tables near the caret at a schema-valid sibling boundary.
 - Added schema-checked image dialogs and optional asynchronous host link/image choosers and search.
 - Added live XML access, document and dirty-state events, and revision-aware host save acknowledgements.

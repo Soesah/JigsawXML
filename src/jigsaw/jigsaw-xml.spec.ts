@@ -67,6 +67,21 @@ it('keeps canonical locale and copied translation catalogs isolated by instance'
   expect(first.locale).toBe('en');
 });
 
+it('keeps validated picker search capabilities isolated and copied', () => {
+  const first = document.createElement('jigsaw-xml');
+  const second = document.createElement('jigsaw-xml');
+  const flags = { link: true, image: false };
+  first.pickerCapabilities = flags;
+  flags.link = false;
+  const copy = first.pickerCapabilities;
+  copy.link = false;
+  expect(first.pickerCapabilities).toEqual({ link: true, image: false });
+  expect(second.pickerCapabilities).toEqual({});
+  expect(() => Reflect.set(first, 'pickerCapabilities', { image: 'yes' })).toThrow(TypeError);
+  expect(() => Reflect.set(first, 'pickerCapabilities', { other: true })).toThrow(TypeError);
+  expect(first.pickerCapabilities).toEqual({ link: true, image: false });
+});
+
 it('updates change hooks without reinitializing the editor', async () => {
   const element = document.createElement('jigsaw-xml');
   const hook = { element: { name: 'doc' }, child: { name: 'title' }, apply: () => [] };

@@ -274,7 +274,12 @@ jigsaw-xml dialog .jigsaw-dialog-form > .jigsaw-checkbox-label { display: flex; 
 jigsaw-xml dialog .jigsaw-dialog-form > :not(.jigsaw-checkbox-label) + .jigsaw-checkbox-label { margin-block-start: 4px; }
 jigsaw-xml dialog .jigsaw-dialog-form p { margin: 0; }
 jigsaw-xml dialog .jigsaw-picker { display: grid; gap: 8px; }
+jigsaw-xml dialog .jigsaw-picker[hidden] { display: none; }
 jigsaw-xml dialog .jigsaw-picker > div { display: flex; flex-wrap: wrap; gap: 8px; }
+jigsaw-xml dialog .jigsaw-picker-form button {
+  color: var(--foreground); background: var(--surface); border-color: var(--border);
+}
+jigsaw-xml dialog .jigsaw-picker-form button:hover:not(:disabled) { background: var(--hover); }
 jigsaw-xml dialog .jigsaw-dialog-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 jigsaw-xml dialog .jigsaw-dialog-buttons button {
   flex: 1 1 8rem; min-width: min(100%, 8rem); overflow-wrap: anywhere; border-color: var(--border);

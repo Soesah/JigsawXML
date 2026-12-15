@@ -56,16 +56,12 @@ test(`uses host image and link pickers with schema-checked undoable dialogs usin
   const heading = page.locator('.jigsaw-content .section > h2').first();
   await expect(heading).toHaveAttribute('contenteditable', 'true');
   await editor.evaluate(element => {
-    element.addEventListener('jigsaw-picker-open', event => {
-      const detail = (event as CustomEvent).detail;
-      detail.respondWith(Promise.resolve({
-        label: detail.kind === 'image' ? 'Asset' : 'Page',
-        url: detail.kind === 'image' ? '/asset.png' : '/page',
-      }));
-    });
+    (element as HTMLElement & { pickerCapabilities: { link: boolean; image: boolean } })
+      .pickerCapabilities = { link: true, image: true };
     element.addEventListener('jigsaw-picker-search', event => {
       const detail = (event as CustomEvent).detail;
-      detail.respondWith(Promise.resolve([{ label: `Result ${detail.query}`, url: '/search-result.png' }]));
+      detail.respondWith(Promise.resolve([{ label: `Result ${detail.query}`,
+        url: detail.kind === 'image' ? '/search-result.png' : '/page' }]));
     });
   });
   await heading.click();
@@ -73,9 +69,17 @@ test(`uses host image and link pickers with schema-checked undoable dialogs usin
   await insert.locator('summary').click();
   await insert.getByRole('button', { name: 'Image (Section)', exact: true }).click();
   let dialog = page.getByRole('dialog', { name: 'Insert image' });
-  await expect(dialog.getByLabel('Image URL')).toBeFocused();
-  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
-  await expect(dialog.getByLabel('Image URL')).toHaveValue('/asset.png');
+  await expect(dialog.getByLabel('Search CMS')).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Choose from CMS' })).toHaveCount(0);
+  expect(await dialog.getByLabel('Search CMS').evaluate((input) =>
+    !!(input.compareDocumentPosition(input.closest('form')!.querySelector('input[type="text"]')!) &
+      Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  for (const control of [dialog.getByRole('button', { name: 'Search', exact: true }),
+    dialog.getByRole('button', { name: 'Insert image', exact: true }),
+    dialog.locator('.jigsaw-dialog-buttons').getByRole('button', { name: 'Close', exact: true })]) {
+    await expect(control).toHaveCSS('border-top-style', 'solid');
+    expect(await control.evaluate(element => getComputedStyle(element).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
+  }
   await dialog.getByLabel('Search CMS').fill('kitten');
   await dialog.getByRole('button', { name: 'Search', exact: true }).click();
   await dialog.getByRole('button', { name: 'Result kitten' }).click();
@@ -106,13 +110,56 @@ test(`uses host image and link pickers with schema-checked undoable dialogs usin
   });
   await page.getByRole('button', { name: 'Edit link', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Edit link' });
-  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  expect(await dialog.getByRole('button', { name: 'Remove link' }).evaluate(element =>
+    getComputedStyle(element).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await dialog.getByLabel('Search CMS').fill('page');
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Result page' }).click();
   await expect(dialog.getByLabel('URL')).toHaveValue('/page');
   await dialog.getByRole('button', { name: 'Edit link', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('#saved-xml')).toHaveValue(/<link href="\/page">inline link<\/link>/);
 });
 }
+
+test('shows search errors and results, including keyboard search and Dutch labels', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  const editor = page.locator('jigsaw-xml');
+  await editor.evaluate(element => {
+    const host = element as HTMLElement & { pickerCapabilities: { link: boolean }; locale: string };
+    host.pickerCapabilities = { link: true };
+    host.locale = 'nl';
+    host.addEventListener('jigsaw-picker-search', event => {
+      const { query, respondWith } = (event as CustomEvent).detail;
+      respondWith(query === 'empty' ? [] : query === 'bad' ? [{ label: 'Bad' }]
+        : query === 'fail' ? Promise.reject(new Error('provider failed'))
+          : [{ label: 'First', url: '/first' }, { label: 'Second', url: '/second' }]);
+    });
+  });
+  const link = page.locator('.jigsaw-content .section a').first();
+  await link.click();
+  await page.getByRole('button', { name: 'Link bewerken', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Link bewerken' });
+  const search = dialog.getByLabel('CMS doorzoeken');
+  await search.fill('empty');
+  await search.press('Enter');
+  await expect(dialog.getByText('Geen resultaten gevonden.')).toBeVisible();
+  await search.fill('bad');
+  await search.press('Enter');
+  await expect(dialog.getByText('De CMS-kiezer gaf een ongeldig resultaat.')).toBeVisible();
+  await search.fill('fail');
+  await search.press('Enter');
+  await expect(dialog.getByText('De CMS-kiezer is mislukt.')).toBeVisible();
+  await search.fill('ok');
+  await search.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'First' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Second' }).click();
+  await expect(dialog.getByLabel('URL')).toHaveValue('/second');
+  await expect(dialog.getByRole('button', { name: 'First' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});
 
 test('collects additional schema-required image attributes before insertion', async ({ page }) => {
   await page.route('https://via.placeholder.com/**', route =>
@@ -145,7 +192,7 @@ test('collects additional schema-required image attributes before insertion', as
   await expect(page.locator('#saved-xml')).not.toHaveValue(/\/cat.png/);
 });
 
-test('ignores stale picker responses and reports unavailable providers', async ({ page }) => {
+test('gates CMS search and ignores stale or unavailable providers', async ({ page }) => {
   await page.route('https://via.placeholder.com/**', route =>
     route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
   await page.goto('/article/article-demo.html');
@@ -159,29 +206,38 @@ test('ignores stale picker responses and reports unavailable providers', async (
     document.dispatchEvent(new Event('selectionchange'));
   });
   await page.getByRole('button', { name: 'Edit link', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit link' });
-  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
-  await expect(dialog.getByText('No CMS picker responded.')).toBeVisible();
+  let dialog = page.getByRole('dialog', { name: 'Edit link' });
+  await expect(dialog.getByLabel('Search CMS')).toHaveCount(0);
+  await expect(dialog.getByLabel('URL')).toBeFocused();
+  await page.keyboard.press('Escape');
   const editor = page.locator('jigsaw-xml');
   await editor.evaluate(element => {
-    const host = element as HTMLElement & { resolvePicker?: (value: { label: string; url: string }) => void };
-    host.addEventListener('jigsaw-picker-open', event => {
+    (element as HTMLElement & { pickerCapabilities: { link: boolean } }).pickerCapabilities = { link: true };
+  });
+  await page.getByRole('button', { name: 'Edit link', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Edit link' });
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(dialog.getByText('No CMS picker responded.')).toBeVisible();
+  await editor.evaluate(element => {
+    const host = element as HTMLElement & { resolvePicker?: (value: { label: string; url: string }[]) => void };
+    host.addEventListener('jigsaw-picker-search', event => {
       (event as CustomEvent).detail.respondWith(new Promise(resolve => { host.resolvePicker = resolve; }));
     });
   });
-  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
   await dialog.getByLabel('URL').fill('/manual');
   await editor.evaluate(element => {
-    (element as HTMLElement & { resolvePicker(value: { label: string; url: string }): void })
-      .resolvePicker({ label: 'Stale', url: '/stale' });
+    (element as HTMLElement & { resolvePicker(value: { label: string; url: string }[]): void })
+      .resolvePicker([{ label: 'Stale', url: '/stale' }]);
   });
   await expect(dialog.getByLabel('URL')).toHaveValue('/manual');
-  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  await expect(dialog.getByRole('button', { name: 'Stale' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await editor.evaluate(element => {
-    (element as HTMLElement & { resolvePicker(value: { label: string; url: string }): void })
-      .resolvePicker({ label: 'Closed', url: '/closed' });
+    (element as HTMLElement & { resolvePicker(value: { label: string; url: string }[]): void })
+      .resolvePicker([{ label: 'Closed', url: '/closed' }]);
   });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('#saved-xml')).not.toHaveValue(/\/manual|\/stale|\/closed/);

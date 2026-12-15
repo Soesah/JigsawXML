@@ -186,7 +186,8 @@ export class EditorControls {
   constructor(private readonly editor: JigsawEditor,
     private readonly restoreRenderedSelection?: (selection: EditorSelection) => boolean,
     private readonly localization = new Localization(),
-    private readonly localeChanged?: (locale: string) => void) {
+    private readonly localeChanged?: (locale: string) => void,
+    private readonly supportsPickerSearch: (kind: JigsawPickerKind) => boolean = () => false) {
     this.error.setAttribute('role', 'status');
     this.error.setAttribute('aria-live', 'polite');
     this.error.setAttribute('aria-atomic', 'true');
@@ -883,7 +884,7 @@ export class EditorControls {
     const selection = this.savedSelection;
     const signature = target ? this.editor.linkSignature(target) : '';
     const { dialog, body, close } = this.dialog(target ? 'editLink' : 'insertLink');
-    const form = node('form', undefined, 'jigsaw-dialog-form');
+    const form = node('form', undefined, 'jigsaw-dialog-form jigsaw-picker-form');
     const urlLabel = node('label');
     const urlCaption = this.translatedNode('span', 'linkUrl');
     const url = node('input');
@@ -937,10 +938,11 @@ export class EditorControls {
     const cancel = this.button(this.label('close'), close);
     this.localized.set(cancel, () => { cancel.textContent = this.label('close'); });
     actions.append(cancel);
-    form.append(urlLabel, this.picker('link', dialog, url), textLabel, notice, error, actions);
+    const picker = this.picker('link', dialog, url);
+    form.append(picker, urlLabel, textLabel, notice, error, actions);
     body.append(form);
     dialog.showModal();
-    (url.disabled ? text : url).focus();
+    (picker.querySelector<HTMLInputElement>('input:not(:disabled)') ?? (url.disabled ? text : url)).focus();
   }
 
   private openImage(target: ComplexNode | null, parent?: ComplexNode): void {
@@ -964,7 +966,7 @@ export class EditorControls {
     const selection = this.savedSelection;
     const signature = target ? attributeSignature(target) : '';
     const { dialog, body, close } = this.dialog(target ? 'editImage' : 'insertImage');
-    const form = node('form', undefined, 'jigsaw-dialog-form');
+    const form = node('form', undefined, 'jigsaw-dialog-form jigsaw-picker-form');
     const label = node('label');
     const source = node('input');
     source.type = 'text';
@@ -1028,15 +1030,17 @@ export class EditorControls {
       actions.append(other);
     }
     actions.append(submit, cancel);
-    form.append(label, this.picker('image', dialog, source),
+    const picker = this.picker('image', dialog, source);
+    form.append(picker, label,
       ...requiredControls.map(item => item.wrapper), error, actions);
     body.append(form);
     dialog.showModal();
-    source.focus();
+    (picker.querySelector<HTMLInputElement>('input:not(:disabled)') ?? source).focus();
   }
 
   private picker(kind: JigsawPickerKind, dialog: HTMLDialogElement, url: HTMLInputElement): HTMLElement {
     const group = node('div', undefined, 'jigsaw-picker');
+    if (!this.supportsPickerSearch(kind)) { group.hidden = true; return group; }
     const error = node('p');
     error.setAttribute('role', 'status');
     const results = node('div');
@@ -1068,27 +1072,19 @@ export class EditorControls {
         if (dialog.isConnected && dialog.open && requestId === id) error.textContent = this.label('pickerFailed');
       });
     };
-    const browse = this.button(this.label('browsePicker'), () => {
-      request<JigsawPickerItem | null>('jigsaw-picker-open', { kind, currentUrl: url.value }, value => {
-        if (value === null) return;
-        if (!valid(value)) { error.textContent = this.label('pickerInvalid'); return; }
-        url.value = value.url;
-        url.focus();
-      });
-      browse.disabled = url.disabled;
-    });
-    this.localized.set(browse, () => { browse.textContent = this.label('browsePicker'); });
     const searchLabel = node('label');
     const query = node('input');
     query.type = 'search';
     query.disabled = url.disabled;
-    query.addEventListener('input', () => { ++requestId; results.replaceChildren(); });
-    url.addEventListener('input', () => { ++requestId; });
+    query.addEventListener('input', () => { ++requestId; results.replaceChildren(); error.textContent = ''; });
+    url.addEventListener('input', () => { ++requestId; results.replaceChildren(); error.textContent = ''; });
     searchLabel.append(this.translatedNode('span', 'searchPicker'), query);
     const search = this.button(this.label('searchPickerAction'), () => {
+      results.replaceChildren();
       request<JigsawPickerItem[]>('jigsaw-picker-search', { kind, query: query.value }, values => {
         if (!Array.isArray(values) || !values.every(valid)) { error.textContent = this.label('pickerInvalid'); return; }
         results.replaceChildren();
+        if (!values.length) error.textContent = this.label('pickerNoResults');
         for (const value of values) results.append(this.button(value.label, () => {
           ++requestId;
           url.value = value.url;
@@ -1096,16 +1092,16 @@ export class EditorControls {
           url.focus();
         }));
       });
-      search.disabled = url.disabled;
-      query.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !event.isComposing) {
-          event.preventDefault();
-          search.click();
-        }
-      });
+    });
+    search.disabled = url.disabled;
+    query.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        search.click();
+      }
     });
     this.localized.set(search, () => { search.textContent = this.label('searchPickerAction'); });
-    group.append(browse, searchLabel, search, results, error);
+    group.append(searchLabel, search, results, error);
     return group;
   }
 

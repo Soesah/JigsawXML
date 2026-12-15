@@ -348,14 +348,16 @@ available for empty image elements whose required attributes are editable.
 Additional required attributes are entered in the dialog.
 Other existing attributes are available through the dialog's Attributes button.
 
-The link and image dialogs have optional host pickers. `jigsaw-picker-open`
-provides `{ kind, currentUrl, respondWith }` when the chooser is requested;
-`jigsaw-picker-search` provides `{ kind, query, respondWith }` for a search.
-Both bubble and are composed. During event dispatch, call `respondWith` once
-with a value or promise: an `{ url, label }` item or `null` for the chooser,
-and an array of items for search. The editor ignores stale results after
+To enable search at the top of either dialog, set `pickerCapabilities` to an
+object such as `{ link: true, image: true }`; unspecified flags default to
+false. Changes take effect when the next dialog opens. The bubbling, composed
+`jigsaw-picker-search` event provides `{ kind, query, respondWith }`. During
+dispatch, call `respondWith` once with an array of `{ url, label }` items or a
+promise of one. The editor displays the results and the user chooses one; manual
+URL entry remains available. The former `jigsaw-picker-open` event is no longer
+dispatched. The editor ignores stale results after
 closing the dialog, newer requests or changes to the URL/search text. The host
-owns picking, searching and storage; URL values remain subject to XSD and
+owns searching and storage; URL values remain subject to XSD and
 configured-value validation when applied.
 
 ### Table commands

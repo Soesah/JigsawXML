@@ -9,7 +9,7 @@ import { restoreTextSelection } from './util/text-selection';
 import { Localization, TranslationCatalog } from './i18n';
 import { ChangeHook, normalizeChangeHooks } from './change-hook';
 import { installEditableNavigation } from './ui/editable-navigation';
-import { JigsawPickerOpenDetail, JigsawPickerSearchDetail } from './picker';
+import { JigsawPickerCapabilities, JigsawPickerSearchDetail } from './picker';
 
 let nextPlaceholderId = 0;
 
@@ -25,7 +25,6 @@ export interface JigsawXMLEventMap {
   save: CustomEvent<JigsawSaveDetail>;
   documentchange: CustomEvent<JigsawChangeDetail>;
   dirtychange: CustomEvent<JigsawDirtyChangeDetail>;
-  'jigsaw-picker-open': CustomEvent<JigsawPickerOpenDetail>;
   'jigsaw-picker-search': CustomEvent<JigsawPickerSearchDetail>;
   error: CustomEvent<JigsawErrorDetail>;
   ready: CustomEvent<void>;
@@ -35,6 +34,7 @@ export class JigsawXML extends HTMLElement {
   static observedAttributes = ['xml-url', 'schema-url', 'stylesheet-url', 'config-url', 'locale'];
   private readonly localization = new Localization();
   private hooks: readonly ChangeHook[] = [];
+  private pickerSearch: JigsawPickerCapabilities = {};
   private readonly localizedAttributes = new WeakMap<HTMLElement, () => void>();
   private reflectingLocale = false;
   private documents = { xml: '', schema: '', stylesheet: '', config: [] as unknown };
@@ -120,6 +120,15 @@ export class JigsawXML extends HTMLElement {
     if (this.editor) this.editor.changeHooks = hooks;
     this.hooks = hooks;
   }
+  get pickerCapabilities(): JigsawPickerCapabilities { return { ...this.pickerSearch }; }
+  set pickerCapabilities(value: JigsawPickerCapabilities) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        Object.entries(value).some(([key, enabled]) =>
+          !['link', 'image'].includes(key) || typeof enabled !== 'boolean')) {
+      throw new TypeError('Picker capabilities must contain only boolean link and image search flags.');
+    }
+    this.pickerSearch = { ...value };
+  }
   get locale(): string { return this.localization.locale; }
   set locale(value: string) {
     this.localization.locale = value;
@@ -138,7 +147,8 @@ export class JigsawXML extends HTMLElement {
 
   connectedCallback(): void {
     for (const property of ['xml', 'schema', 'stylesheet', 'config', 'xmlUrl', 'schemaUrl',
-      'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl', 'locale', 'translations', 'changeHooks'] as const) {
+      'stylesheetUrl', 'configUrl', 'requestHeaders', 'saveStatus', 'projectUrl', 'locale', 'translations', 'changeHooks',
+      'pickerCapabilities'] as const) {
       if (Object.prototype.hasOwnProperty.call(this, property)) {
         const value = Reflect.get(this, property);
         Reflect.deleteProperty(this, property);
@@ -272,7 +282,7 @@ export class JigsawXML extends HTMLElement {
       this.loaded = documents;
       this.editor = editor;
       const controls = new EditorControls(editor, (selection) => this.restoreSelection(selection),
-        this.localization, locale => { this.locale = locale; });
+        this.localization, locale => { this.locale = locale; }, kind => this.pickerSearch[kind] === true);
       this.controls = controls;
       controls.setSaveStatus(this.status);
       controls.setProjectUrl(this.url);
