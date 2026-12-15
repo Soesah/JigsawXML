@@ -218,12 +218,22 @@ export class JigsawEditor extends EventEmitter {
     if (!el.contains(range.startContainer) && range.startContainer !== el) return;
     if (key === KeyUtil.EnterKey) {
       evt.preventDefault();
-      const paragraph = [...node.getPath()].reverse().find(candidate =>
-        this.matchesRole(candidate, 'paragraph') && candidate.parentNode &&
-        this.matchesRole(candidate.parentNode, 'section'));
-      if (paragraph) {
-        if (selection.isCollapsed && node === paragraph && this.matchesRenderedModel(paragraph, el) &&
-            this.insertSectionAfterEmptyParagraph(paragraph)) return;
+      const itemMapping = this.nodeConfig?.getMapping('listItem');
+      const list = node.parentNode;
+      if (selection.isCollapsed && itemMapping && this.nodeConfig.getMapping('paragraph') &&
+          node.schema.name === itemMapping.name &&
+          node.namespaceURI === itemMapping.namespaceURI && list && this.enclosingList(node) === list &&
+          list.elementChildNodes.at(-1) === node &&
+          node.childNodes.every(child => isText(child) && child.value === '')) {
+        if (this.matchesRenderedModel(node, el) && this.exitEmptyListItem(node)) return;
+        if (!this.hookFailure) this.emit('editError', 'This list item cannot be converted to a paragraph without changing the document structure.');
+        return;
+      }
+      const section = node.parentNode;
+      if (selection.isCollapsed && this.matchesRole(node, 'paragraph') && section &&
+          this.matchesRole(section, 'section') && section.elementChildNodes.at(-1) === node &&
+          node.childNodes.every(child => isText(child) && child.value === '')) {
+        if (this.matchesRenderedModel(node, el) && this.insertSectionAfterEmptyParagraph(node)) return;
         if (!this.hookFailure) this.emit('editError', 'A new section requires the final empty paragraph of a section.');
         return;
       }
@@ -1149,6 +1159,41 @@ export class JigsawEditor extends EventEmitter {
     this.emit('editError', null);
     this.emit('changedDocument', { id: heading.uuid, offset: 0 });
     this.emit('changedFocus', heading);
+    return true;
+  }
+
+  private exitEmptyListItem(item: ComplexNode): boolean {
+    const list = item.parentNode;
+    const parent = list?.parentNode;
+    const mapping = this.nodeConfig.getMapping('paragraph');
+    if (!list || !parent || !mapping || this.composing || this.runningHooks ||
+        item.attributes.length || item.hasXMLMetadata) return false;
+    const paragraph = this.createInsertionNode(parent, mapping.name, mapping.namespaceURI);
+    if (!paragraph || (!paragraph.mixed && paragraph.schema.valueType !== SchemaType.String) ||
+        paragraph.childNodes.length || !paragraph.acceptsChildren(paragraph.childNodes) || this.valueTreeError(paragraph)) return false;
+    const remaining = list.childNodes.filter(child => child !== item);
+    const keepList = list.elementChildNodes.length > 1;
+    if (keepList && !list.acceptsChildren(remaining)) return false;
+    if (!keepList && (list.attributes.length || !this.sectionBoundarySafe(remaining, list))) return false;
+    const siblings = [...parent.childNodes];
+    siblings.splice(list.index, 1, ...(keepList ? [list, paragraph] : [...remaining, paragraph]));
+    if (!parent.acceptsChildren(siblings)) return false;
+    const stage = (root: ComplexNode) => {
+      this.stageChildren(root.getComplexNode(parent.uuid)!, siblings);
+      if (keepList) this.stageChildren(root.getComplexNode(list.uuid)!, remaining);
+    };
+    const root = this.cloneNode(this.document.root, null);
+    stage(root);
+    if (!this.validStagedRoot(root)) return false;
+    const derived = this.structuralChangeHooks(stage);
+    if (!derived) return false;
+    this.recordHistory(this.snapshot());
+    if (keepList) list.setChildNodes(remaining);
+    parent.setChildNodes(siblings);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedDocument', { id: paragraph.uuid, offset: 0 });
+    this.emit('changedFocus', paragraph);
     return true;
   }
 

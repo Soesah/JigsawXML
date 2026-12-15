@@ -1,6 +1,99 @@
 import { expect, test } from '@playwright/test';
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`splits an ordinary article paragraph using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const section = page.locator('.jigsaw-content .section').first();
+    const paragraphs = section.locator(':scope > p');
+    const first = paragraphs.first();
+    await first.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 4);
+      range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+    });
+    await page.keyboard.press('Enter');
+    await expect(paragraphs).toHaveCount(2);
+    await expect(first).toHaveText('Gebr');
+    await expect(paragraphs.nth(1)).toBeFocused();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<paragraph>Gebr<\/paragraph><paragraph>uik <code>Ctrl\+B<\/code>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(paragraphs).toHaveCount(1);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(paragraphs).toHaveCount(2);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+
+    const cell = section.locator('td').last();
+    await cell.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 3);
+      range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+    });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.jigsaw-edit-notification')).toContainText('A new item is not allowed at this position.');
+    await expect(section.locator('td')).toHaveCount(5);
+    await expect(cell).toHaveText('Waarde B2');
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
+  test(`exits empty article list items using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const section = page.locator('.jigsaw-content .section').first();
+    for (const kind of ['ul', 'ol']) {
+      const list = section.locator(`:scope > ${kind}`);
+      const items = list.locator(':scope > li');
+      await items.last().evaluate(element => {
+        element.focus();
+        const range = document.createRange();
+        range.selectNodeContents(element); range.collapse(false);
+        const selection = document.getSelection()!;
+        selection.removeAllRanges(); selection.addRange(range);
+      });
+      await page.keyboard.press('Enter');
+      await expect(items).toHaveCount(3);
+      await expect(items.last()).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(items).toHaveCount(2);
+      const paragraph = section.locator(`:scope > ${kind} + p`);
+      await expect(paragraph).toBeFocused();
+      await page.keyboard.insertText(`${kind} exit`);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.locator('#saved-xml')).toHaveValue(new RegExp(`</${kind}><paragraph>${kind} exit</paragraph>`));
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(items).toHaveCount(3);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(items).toHaveCount(2);
+      await expect(paragraph).toHaveText('');
+    }
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
   test(`edits the article section hierarchy using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

@@ -595,10 +595,11 @@ it('refuses to split a surrogate pair in a section heading', () => {
 });
 
 it.each([
-  '<paragraph>Not empty</paragraph>',
-  '<paragraph/><paragraph>Later</paragraph>',
-  '<paragraph/><section><heading>Nested</heading><paragraph>Inside</paragraph></section>',
-])('does not create or split a section on Enter in an ineligible paragraph: %s', content => {
+  ['<paragraph>Not empty</paragraph>', 3, '<paragraph>Not</paragraph><paragraph> empty</paragraph>'],
+  ['<paragraph/><paragraph>Later</paragraph>', 0, '<paragraph/><paragraph/><paragraph>Later</paragraph>'],
+  ['<paragraph/><section><heading>Nested</heading><paragraph>Inside</paragraph></section>', 0,
+    '<paragraph/><paragraph/><section><heading>Nested</heading><paragraph>Inside</paragraph></section>'],
+])('splits an ordinary section paragraph on Enter: %s', (content, offset, expected) => {
   const source = `<article><title>Example</title><section><heading>A</heading>${content}</section></article>`;
   const editor = makeEditor(source, articleSchema, articleConfig);
   const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
@@ -609,8 +610,200 @@ it.each([
   element.addEventListener('keydown', event => editor.handleDomEvent(event));
   document.body.append(element);
   const range = document.createRange();
-  range.setStart(element.firstChild ?? element, 0); range.collapse(true);
+  range.setStart(element.firstChild ?? element, offset); range.collapse(true);
   document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe(`<article><title>Example</title><section><heading>A</heading>${expected}</section></article>`);
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+  editor.redo();
+  expect(xml(editor)).toContain(expected);
+});
+
+it('splits a section paragraph when Enter is pressed inside inline content', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><paragraph><bold>Hello</bold></paragraph></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, '<b>Hello</b>', 0, 0);
+  const bold = element.querySelector('b')!;
+  const range = document.createRange();
+  range.setStart(bold.firstChild!, 2); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  bold.addEventListener('keydown', event => editor.handleDomEvent(event));
+  bold.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toContain('<paragraph><bold>He</bold></paragraph><paragraph><bold>llo</bold></paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+});
+
+it('replaces a selected range when splitting an ordinary section paragraph', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><paragraph>Hello world</paragraph></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const element = select(paragraph, 'Hello world', 2, 8);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toContain('<paragraph>He</paragraph><paragraph>rld</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+});
+
+it('does not route Enter in a table cell to section creation', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><table><tbody><row><cell>Cell</cell></row></tbody></table></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const cell = editor.document.root.elementChildNodes[1].elementChildNodes[1]
+    .firstElementChild.firstElementChild.firstElementChild;
+  const element = select(cell, 'Cell', 2, 2);
+  const error = jest.fn();
+  editor.on('editError', error);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: 'A new item is not allowed at this position.' }));
+  expect(xml(editor)).toBe(source);
+  expect(editor.canUndo).toBe(false);
+});
+
+it.each(['ul', 'ol'] as const)('exits a terminal empty %s item to a paragraph with undo and redo', listName => {
+  for (const leading of ['', '<li>First</li>']) {
+    const source = `<article><title>Example</title><section><heading>A</heading><${listName}>${leading}<li/></${listName}></section></article>`;
+    const editor = makeEditor(source, articleSchema, articleConfig);
+    const list = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+    const item = list.elementChildNodes.at(-1)!;
+    const element = document.createElement('li');
+    element.setAttribute('data-editor-node-id', item.uuid);
+    element.setAttribute('contenteditable', 'true');
+    document.body.append(element);
+    const range = document.createRange();
+    range.setStart(element, 0); range.collapse(true);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    const focus = jest.fn();
+    editor.on('changedFocus', focus);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const expected = leading ? `<${listName}>${leading}</${listName}><paragraph/>` : '<paragraph/>';
+    expect(xml(editor)).toContain(expected);
+    expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'paragraph' }) }));
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toContain(expected);
+    element.remove();
+  }
+});
+
+it.each(['ul', 'ol'] as const)('splits a non-empty or non-terminal empty %s item normally', listName => {
+  for (const [items, text, offset, expected] of [
+    ['<li>Hello</li>', 'Hello', 2, '<li>He</li><li>llo</li>'],
+    ['<li/><li>Next</li>', '', 0, '<li/><li/><li>Next</li>'],
+  ] as const) {
+    const editor = makeEditor(`<article><title>Example</title><section><heading>A</heading><${listName}>${items}</${listName}></section></article>`,
+      articleSchema, articleConfig);
+    const item = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+    const element = document.createElement('li');
+    element.setAttribute('data-editor-node-id', item.uuid);
+    element.setAttribute('contenteditable', 'true');
+    element.textContent = text;
+    document.body.append(element);
+    const range = document.createRange();
+    range.setStart(element.firstChild ?? element, offset); range.collapse(true);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(xml(editor)).toContain(`<${listName}>${expected}</${listName}>`);
+    element.remove();
+  }
+});
+
+it('retains the existing list split behavior when no paragraph role is configured', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><ul><li/></ul></section></article>';
+  const withoutParagraph = { nodes: articleConfig.nodes.filter((node: { roles?: string[] }) => !node.roles?.includes('paragraph')) };
+  const editor = makeEditor(source, articleSchema, withoutParagraph);
+  const item = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+  const element = document.createElement('li');
+  element.setAttribute('data-editor-node-id', item.uuid);
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toContain('<ul><li/><li/></ul>');
+});
+
+it('preserves list whitespace when the only item exits', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><ul>\n  <li/>\n</ul></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const item = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+  const element = document.createElement('li');
+  element.setAttribute('data-editor-node-id', item.uuid);
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toContain('<heading>A</heading>\n  \n<paragraph/>');
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+});
+
+it('exits a recipe list item using the configured paragraph role', () => {
+  const source = recipe('<list><item>First</item><item/></list>');
+  const editor = makeEditor(source);
+  const item = editor.document.root.elementChildNodes[1].firstElementChild.elementChildNodes[1];
+  const element = document.createElement('li');
+  element.setAttribute('data-editor-node-id', item.uuid);
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toContain('<list><item>First</item></list><paragraph/>');
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+});
+
+it.each([
+  '<ul><li xml:lang="en"/></ul>',
+  '<ul xml:lang="en"><li/></ul>',
+  '<ul><!--keep--><li/></ul>',
+])('refuses to exit a list when it would discard XML metadata: %s', content => {
+  const source = `<article><title>Example</title><section><heading>A</heading>${content}</section></article>`;
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const item = editor.document.root.elementChildNodes[1].elementChildNodes[1].firstElementChild;
+  const element = document.createElement('li');
+  element.setAttribute('data-editor-node-id', item.uuid);
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  const error = jest.fn();
+  editor.on('editError', error);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.stringContaining('cannot be converted') }));
+  expect(xml(editor)).toBe(source);
+  expect(editor.canUndo).toBe(false);
+});
+
+it('refuses to exit a list when the parent schema requires the list', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="ul"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="ul"><xs:complexType><xs:sequence><xs:element name="li" type="xs:string" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="paragraph" type="xs:string"/>
+  </xs:schema>`;
+  const source = '<doc><ul><li/></ul></doc>';
+  const editor = makeEditor(source, xsd, articleConfig);
+  const item = editor.document.root.firstElementChild.firstElementChild;
+  const element = document.createElement('li');
+  element.setAttribute('data-editor-node-id', item.uuid);
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
   element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   expect(xml(editor)).toBe(source);
   expect(editor.canUndo).toBe(false);

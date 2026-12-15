@@ -306,6 +306,9 @@ conversion, as do incompatible paragraph or parent schemas. The `paragraph` role
 also resolves a required choice when exactly one viable branch contains it;
 other ambiguous choices remain unavailable. Paragraph is not a block-style
 selector option, and the selector is omitted when no other block roles exist.
+Enter in a final empty list item exits the list into a paragraph when the schema
+permits; other list items split normally. An unsafe exit is refused without
+discarding XML metadata or changing the document.
 Every operation rechecks current schema constraints and is undoable.
 
 ### Section commands
@@ -328,7 +331,7 @@ by the schema. Enter in a section heading splits it at the caret into the
 heading and a new paragraph immediately after it. Enter in a section's final,
 empty paragraph creates a following sibling section and focuses its heading.
 The empty paragraph is removed if the schema permits; otherwise it is retained.
-Enter in a non-empty or non-terminal section paragraph is refused.
+Enter in a non-empty or non-terminal section paragraph splits it normally.
 Splits that would lose XML metadata, split a Unicode surrogate pair or violate
 schema or configured values are refused without modifying the document.
 
