@@ -246,11 +246,11 @@ export class EditorToolbar extends HTMLElement {
       table.querySelectorAll<HTMLButtonElement>('[data-table-action]').forEach(control => {
         const action = control.dataset.tableAction as TableAction;
         const failure = editor.tableFailure(action, context);
+        const reason = failure && failure !== 'context' ? this.label(tableFailureKey[failure]) : null;
         control.disabled = !!failure;
-        control.title = failure ? this.label(tableFailureKey[failure]) : control.textContent ?? '';
+        control.title = reason ?? control.textContent ?? '';
         const name = this.label(action === 'insert' ? 'insertTable' : action);
-        this.tableHelp.get(control)?.update(this.label('helpForName').replace('{name}', name),
-          failure ? this.label(tableFailureKey[failure]) : null);
+        this.tableHelp.get(control)?.update(this.label('helpForName').replace('{name}', name), reason);
       });
     }
     const targets = context.getPath().reverse();

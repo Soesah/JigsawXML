@@ -839,6 +839,36 @@ it('omits the block selector when paragraph is the only mapped block role', () =
   controls.dispose();
 });
 
+it('omits repeated table context help but retains specific failure explanations', () => {
+  const { editor, controls, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration({ nodes: [
+    { node: 'table', name: 'Table', roles: ['table'] },
+    { node: 'head', name: 'Head', roles: ['tableHeader'] },
+    { node: 'body', name: 'Body', roles: ['tableBody'] },
+    { node: 'row', name: 'Row', roles: ['tableRow'] },
+    { node: 'th', name: 'Header cell', roles: ['tableHeaderCell'] },
+    { node: 'td', name: 'Cell', roles: ['tableCell'] },
+  ] });
+  editor.tableFailure = jest.fn(action => action === 'insert' ? null : 'context');
+  const toolbar = document.createElement('jigsaw-editor-toolbar') as EditorToolbar;
+  toolbar.render(editor, 'en');
+  toolbar.update(editor, documentModel.root);
+  const row = toolbar.querySelector<HTMLButtonElement>('[data-table-action="deleteRow"]')!;
+  const help = row.parentElement!.querySelector<HTMLButtonElement>('.jigsaw-help-toggle')!;
+  expect(row.disabled).toBe(true);
+  expect(help.hidden).toBe(true);
+  expect(row.title).not.toContain('Place the cursor');
+  expect(row.hasAttribute('aria-description')).toBe(false);
+
+  editor.tableFailure = jest.fn(action => action === 'deleteRow' ? 'spans' : null);
+  toolbar.update(editor, documentModel.root);
+  expect(help.hidden).toBe(false);
+  expect(row.getAttribute('aria-description')).toContain('spanning cells');
+  help.click();
+  expect(row.parentElement!.querySelector('.jigsaw-inline-help')?.textContent).toContain('spanning cells');
+  controls.dispose();
+});
+
 it('explains why an active list cannot be converted', () => {
   const { editor, controls, documentModel } = setup();
   editor.nodeConfig = new NodeConfiguration({ nodes: [
