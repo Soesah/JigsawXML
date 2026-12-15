@@ -35,6 +35,8 @@ inline formatting and headings in required section wrappers. Unmapped attributes
 are ignored; headings fall back to paragraphs when needed to preserve order,
 and unsupported structures may be refused to preserve content. See
 [rich-text paste](src/jigsaw/readme.md#rich-text-paste).
+Selections across adjacent paragraphs support text replacement and formatting
+when the schema and XML metadata permit.
 The Delete menu lists only removable elements in that same context. Toolbar,
 breadcrumb and right-click deletion actions respect required nodes and minimum
 occurrences, and are checked again when invoked.

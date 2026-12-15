@@ -1,5 +1,48 @@
 import { expect, test } from '@playwright/test';
 
+test('replaces and formats a selection across paragraphs with undo and redo', async ({ page }) => {
+  await page.goto('/article/article-demo.html');
+  await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');
+  await page.locator('jigsaw-xml').evaluate(async element => {
+    const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+    (element as HTMLElement & { xml: string }).xml =
+      '<article><title>A</title><section><heading>Title</heading><paragraph>First</paragraph><paragraph>Middle</paragraph><paragraph>Last</paragraph></section></article>';
+    await ready;
+  });
+  const paragraphs = page.locator('.jigsaw-content .section > p');
+  const select = async () => {
+    await paragraphs.first().evaluate(element => {
+      const last = element.parentElement!.querySelectorAll('p')[2];
+      (element as HTMLElement).focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 2); range.setEnd(last.firstChild!, 2);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges(); selection.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+  };
+  await select();
+  await page.keyboard.type('X');
+  await expect(paragraphs).toHaveText(['FiXst']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs).toHaveText(['First', 'Middle', 'Last']);
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.getRangeAt(0).toString().replace(/\s/g, ''))).toBe('rstMiddleLa');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(paragraphs).toHaveText(['FiXst']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await select();
+  await page.keyboard.press('Control+b');
+  await expect(paragraphs.nth(0).locator('strong')).toHaveText('rst');
+  await expect(paragraphs.nth(1).locator('strong')).toHaveText('Middle');
+  await expect(paragraphs.nth(2).locator('strong')).toHaveText('La');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs.locator('strong')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(paragraphs.locator('strong')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<paragraph>Fi<bold>rst<\/bold><\/paragraph><paragraph><bold>Middle<\/bold><\/paragraph><paragraph><bold>La<\/bold>st<\/paragraph>/);
+});
+
 test('keeps warning and error notifications readable in each theme', async ({ page, browserName }) => {
   await page.goto('/article/article-demo.html');
   await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');

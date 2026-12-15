@@ -476,6 +476,12 @@ or unavailable destinations prevent automatic cleanup; ordinary text deletion
 still applies when valid.
 Undo and redo cover accepted text and structural edits, including keyboard
 shortcuts.
+Selections can span adjacent paragraphs in the same parent: typing, deletion,
+plain-text paste and inline formatting apply as one undoable edit when the
+result preserves XML metadata and satisfies the schema. Rich paste across
+paragraphs and selections across other structures are refused; direct
+attribute editing remains separate. Native IME behavior across paragraphs is
+not yet supported.
 
 ### Rich-text paste
 

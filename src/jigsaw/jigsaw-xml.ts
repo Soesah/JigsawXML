@@ -479,6 +479,14 @@ export class JigsawXML extends HTMLElement {
       .filter((candidate) => candidate.dataset.editorNodeId === data.id);
     if (elements.length !== 1) return false;
     const element = elements[0];
+    const endElements = data.endId
+      ? Array.from(this.content?.querySelectorAll<HTMLElement>('[data-editor-node-id]') ?? [])
+        .filter(candidate => candidate.dataset.editorNodeId === data.endId)
+      : [element];
+    if (endElements.length !== 1 || (data.endId && !(element.compareDocumentPosition(endElements[0]) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+      return false;
+    }
+    const endElement = endElements[0];
     element.focus();
     const range = document.createRange();
     if (data.caretBoundary) {
@@ -496,8 +504,8 @@ export class JigsawXML extends HTMLElement {
         return true;
       }
     }
-    const pointAt = (position: number, preferNext = false): [Node, number] => {
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const pointAt = (target: HTMLElement, position: number, preferNext = false): [Node, number] => {
+      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
       let text = walker.nextNode();
       let last: Node | null = null;
       let remaining = Math.max(0, position);
@@ -512,10 +520,11 @@ export class JigsawXML extends HTMLElement {
         last = text;
         text = walker.nextNode();
       }
-      return last ? [last, last.textContent?.length ?? 0] : [element, 0];
+      return last ? [last, last.textContent?.length ?? 0] : [target, 0];
     };
-    const [start, startOffset] = pointAt(data.offset, data.selectionEnd !== undefined && data.selectionEnd > data.offset);
-    const [end, endOffset] = pointAt(data.selectionEnd ?? data.offset);
+    const [start, startOffset] = pointAt(element, data.offset,
+      data.endId !== undefined || (data.selectionEnd !== undefined && data.selectionEnd > data.offset));
+    const [end, endOffset] = pointAt(endElement, data.selectionEnd ?? data.offset);
     range.setStart(start, startOffset);
     range.setEnd(end, endOffset);
     const selection = document.getSelection();

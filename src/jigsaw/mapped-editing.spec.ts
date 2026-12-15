@@ -70,6 +70,103 @@ const pasteHTML = (editor: JigsawEditor, element: HTMLElement, html: string) => 
   expect(preventDefault).toHaveBeenCalled();
 };
 
+function selectParagraphs(editor: JigsawEditor, start: number, end: number): [HTMLElement, HTMLElement] {
+  const paragraphs = editor.document.root.elementChildNodes[1].elementChildNodes;
+  const wrapper = document.createElement('div');
+  const elements = paragraphs.map(node => {
+    const element = document.createElement('p');
+    element.dataset.editorNodeId = node.uuid;
+    element.setAttribute('contenteditable', 'true');
+    element.textContent = editor.textValue(node);
+    wrapper.append(element);
+    return element;
+  });
+  document.body.append(wrapper);
+  const range = document.createRange();
+  range.setStart(elements[0].firstChild!, start);
+  range.setEnd(elements[elements.length - 1].firstChild!, end);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  return [elements[0], elements[elements.length - 1]];
+}
+
+it('replaces selected text across paragraphs atomically and restores selection on undo', () => {
+  const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph>Middle</paragraph><paragraph>Last</paragraph>'));
+  const [first] = selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  const paragraphs = editor.document.root.elementChildNodes[1].elementChildNodes;
+  const selection = { id: paragraphs[0].uuid, offset: 2, endId: paragraphs[2].uuid, selectionEnd: 2 };
+  expect(editor.captureSelection()).toEqual(selection);
+  const changed = jest.fn();
+  editor.on('changedDocument', changed);
+  const event = new InputEvent('beforeinput', { inputType: 'insertText', data: 'X', bubbles: true, cancelable: true });
+  first.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  first.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xml(editor)).toContain('<paragraph>FiXst</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: selection }));
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>FiXst</paragraph>');
+});
+
+it('formats text across paragraphs as one undoable edit', () => {
+  const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph>Middle</paragraph><paragraph>Last</paragraph>'));
+  selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  expect(editor.canApplyInline('bold')).toBe(true);
+  expect(editor.applyInline('bold')).toBe(true);
+  expect(xml(editor)).toContain('<paragraph>Fi<strong>rst</strong></paragraph>' +
+    '<paragraph><strong>Middle</strong></paragraph><paragraph><strong>La</strong>st</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>Fi<strong>rst</strong></paragraph>');
+});
+
+it('refuses cross-paragraph replacement that would discard attributes', () => {
+  const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph xml:lang="en">Last</paragraph>'));
+  const [first] = selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  const event = new InputEvent('beforeinput', { inputType: 'insertText', data: 'X', bubbles: true, cancelable: true });
+  first.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  first.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
+});
+
+it('pastes plain text across paragraphs and rejects rich paste without changing the model', () => {
+  const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph>Last</paragraph>'));
+  const [first] = selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, first, '<b>X</b>');
+  expect(xml(editor)).toBe(before);
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: 'Rich paste across paragraphs is not supported.' }));
+  editor.handlePaste({
+    currentTarget: first, preventDefault() {}, stopPropagation() {},
+    clipboardData: { types: ['text/plain'], getData: () => 'X' },
+  } as unknown as ClipboardEvent);
+  expect(xml(editor)).toContain('<paragraph>FiXst</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+});
+
+it('does not split surrogate pairs when replacing across paragraphs', () => {
+  const editor = makeEditor(recipe('<paragraph>A😀B</paragraph><paragraph>Last</paragraph>'));
+  const [first] = selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  const event = new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true });
+  first.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  first.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
+});
+
 it('pastes rich inline content using roles as one undoable edit', () => {
   const editor = makeEditor(recipe('<paragraph>abcd</paragraph>'));
   const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
