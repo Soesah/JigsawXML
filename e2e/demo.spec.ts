@@ -92,6 +92,33 @@ test('inserts a paragraph near the caret without splitting existing content', as
   await expect(page.locator('#saved-xml')).toHaveValue(/inline link<\/link>\.<\/paragraph><paragraph\/>/);
 });
 
+test.describe('context menu help on touch screens', () => {
+  test.use({ hasTouch: true });
+
+  test('toggles a disabled action explanation without closing the menu', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    await page.locator('.jigsaw-content tbody td').first().click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Document actions' });
+    const help = menu.getByRole('menuitem', { name: 'Help for Delete row' });
+    const explanation = help.locator('..').getByText('Deleting rows or columns is unavailable for tables with spanning cells.', { exact: true });
+    await expect(explanation).toBeHidden();
+    await help.tap();
+    await expect(explanation).toBeVisible();
+    await expect(help).toHaveAttribute('aria-expanded', 'true');
+    const bounds = await menu.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(360);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(640);
+    await help.tap();
+    await expect(explanation).toBeHidden();
+    await expect(menu).toBeVisible();
+  });
+});
+
 for (const processor of ['fallback', 'native'] as const) {
 test(`uses host image and link pickers with schema-checked undoable dialogs using ${processor} XSLT`, async ({ page }) => {
   await page.addInitScript(forceFallback => {
@@ -686,6 +713,16 @@ for (const processor of ['fallback', 'native'] as const) {
     await heading.click();
     await expect(page.getByRole('button', { name: 'Indent section', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Outdent section', exact: true })).toBeDisabled();
+    await heading.click({ button: 'right' });
+    const sectionMenu = page.getByRole('menu', { name: 'Document actions' });
+    const sectionHelp = sectionMenu.getByRole('menuitem', { name: 'Help for Indent section' });
+    const sectionReason = sectionHelp.locator('..').getByText('Indent under the preceding section', { exact: false });
+    await expect(sectionReason).toBeHidden();
+    await sectionHelp.focus();
+    await page.keyboard.press('Enter');
+    await expect(sectionHelp).toHaveAttribute('aria-expanded', 'true');
+    await expect(sectionReason).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
     await expect(page.getByRole('button', { name: 'Sectie inspringen', exact: true })).toBeDisabled();
     await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'en'));
@@ -834,6 +871,11 @@ for (const processor of ['fallback', 'native'] as const) {
     const breadcrumbs = page.getByRole('navigation', { name: 'Document context' });
     const rowMenu = breadcrumbs.locator('details').filter({ has: page.locator('summary', { hasText: /^Table Row$/ }) });
     await rowMenu.locator('summary').click();
+    const rowHelp = rowMenu.getByRole('button', { name: 'Help for Delete row' });
+    const rowReason = rowHelp.locator('..').getByText('Deleting rows or columns is unavailable', { exact: false });
+    await expect(rowReason).toBeHidden();
+    await rowHelp.click();
+    await expect(rowReason).toBeVisible();
     await expect(rowMenu.getByRole('button', { name: 'Add column after' })).toHaveCount(0);
     await rowMenu.getByRole('button', { name: 'Add row after' }).click();
     await expect(body.locator('tr')).toHaveCount(3);
@@ -879,20 +921,33 @@ for (const processor of ['fallback', 'native'] as const) {
     const split = () => menu.getByRole('menuitem', { name: 'Split cell', exact: true });
     await merge().focus();
     await page.keyboard.press('ArrowRight');
-    await expect(menu.getByRole('menuitem', { name: 'Merge with cell on the left' })).toBeDisabled();
-    await expect(menu.getByRole('menuitem', { name: 'Merge with cell above' })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: 'Merge with cell on the left', exact: true })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: 'Merge with cell above', exact: true })).toBeDisabled();
+    const mergeHelp = menu.getByRole('menuitem', { name: 'Help for Merge with cell on the left' });
+    await mergeHelp.focus();
+    await page.keyboard.press('Space');
+    await expect(mergeHelp).toHaveAttribute('aria-expanded', 'true');
+    await expect(mergeHelp.locator('..').getByText('No adjacent cell is available, or the cell has no span to split.', { exact: false })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(merge()).toBeFocused();
-    await expect(menu.getByText('No adjacent cell is available, or the cell has no span to split.', { exact: false })).toBeVisible();
+    const splitHelp = menu.getByRole('menuitem', { name: 'Help for Split cell', exact: true });
+    await expect(split()).toBeDisabled();
+    await splitHelp.click();
+    await expect(splitHelp.locator('..').getByText('No adjacent cell is available', { exact: false })).toBeVisible();
     await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
-    await expect(page.locator('.jigsaw-context-menu').getByRole('menuitem', { name: 'Cel splitsen' })).toBeVisible();
+    await expect(page.locator('.jigsaw-context-menu').getByRole('menuitem', { name: 'Cel splitsen', exact: true })).toBeVisible();
+    await expect(page.locator('.jigsaw-context-menu').getByRole('menuitem', { name: 'Hulp voor Cel splitsen' }).locator('..')
+      .getByText('Er is geen aangrenzende cel', { exact: false })).toBeVisible();
     await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'en'));
     await page.keyboard.press('Escape');
     await header.click({ button: 'right' });
     menu = page.getByRole('menu', { name: 'Document actions' });
     await split().click();
+    await expect(menu.getByRole('menuitem', { name: 'Split into columns', exact: true })).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(menu.getByRole('menuitem', { name: 'Split into columns' })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: 'Help for Split into rows' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: 'Split into columns', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(table.locator('thead th')).toHaveCount(3);
     await expect(header).toHaveText('Samengevoegde Header');
@@ -971,8 +1026,13 @@ for (const processor of ['fallback', 'native'] as const) {
     const oldCell = page.locator('.jigsaw-content tbody td').first();
     await oldCell.click();
     await summary.click();
-    await expect(tableMenu.getByText('Deleting rows or columns is unavailable for tables with spanning cells.')).toBeVisible();
-    await expect(tableMenu.getByRole('button', { name: 'Delete row' })).toBeDisabled();
+    const rowHelp = tableMenu.getByRole('button', { name: 'Help for Delete row' });
+    const rowReason = rowHelp.locator('..').getByText('Deleting rows or columns is unavailable for tables with spanning cells.');
+    await expect(rowReason).toBeHidden();
+    await expect(tableMenu.getByRole('button', { name: 'Delete row', exact: true })).toBeDisabled();
+    await rowHelp.click();
+    await expect(rowReason).toBeVisible();
+    await expect(rowHelp).toHaveAttribute('aria-expanded', 'true');
     await expect(tableMenu.getByRole('button', { name: 'Add row after' })).toBeEnabled();
     await summary.click();
     await page.locator('.jigsaw-content h2').first().click();

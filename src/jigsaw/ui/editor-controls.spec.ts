@@ -6,6 +6,7 @@ import { EditorControls } from './editor-controls';
 import { EditorToolbar } from './editor-toolbar';
 import { version } from '../../../package.json';
 import { attributeFields, attributeSignature } from '../document/attribute-edit';
+import { menuActionHelp } from './control-dom';
 
 jest.mock('../assets/front-crafter.svg', () => 'logo.svg');
 
@@ -307,6 +308,42 @@ it('shows only the targeted element help in its header-free context group', () =
   expect(menu.querySelector('[aria-label="Document"] [aria-label="Help"]')).toBeNull();
   expect(menu.querySelector('h2, h3, h4')).toBeNull();
   controls.dispose();
+});
+
+it('keeps disabled section explanations behind individually labeled menu help controls', () => {
+  const { editor, controls, paragraph, host, documentModel } = setup();
+  jest.spyOn(editor, 'sectionContext').mockReturnValue(documentModel.root);
+  jest.spyOn(editor, 'sectionFailure').mockImplementation(action => action === 'indentSection' ? 'boundary' : 'schema');
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+  const action = menu.querySelector<HTMLButtonElement>('[role="menuitem"][title^="Indent under"]')!;
+  const help = menu.querySelector<HTMLButtonElement>('[aria-label="Help for Indent section"]')!;
+  const explanation = menu.querySelector<HTMLElement>(`#${help.getAttribute('aria-controls')}`)!;
+  expect(action.disabled).toBe(true);
+  expect(action.getAttribute('aria-description')).toBe(explanation.textContent);
+  expect(explanation.hidden).toBe(true);
+  help.click();
+  expect(help.getAttribute('aria-expanded')).toBe('true');
+  expect(help.getAttribute('aria-describedby')).toBe(explanation.id);
+  expect(explanation.hidden).toBe(false);
+  expect(menu.querySelector('[aria-label="Help for Outdent section"]')).not.toBeNull();
+  help.click();
+  expect(explanation.hidden).toBe(true);
+  expect(menu.isConnected).toBe(true);
+  controls.dispose();
+});
+
+it('clears stale action help when the action becomes available', () => {
+  const action = document.createElement('button');
+  const help = menuActionHelp(action, true);
+  help.update('Help for Delete row', 'A spanning cell prevents deletion.');
+  help.toggle.click();
+  expect(help.content.hidden).toBe(false);
+  help.update('Help for Delete row', null);
+  expect(help.toggle.hidden).toBe(true);
+  expect(help.content.hidden).toBe(true);
+  expect(help.toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(action.hasAttribute('aria-description')).toBe(false);
 });
 
 it('uses labeled selects for restricted integer attributes and preserves unknown values while editing other fields', () => {

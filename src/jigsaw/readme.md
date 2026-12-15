@@ -408,6 +408,9 @@ rectangular grid of at most 100 rows per section and 100 columns. A split can
 create at most 1,000 cells. Each operation is one undoable edit and neither
 crosses a section boundary. Unsupported or unsafe actions are disabled with
 an explanation.
+Disabled table and section menu actions show a help icon beside the relevant
+option. Activate it to read the reason without closing the menu; the same
+control is available by keyboard and touch.
 
 Alignment is edited in the Attributes panel when declared by the schema. The
 article demo declares optional `align` on both kinds of cell and configures

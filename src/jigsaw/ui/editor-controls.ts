@@ -5,7 +5,7 @@ import { countDocumentWords } from '../util/word-count';
 import { countBlockNodes } from '../util/block-node-count';
 import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
-import { button, createIcon, helpToggle, node, positionMenu, submenu } from './control-dom';
+import { button, createIcon, helpToggle, menuActionHelp, node, positionMenu, submenu } from './control-dom';
 import './editor-toolbar';
 import { ToolbarAction, sectionFailureKey, tableFailureKey } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
@@ -479,7 +479,6 @@ export class EditorControls {
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', this.label('table'));
       this.localized.set(group, () => group.setAttribute('aria-label', this.label('table')));
-      const failures = new Set<TranslationKey>();
       for (const action of ['addRowBefore', 'addRowAfter', 'deleteRow',
         'addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const) {
         const failure = this.editor.tableFailure(action, cell);
@@ -491,24 +490,26 @@ export class EditorControls {
         }, true);
         control.setAttribute('role', 'menuitem');
         control.disabled = !!failure;
-        if (failure) failures.add(tableFailureKey[failure]);
+        const help = menuActionHelp(control, true, () => this.positionPopup());
         const refresh = () => {
           control.textContent = this.label(action);
           control.title = failure ? this.label(tableFailureKey[failure]) : this.label(action);
+          help.update(this.localization.text('helpForName', { name: this.label(action) }),
+            failure ? this.label(tableFailureKey[failure]) : null);
         };
         this.localized.set(control, refresh);
         refresh();
-        group.append(control);
+        group.append(help.row);
       }
       for (const [label, choices] of [
         ['mergeCells', ['mergeLeft', 'mergeRight', 'mergeUp', 'mergeDown']],
         ['splitCell', ['splitRows', 'splitColumns']],
       ] as const) {
         const nested = submenu(this.label(label), true);
-        const disabled: boolean[] = [];
+        const failures: TranslationKey[] = [];
         for (const action of choices) {
           const failure = this.editor.tableFailure(action, cell);
-          disabled.push(!!failure);
+          if (failure) failures.push(tableFailureKey[failure]);
           const control = button(this.label(action), () => {
             this.restoreSelection();
             const error = this.editor.editTable(action, cell);
@@ -517,30 +518,34 @@ export class EditorControls {
           }, true);
           control.setAttribute('role', 'menuitem');
           control.disabled = !!failure;
-          if (failure) failures.add(tableFailureKey[failure]);
+          const help = menuActionHelp(control, true, () => {
+            this.positionPopup();
+            nested.reposition();
+          });
           const refresh = () => {
             control.textContent = this.label(action);
             control.title = failure ? this.label(tableFailureKey[failure]) : this.label(action);
+            help.update(this.localization.text('helpForName', { name: this.label(action) }),
+              failure ? this.label(tableFailureKey[failure]) : null);
           };
           this.localized.set(control, refresh);
           refresh();
-          nested.panel.append(control);
+          nested.panel.append(help.row);
         }
-        nested.trigger.disabled = disabled.every(Boolean);
-        this.localized.set(nested.trigger, () => {
+        nested.trigger.disabled = failures.length === choices.length;
+        const help = menuActionHelp(nested.trigger, true, () => this.positionPopup());
+        nested.container.prepend(help.row);
+        const refresh = () => {
           nested.trigger.textContent = this.label(label);
           nested.trigger.title = this.label(label);
           nested.trigger.setAttribute('aria-label', this.label(label));
           nested.panel.setAttribute('aria-label', this.label(label));
-        });
-        group.append(nested.container);
-      }
-      if (failures.size) {
-        const notice = node('p', undefined, 'jigsaw-table-notice');
-        const refresh = () => { notice.textContent = [...failures].map(key => this.label(key)).join(' '); };
-        this.localized.set(notice, refresh);
+          help.update(this.localization.text('helpForName', { name: this.label(label) }),
+            nested.trigger.disabled ? [...new Set(failures)].map(key => this.label(key)).join(' ') : null);
+        };
+        this.localized.set(nested.trigger, refresh);
         refresh();
-        group.append(notice);
+        group.append(nested.container);
       }
       popup.append(group);
     }
@@ -550,7 +555,6 @@ export class EditorControls {
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', this.label('section'));
       this.localized.set(group, () => group.setAttribute('aria-label', this.label('section')));
-      const failures = new Set<TranslationKey>();
       for (const action of ['indentSection', 'outdentSection'] as const) {
         const failure = this.editor.sectionFailure(action, section);
         const control = button(this.label(action), () => {
@@ -561,21 +565,16 @@ export class EditorControls {
         }, true);
         control.setAttribute('role', 'menuitem');
         control.disabled = !!failure;
-        if (failure) failures.add(sectionFailureKey[failure]);
+        const help = menuActionHelp(control, true, () => this.positionPopup());
         const refresh = () => {
           control.textContent = this.label(action);
           control.title = failure ? this.label(sectionFailureKey[failure]) : this.label(action);
+          help.update(this.localization.text('helpForName', { name: this.label(action) }),
+            failure ? this.label(sectionFailureKey[failure]) : null);
         };
         this.localized.set(control, refresh);
         refresh();
-        group.append(control);
-      }
-      if (failures.size) {
-        const notice = node('p', undefined, 'jigsaw-table-notice');
-        const refresh = () => { notice.textContent = [...failures].map(key => this.label(key)).join(' '); };
-        this.localized.set(notice, refresh);
-        refresh();
-        group.append(notice);
+        group.append(help.row);
       }
       popup.append(group);
     }
@@ -710,6 +709,7 @@ export class EditorControls {
     this.positionPopup();
     popup.querySelectorAll<HTMLButtonElement>('button').forEach((control) => { control.tabIndex = -1; });
     (popup.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)') ??
+      popup.querySelector<HTMLButtonElement>('button:not(:disabled):not(.jigsaw-help-toggle)') ??
       popup.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus({ preventScroll: true });
   }
 

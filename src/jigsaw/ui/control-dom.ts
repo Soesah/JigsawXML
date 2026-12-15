@@ -37,6 +37,17 @@ export function submenu(label: string, menuItem = false) {
     trigger.setAttribute('aria-expanded', 'false');
     if (focus) trigger.focus();
   };
+  const reposition = () => {
+    if (panel.hidden) return;
+    const anchor = trigger.getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    const rtl = getComputedStyle(trigger).direction === 'rtl';
+    const preferred = rtl ? anchor.left - bounds.width : anchor.right;
+    const alternate = rtl ? anchor.right : anchor.left - bounds.width;
+    const left = preferred < 4 || preferred + bounds.width > window.innerWidth - 4 ? alternate : preferred;
+    panel.style.left = `${Math.max(4, Math.min(left, window.innerWidth - bounds.width - 4))}px`;
+    panel.style.top = `${Math.max(4, Math.min(anchor.top, window.innerHeight - bounds.height - 4))}px`;
+  };
   const open = (focus = false) => {
     if (trigger.disabled) return;
     container.parentElement?.querySelectorAll<HTMLElement>('.jigsaw-submenu-panel').forEach(other => {
@@ -47,15 +58,9 @@ export function submenu(label: string, menuItem = false) {
     });
     panel.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
-    const anchor = trigger.getBoundingClientRect();
-    const bounds = panel.getBoundingClientRect();
-    const rtl = getComputedStyle(trigger).direction === 'rtl';
-    const preferred = rtl ? anchor.left - bounds.width : anchor.right;
-    const alternate = rtl ? anchor.right : anchor.left - bounds.width;
-    const left = preferred < 4 || preferred + bounds.width > window.innerWidth - 4 ? alternate : preferred;
-    panel.style.left = `${Math.max(4, Math.min(left, window.innerWidth - bounds.width - 4))}px`;
-    panel.style.top = `${Math.max(4, Math.min(anchor.top, window.innerHeight - bounds.height - 4))}px`;
+    reposition();
     if (focus) (panel.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]') ??
+      panel.querySelector<HTMLElement>('button:not(:disabled):not(.jigsaw-help-toggle)') ??
       panel.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
   };
   trigger.addEventListener('pointerenter', () => open());
@@ -68,7 +73,8 @@ export function submenu(label: string, menuItem = false) {
     if (event.key === 'Escape' || (menuItem && event.key === closeKey)) {
       event.preventDefault(); event.stopPropagation(); close(true);
     } else if (menuItem && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      const controls = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      const controls = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        .filter(control => !control.closest('[hidden]'));
       if (!controls.length) return;
       const root = panel.getRootNode();
       const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
@@ -79,7 +85,7 @@ export function submenu(label: string, menuItem = false) {
     }
   });
   container.append(trigger, panel);
-  return { container, trigger, panel, close };
+  return { container, trigger, panel, close, reposition };
 }
 
 let nextHelpId = 0;
@@ -101,6 +107,28 @@ export function helpToggle(label: string, text: string, menu = false, onToggle?:
   toggle.setAttribute('aria-controls', content.id);
   if (menu) toggle.setAttribute('role', 'menuitem');
   return { toggle, content };
+}
+
+export function menuActionHelp(control: HTMLButtonElement, menu = false, onToggle?: () => void) {
+  const row = node('div', undefined, 'jigsaw-menu-action-help');
+  const { toggle, content } = helpToggle('', '', false, onToggle);
+  if (menu) toggle.setAttribute('role', 'menuitem');
+  row.append(control, toggle, content);
+  const update = (label: string, reason: string | null) => {
+    toggle.title = label;
+    toggle.setAttribute('aria-label', label);
+    toggle.hidden = !reason;
+    content.textContent = reason ?? '';
+    if (!reason) {
+      content.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.removeAttribute('aria-describedby');
+    }
+    if (reason) control.setAttribute('aria-description', reason);
+    else control.removeAttribute('aria-description');
+  };
+  update('', null);
+  return { row, toggle, content, update };
 }
 
 export function createIcon(name: string): SVGSVGElement {

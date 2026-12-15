@@ -1,6 +1,6 @@
 import { JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
-import { button, helpToggle, node, positionMenu } from './control-dom';
+import { button, helpToggle, menuActionHelp, node, positionMenu } from './control-dom';
 import { attributePanelTargets } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
 import { TableAction } from '../document/table-edit';
@@ -143,11 +143,13 @@ export class EditorBreadcrumbs extends HTMLElement {
             details.open = false;
           }, true);
           control.disabled = !!failure;
+          const help = menuActionHelp(control, false, () => positionMenu(details));
           if (failure) {
             control.title = label(tableFailureKey[failure]);
-            control.setAttribute('aria-description', control.title);
           }
-          actions.append(control);
+          help.update(label('helpForName').replace('{name}', label(action)),
+            failure ? label(tableFailureKey[failure]) : null);
+          actions.append(help.row);
         }
       }
       if (!actions.childElementCount) {
