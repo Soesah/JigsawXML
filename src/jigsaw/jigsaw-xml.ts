@@ -9,6 +9,7 @@ import { restoreTextSelection } from './util/text-selection';
 import { Localization, TranslationCatalog } from './i18n';
 import { ChangeHook, normalizeChangeHooks } from './change-hook';
 import { installEditableNavigation } from './ui/editable-navigation';
+import { JigsawPickerOpenDetail, JigsawPickerSearchDetail } from './picker';
 
 let nextPlaceholderId = 0;
 
@@ -24,6 +25,8 @@ export interface JigsawXMLEventMap {
   save: CustomEvent<JigsawSaveDetail>;
   documentchange: CustomEvent<JigsawChangeDetail>;
   dirtychange: CustomEvent<JigsawDirtyChangeDetail>;
+  'jigsaw-picker-open': CustomEvent<JigsawPickerOpenDetail>;
+  'jigsaw-picker-search': CustomEvent<JigsawPickerSearchDetail>;
   error: CustomEvent<JigsawErrorDetail>;
   ready: CustomEvent<void>;
 }

@@ -36,6 +36,7 @@
     {
       "node": "image",
       "name": "Image",
+      "roles": ["image"],
       "attributes": [{ "attribute": "src", "name": "Image URL", "help": "Enter the image source." }]
     },
     { "node": "table", "name": "Table", "roles": ["table"], "help": "Organize related information in rows and cells." },

@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added schema-checked image dialogs and optional asynchronous host link/image choosers and search.
 - Added live XML access, document and dirty-state events, and revision-aware host save acknowledgements.
 - Close open toolbar menus when the editing view is clicked.
 - Made article code blocks editable, including schema-checked line breaks and whitespace-preserving history; the demo schema now names the element `<codeblock>` instead of `<pre>`.

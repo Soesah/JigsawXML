@@ -1,5 +1,151 @@
 import { expect, test } from '@playwright/test';
 
+for (const processor of ['fallback', 'native'] as const) {
+test(`uses host image and link pickers with schema-checked undoable dialogs using ${processor} XSLT`, async ({ page }) => {
+  await page.addInitScript(forceFallback => {
+    window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+    if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+  }, processor === 'fallback');
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+    'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+  const editor = page.locator('jigsaw-xml');
+  const heading = page.locator('.jigsaw-content .section > h2').first();
+  await expect(heading).toHaveAttribute('contenteditable', 'true');
+  await editor.evaluate(element => {
+    element.addEventListener('jigsaw-picker-open', event => {
+      const detail = (event as CustomEvent).detail;
+      detail.respondWith(Promise.resolve({
+        label: detail.kind === 'image' ? 'Asset' : 'Page',
+        url: detail.kind === 'image' ? '/asset.png' : '/page',
+      }));
+    });
+    element.addEventListener('jigsaw-picker-search', event => {
+      const detail = (event as CustomEvent).detail;
+      detail.respondWith(Promise.resolve([{ label: `Result ${detail.query}`, url: '/search-result.png' }]));
+    });
+  });
+  await heading.click();
+  const insert = page.locator('details[data-action="insert"]');
+  await insert.locator('summary').click();
+  await insert.getByRole('button', { name: 'Image (Section)', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: 'Insert image' });
+  await expect(dialog.getByLabel('Image URL')).toBeFocused();
+  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  await expect(dialog.getByLabel('Image URL')).toHaveValue('/asset.png');
+  await dialog.getByLabel('Search CMS').fill('kitten');
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Result kitten' }).click();
+  await expect(dialog.getByLabel('Image URL')).toHaveValue('/search-result.png');
+  await dialog.getByRole('button', { name: 'Insert image', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<image src="\/search-result.png"\s*\/>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).not.toHaveValue(/search-result.png/);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.locator('.jigsaw-content .image-wrapper').last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit image', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Edit image' });
+  await expect(dialog.getByLabel('Image URL')).toHaveValue('/search-result.png');
+  await dialog.getByLabel('Image URL').fill('/edited.png');
+  await dialog.getByRole('button', { name: 'Edit image', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<image src="\/edited.png"\s*\/>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const link = page.locator('.jigsaw-content .section a').first();
+  await link.evaluate(element => {
+    element.focus();
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 2); range.collapse(true);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await page.getByRole('button', { name: 'Edit link', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Edit link' });
+  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  await expect(dialog.getByLabel('URL')).toHaveValue('/page');
+  await dialog.getByRole('button', { name: 'Edit link', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<link href="\/page">inline link<\/link>/);
+});
+}
+
+test('collects additional schema-required image attributes before insertion', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  const editor = page.locator('jigsaw-xml');
+  await expect(page.locator('.jigsaw-content pre')).toHaveAttribute('contenteditable', 'true');
+  await editor.evaluate(async element => {
+    const component = element as HTMLElement & { xml: string; schema: string };
+    const ready = new Promise<void>(resolve => component.addEventListener('ready', () => resolve(), { once: true }));
+    component.xml = component.xml.replace('<image src=', '<image alt="Existing" src=');
+    component.schema = component.schema.replace(
+      '<xs:attribute name="src" type="xs:anyURI" use="required"/>',
+      '<xs:attribute name="src" type="xs:anyURI" use="required"/><xs:attribute name="alt" type="xs:string" use="required"/>',
+    );
+    await ready;
+  });
+  await page.locator('.jigsaw-content .section > h2').first().click();
+  const menu = page.locator('details[data-action="insert"]');
+  await menu.locator('summary').click();
+  await menu.getByRole('button', { name: 'Image (Section)', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Insert image' });
+  await dialog.getByLabel('Image URL').fill('/cat.png');
+  await dialog.getByLabel('alt', { exact: true }).fill('A cat');
+  await dialog.getByRole('button', { name: 'Insert image', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<image src="\/cat.png" alt="A cat"\s*\/>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).not.toHaveValue(/\/cat.png/);
+});
+
+test('ignores stale picker responses and reports unavailable providers', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  const link = page.locator('.jigsaw-content .section a').first();
+  await expect(link).toHaveAttribute('contenteditable', 'true');
+  await link.evaluate(element => {
+    element.focus();
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 2); range.collapse(true);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await page.getByRole('button', { name: 'Edit link', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit link' });
+  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  await expect(dialog.getByText('No CMS picker responded.')).toBeVisible();
+  const editor = page.locator('jigsaw-xml');
+  await editor.evaluate(element => {
+    const host = element as HTMLElement & { resolvePicker?: (value: { label: string; url: string }) => void };
+    host.addEventListener('jigsaw-picker-open', event => {
+      (event as CustomEvent).detail.respondWith(new Promise(resolve => { host.resolvePicker = resolve; }));
+    });
+  });
+  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  await dialog.getByLabel('URL').fill('/manual');
+  await editor.evaluate(element => {
+    (element as HTMLElement & { resolvePicker(value: { label: string; url: string }): void })
+      .resolvePicker({ label: 'Stale', url: '/stale' });
+  });
+  await expect(dialog.getByLabel('URL')).toHaveValue('/manual');
+  await dialog.getByRole('button', { name: 'Choose from CMS' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await editor.evaluate(element => {
+    (element as HTMLElement & { resolvePicker(value: { label: string; url: string }): void })
+      .resolvePicker({ label: 'Closed', url: '/closed' });
+  });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).not.toHaveValue(/\/manual|\/stale|\/closed/);
+});
+
 test('reports live XML and dirty state without letting stale saves clear later edits', async ({ page }) => {
   await page.route('https://via.placeholder.com/**', route =>
     route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
@@ -1042,9 +1188,10 @@ test('loads article configuration and applies its labels, placeholders and forma
     .toHaveValue('https://example.com');
   await page.keyboard.press('Escape');
   await page.locator('.jigsaw-content .image-wrapper').click({ button: 'right' });
-  await page.getByRole('menu').getByRole('menuitem', { name: 'Attributes', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Attributes' }).getByLabel('Image URL', { exact: true }))
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Edit image', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit image' }).getByLabel('Image URL', { exact: true }))
     .toHaveValue('https://via.placeholder.com/600x200');
+  await page.keyboard.press('Escape');
   await link.evaluate(element => {
     element.focus();
     const range = document.createRange();

@@ -485,6 +485,42 @@ it('replaces a selected code block range with one undoable newline', () => {
   expect(xml(editor)).toContain('<codeblock>A\nB</codeblock>');
 });
 
+it('inserts an image only with a valid source and restores it through history', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Text</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const section = editor.document.root.elementChildNodes[1];
+  expect(editor.getInsertableNames(section)).toContain('image');
+  const plan = editor.prepareImageInsertion(section)!;
+  expect(editor.insertImage(plan, '\u0000', null)).toBeTruthy();
+  expect(xml(editor)).not.toContain('<image');
+  expect(editor.insertImage(plan, '/images/example.png', null)).toBeNull();
+  expect(xml(editor)).toContain('<image src="/images/example.png"/>');
+  editor.undo();
+  expect(xml(editor)).not.toContain('<image');
+  editor.redo();
+  expect(xml(editor)).toContain('<image src="/images/example.png"/>');
+  expect(editor.insertImage(plan, '/other.png', null)).toBeTruthy();
+});
+
+it('requires and validates additional mandatory image attributes atomically', () => {
+  const withRequiredAlt = articleSchema.replace(
+    '<xs:attribute name="src" type="xs:anyURI" use="required"/>',
+    '<xs:attribute name="src" type="xs:anyURI" use="required"/><xs:attribute name="alt" type="xs:string" use="required"/>',
+  );
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Text</paragraph></section></article>',
+    withRequiredAlt, articleConfig);
+  const section = editor.document.root.elementChildNodes[1];
+  const plan = editor.prepareImageInsertion(section)!;
+  expect(editor.getInsertableNames(section)).toContain('image');
+  expect(editor.insertImage(plan, '/image.png', null)).toContain('required');
+  expect(xml(editor)).not.toContain('<image');
+  expect(editor.insertImage(plan, '/image.png', null,
+    [{ name: 'alt', namespaceURI: null, present: true, value: 'A cat' }])).toBeNull();
+  expect(xml(editor)).toContain('<image src="/image.png" alt="A cat"/>');
+  editor.undo();
+  expect(xml(editor)).not.toContain('<image');
+});
+
 it('inserts a link from selected plain text and restores it through history', () => {
   const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Hello world</paragraph></section></article>',
     articleSchema, articleConfig);

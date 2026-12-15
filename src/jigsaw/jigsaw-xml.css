@@ -273,15 +273,17 @@ jigsaw-xml dialog .jigsaw-dialog-form > label { margin: 0; font-weight: normal; 
 jigsaw-xml dialog .jigsaw-dialog-form > .jigsaw-checkbox-label { display: flex; align-items: center; gap: 8px; }
 jigsaw-xml dialog .jigsaw-dialog-form > :not(.jigsaw-checkbox-label) + .jigsaw-checkbox-label { margin-block-start: 4px; }
 jigsaw-xml dialog .jigsaw-dialog-form p { margin: 0; }
+jigsaw-xml dialog .jigsaw-picker { display: grid; gap: 8px; }
+jigsaw-xml dialog .jigsaw-picker > div { display: flex; flex-wrap: wrap; gap: 8px; }
 jigsaw-xml dialog .jigsaw-dialog-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 jigsaw-xml dialog .jigsaw-dialog-buttons button {
   flex: 1 1 8rem; min-width: min(100%, 8rem); overflow-wrap: anywhere; border-color: var(--border);
 }
-jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select, jigsaw-xml .jigsaw-toolbar select {
+jigsaw-xml dialog input[type="text"], jigsaw-xml dialog input[type="search"], jigsaw-xml dialog select, jigsaw-xml .jigsaw-toolbar select {
   box-sizing: border-box; padding: 8px; border: 1px solid var(--input-border); border-radius: 5px;
   color: var(--input-foreground); background: var(--input-background); color-scheme: light;
 }
-jigsaw-xml dialog input[type="text"], jigsaw-xml dialog select { width: 100%; }
+jigsaw-xml dialog input[type="text"], jigsaw-xml dialog input[type="search"], jigsaw-xml dialog select { width: 100%; }
 jigsaw-xml :is(dialog, .jigsaw-attribute-panel) input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box;
   inline-size: 1.5em; block-size: 1.5em; margin-block: 0; margin-left: 0; vertical-align: -.25em;

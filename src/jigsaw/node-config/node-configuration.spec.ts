@@ -75,6 +75,18 @@ describe('editor configuration', () => {
       .toThrow(/linkAttribute/);
   });
 
+  it('resolves image roles and their source attribute', () => {
+    const config = new NodeConfiguration({ nodes: [{
+      node: 'picture', name: 'Image', roles: ['image'], imageAttribute: { name: 'source', namespaceURI: 'urn:assets' },
+    }] });
+    expect(config.getMapping('image')).toEqual({ name: 'picture', namespaceURI: null });
+    expect(config.getImageAttribute()).toEqual({ name: 'source', namespaceURI: 'urn:assets' });
+    expect(new NodeConfiguration([{ node: 'image', name: 'Image', roles: ['image'] }]).getImageAttribute())
+      .toEqual({ name: 'src', namespaceURI: null });
+    expect(() => new NodeConfiguration([{ node: 'image', name: 'Image', imageAttribute: { name: 'src' } }]))
+      .toThrow(/imageAttribute/);
+  });
+
   it('derives a complete table configuration from node roles', () => {
     const roles = [
       ['grid', 'table'], ['head', 'tableHeader'], ['body', 'tableBody'],

@@ -109,6 +109,12 @@ export interface LinkInsertion {
   original: string;
 }
 
+export interface ImageInsertion {
+  parent: ComplexNode;
+  image: ComplexNode;
+  original: string;
+}
+
 export class JigsawEditor extends EventEmitter {
   public document!: ComplexDocument;
   public nodeConfig!: NodeConfiguration;
@@ -1136,6 +1142,10 @@ export class JigsawEditor extends EventEmitter {
       .filter((schema) => {
         if (available.filter((item) => item.name === schema.name).length !== 1) return false;
         if (this.tableStructureChild(parent, { name: schema.name, namespaceURI: schema.namespaceURI })) return false;
+        const image = this.nodeConfig?.getMapping('image');
+        if (image?.name === schema.name && image.namespaceURI === schema.namespaceURI) {
+          return !!this.prepareImageInsertion(parent);
+        }
         const child = this.createInsertionNode(parent, schema.name, schema.namespaceURI);
         return child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null;
       })
@@ -1486,6 +1496,72 @@ export class JigsawEditor extends EventEmitter {
   public isLinkNode(node: ComplexNode): boolean {
     const mapping = this.nodeConfig?.getMapping('link');
     return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+  }
+
+  public isImageNode(node: ComplexNode): boolean {
+    const mapping = this.nodeConfig?.getMapping('image');
+    return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+  }
+
+  public imageContext(context: ComplexNode): ComplexNode | null {
+    const current = this.liveNode(context);
+    return current ? [...current.getPath()].reverse().find(node => this.isImageNode(node)) ?? null : null;
+  }
+
+  public prepareImageInsertion(parent: ComplexNode): ImageInsertion | null {
+    const mapping = this.nodeConfig.getMapping('image');
+    const attribute = this.nodeConfig.getImageAttribute();
+    if (!mapping || !attribute || !this.liveNode(parent) || this.runningHooks || this.composing) return null;
+    const definitions = this.document.schema.childElements(parent.schema).filter(schema =>
+      schema.name === mapping.name && schema.namespaceURI === mapping.namespaceURI);
+    if (definitions.length !== 1) return null;
+    const prefix = mapping.namespaceURI && parent.namespaceURI === mapping.namespaceURI && parent.name.includes(':')
+      ? `${parent.name.split(':')[0]}:` : '';
+    const image = new ComplexNode(`${prefix}${mapping.name}`, parent, definitions[0], 0, mapping.namespaceURI);
+    const fields = attributeFields(image, this.nodeConfig);
+    const source = fields.find(field => field.name === attribute.name && field.namespaceURI === attribute.namespaceURI);
+    if (!source?.editable || fields.some(field => field.required && !field.editable) ||
+        !image.acceptsChildren([]) || this.valueTreeError(image) || insertionIndex(parent, image) === null) return null;
+    return { parent, image, original: this.linkSignature(parent) };
+  }
+
+  public insertImage(plan: ImageInsertion, source: string, selection: EditorSelection | null,
+    requiredValues: AttributeValue[] = []): string | null {
+    if (this.runningHooks || this.composing || !this.liveNode(plan.parent) ||
+        this.linkSignature(plan.parent) !== plan.original) return 'This location has changed. Reopen the image dialog.';
+    const attribute = this.nodeConfig.getImageAttribute();
+    if (!attribute || !this.isImageNode(plan.image)) return 'The image configuration has changed.';
+    const fields = attributeFields(plan.image, this.nodeConfig).filter(field => field.editable);
+    const values = fields.map(field => {
+      const required = requiredValues.find(value => value.name === field.name && value.namespaceURI === field.namespaceURI);
+      const isSource = field.name === attribute.name && field.namespaceURI === attribute.namespaceURI;
+      return {
+        name: field.name, namespaceURI: field.namespaceURI,
+        present: isSource ? true : required?.present ?? field.present,
+        value: isSource ? source : required?.value ?? field.value,
+      };
+    });
+    const result = buildAttributes(plan.image, values, this.nodeConfig);
+    if ('error' in result) return result.error;
+    plan.image.setAttributes(result.attributes);
+    const index = insertionIndex(plan.parent, plan.image);
+    if (index === null) return 'This image is not allowed at this location.';
+    const children = [...plan.parent.childNodes];
+    children.splice(index, 0, plan.image);
+    const stage = (root: ComplexNode) => this.stageChildren(root.getComplexNode(plan.parent.uuid)!, children);
+    const staged = this.cloneNode(this.document.root, null);
+    stage(staged);
+    if (!this.validStagedRoot(staged)) return 'This image is not allowed by the schema or configured values.';
+    const derived = this.prepareChangeHooks(stage);
+    if ('error' in derived) return derived.error.message;
+    const snapshot = this.snapshot(); snapshot.selection = selection;
+    this.recordHistory(snapshot);
+    plan.parent.setChildNodes(children);
+    this.applyChangeHooks(derived.changes);
+    this.emit('editError', null);
+    this.emit('changedFocus', plan.image);
+    this.emit('changedDocument', { id: plan.image.uuid, offset: 0 });
+    return null;
   }
 
   public linkContext(context: ComplexNode): ComplexNode | null {

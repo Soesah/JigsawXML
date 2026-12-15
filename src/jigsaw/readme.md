@@ -274,6 +274,25 @@ is checked against the supported XSD restrictions and configured choices, not
 against a separate URL or scheme policy. XML and stylesheets are trusted
 integration inputs, not sanitized HTML.
 
+### Images and CMS pickers
+
+Assign the `image` role to an image node. Its source attribute defaults to
+unqualified `src`; set `imageAttribute` to an expanded name to override it.
+Insert or edit the image through its schema-checked dialog; insertion is
+available for empty image elements whose required attributes are editable.
+Additional required attributes are entered in the dialog.
+Other existing attributes are available through the dialog's Attributes button.
+
+The link and image dialogs have optional host pickers. `jigsaw-picker-open`
+provides `{ kind, currentUrl, respondWith }` when the chooser is requested;
+`jigsaw-picker-search` provides `{ kind, query, respondWith }` for a search.
+Both bubble and are composed. During event dispatch, call `respondWith` once
+with a value or promise: an `{ url, label }` item or `null` for the chooser,
+and an array of items for search. The editor ignores stale results after
+closing the dialog, newer requests or changes to the URL/search text. The host
+owns picking, searching and storage; URL values remain subject to XSD and
+configured-value validation when applied.
+
 ### Table commands
 
 Assign all six table roles to enable a table picker and row/column commands for

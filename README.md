@@ -281,6 +281,38 @@ Assign related properties together in the same JavaScript turn. Do not replace
 them while there are unsaved edits unless discarding those edits is intended.
 Each element manages its own editor instance.
 
+### CMS link and image pickers
+
+The link and image dialogs accept URLs directly. Hosts can also supply a chooser
+and optional search without giving the editor responsibility for uploads or storage:
+
+```js
+editor.addEventListener('jigsaw-picker-open', (event) => {
+  const { kind, currentUrl, respondWith } = event.detail;
+  respondWith(cms.choose(kind, currentUrl)); // Promise<{ url, label } | null>
+});
+editor.addEventListener('jigsaw-picker-search', (event) => {
+  const { kind, query, respondWith } = event.detail;
+  respondWith(cms.search(kind, query)); // Promise<Array<{ url, label }>>
+});
+```
+
+`kind` is `link` or `image`; `cms` is host-provided. Both events bubble and are
+composed. Call `respondWith` synchronously and at most once per event; the value
+may be immediate or a promise. Return `null` from the chooser to cancel. A missing
+or failed provider is reported in the dialog. Late results are ignored when the
+dialog closes, a newer request starts, or the URL/search text changes. Result
+URLs still pass the XML schema and configured-value checks on submit.
+
+Assign `"roles": ["image"]` to an image node; its source defaults to the
+unqualified `src` attribute. Override it with `imageAttribute: { name,
+namespaceURI }` when needed. Image insertion is offered only where the schema
+allows an empty image and all required attributes are editable; the dialog asks
+for any additional required attributes. The dialog edits
+the source without dropping existing XML; other image attributes remain
+available through its Attributes button. The editor does not sanitize URLs or
+HTML, or fetch CMS assets on the host's behalf.
+
 For TypeScript consumers, the element class and event map are exported as
 `JigsawXML` and `JigsawXMLEventMap`. The former `JigsawElement` and
 `JigsawElementEventMap` exports remain as deprecated aliases.

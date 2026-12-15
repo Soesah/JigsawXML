@@ -15,6 +15,7 @@ import { matchingChoice } from '../node-config/node-configuration';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { attributePanelTargets, attributeSectionLabel } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
+import { JigsawPickerItem, JigsawPickerKind } from '../picker';
 
 const attributeTargetSelector = '[data-jigsaw-attribute-owner], [data-jigsaw-edit-attribute][role="button"], [data-jigsaw-auto-name][role="button"]';
 let nextAttributeInputId = 0;
@@ -365,6 +366,10 @@ export class EditorControls {
   private performContextAction(action: ContextAction): void {
     if (action.type === 'attributes') { this.openAttributes(action.target); return; }
     if (action.type === 'link') { this.openLink(action.target); return; }
+    if (action.type === 'insert' && this.editor.nodeConfig.getMapping('image')?.name === action.name) {
+      this.openImage(null, action.target);
+      return;
+    }
     const root = this.breadcrumbs.getRootNode();
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     const restoreFocus = this.breadcrumbs.contains(active);
@@ -797,14 +802,20 @@ export class EditorControls {
     return { dialog, body, close };
   }
 
-  openAttributes(target: ComplexNode, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): void {
+  openAttributes(target: ComplexNode, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>,
+    bypassSemantic = false): void {
     if (this.editor.document.root.getComplexNode(target.uuid) !== target) {
       this.editor.emit('editError', 'This element is no longer available.');
       return;
     }
-    const link = this.editor.linkContext(target);
+    const link = !bypassSemantic && this.editor.linkContext(target);
     if (link) {
       this.openLink(link);
+      return;
+    }
+    const image = !bypassSemantic && this.editor.imageContext(target);
+    if (image) {
+      this.openImage(image);
       return;
     }
     const targets = attributePanelTargets(this.editor, target);
@@ -926,10 +937,176 @@ export class EditorControls {
     const cancel = this.button(this.label('close'), close);
     this.localized.set(cancel, () => { cancel.textContent = this.label('close'); });
     actions.append(cancel);
-    form.append(urlLabel, textLabel, notice, error, actions);
+    form.append(urlLabel, this.picker('link', dialog, url), textLabel, notice, error, actions);
     body.append(form);
     dialog.showModal();
     (url.disabled ? text : url).focus();
+  }
+
+  private openImage(target: ComplexNode | null, parent?: ComplexNode): void {
+    if (target && this.editor.document.root.getComplexNode(target.uuid) !== target) {
+      this.editor.emit('editError', 'This image is no longer available.');
+      return;
+    }
+    const insertion = target ? null : parent && this.editor.prepareImageInsertion(parent);
+    if (!target && !insertion) {
+      this.editor.emit('editError', 'An image is not allowed at this location.');
+      return;
+    }
+    const attribute = this.editor.nodeConfig.getImageAttribute();
+    const field = target && attributeFields(target, this.editor.nodeConfig).find(candidate =>
+      candidate.name === attribute?.name && candidate.namespaceURI === attribute.namespaceURI);
+    if (!attribute || (target && (!field || field.hidden))) {
+      this.editor.emit('editError', 'The image source is unavailable.');
+      return;
+    }
+    this.rememberSelection();
+    const selection = this.savedSelection;
+    const signature = target ? attributeSignature(target) : '';
+    const { dialog, body, close } = this.dialog(target ? 'editImage' : 'insertImage');
+    const form = node('form', undefined, 'jigsaw-dialog-form');
+    const label = node('label');
+    const source = node('input');
+    source.type = 'text';
+    source.value = field?.value ?? '';
+    source.disabled = !!field && !field.editable;
+    label.append(this.translatedNode('span', 'imageUrl'), source);
+    const requiredFields = insertion ? attributeFields(insertion.image, this.editor.nodeConfig)
+      .filter(item => item.required && item.editable &&
+        (item.name !== attribute.name || item.namespaceURI !== attribute.namespaceURI)) : [];
+    const requiredControls = requiredFields.map(item => {
+      const wrapper = node('label');
+      const caption = this.editor.nodeConfig.getAttributePrettyName(insertion!.image.name, insertion!.image.namespaceURI,
+        item.name, item.namespaceURI, item.qualifiedName);
+      const input = valueControl(item.valueOptions, initialAttributeValue(insertion!.image, item) ?? '',
+        item.type, (key, values) => this.localization.text(key, values));
+      wrapper.append(node('span', caption), input.control, input.extra);
+      return { item, wrapper, control: input.control };
+    });
+    const error = node('p');
+    error.setAttribute('role', 'alert');
+    const actions = node('div', undefined, 'jigsaw-dialog-buttons');
+    const submit = this.button(this.label(target ? 'editImage' : 'insertImage'), () => {});
+    submit.type = 'submit';
+    submit.disabled = source.disabled;
+    this.localized.set(submit, () => { submit.textContent = this.label(target ? 'editImage' : 'insertImage'); });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      dialog.close();
+      const values = target && attributeFields(target, this.editor.nodeConfig).filter(item => item.editable).map(item => ({
+        name: item.name, namespaceURI: item.namespaceURI,
+        present: item.name === attribute.name && item.namespaceURI === attribute.namespaceURI ? true : item.present,
+        value: item.name === attribute.name && item.namespaceURI === attribute.namespaceURI ? source.value : item.value,
+      }));
+      const requiredValues = requiredControls.map(({ item, control }) => ({
+        name: item.name, namespaceURI: item.namespaceURI, present: true,
+        value: control instanceof HTMLInputElement && control.type === 'checkbox'
+          ? String(control.checked) : control.value,
+      }));
+      const result = target ? this.editor.editAttributes(target, values!, signature, selection)
+        : this.editor.insertImage(insertion!, source.value, selection, requiredValues);
+      if (result) {
+        error.textContent = result;
+        this.editor.emit('editError', result);
+        dialog.showModal();
+        source.focus();
+        return;
+      }
+      dialog.remove();
+      this.restoreSelection();
+    });
+    const cancel = this.button(this.label('close'), close);
+    this.localized.set(cancel, () => { cancel.textContent = this.label('close'); });
+    if (target && attributeFields(target, this.editor.nodeConfig).some(item =>
+      !item.hidden && (item.name !== attribute.name || item.namespaceURI !== attribute.namespaceURI))) {
+      const other = this.button(this.label('attributes'), () => {
+        dialog.close();
+        dialog.remove();
+        this.openAttributes(target, undefined, true);
+      });
+      this.localized.set(other, () => { other.textContent = this.label('attributes'); });
+      actions.append(other);
+    }
+    actions.append(submit, cancel);
+    form.append(label, this.picker('image', dialog, source),
+      ...requiredControls.map(item => item.wrapper), error, actions);
+    body.append(form);
+    dialog.showModal();
+    source.focus();
+  }
+
+  private picker(kind: JigsawPickerKind, dialog: HTMLDialogElement, url: HTMLInputElement): HTMLElement {
+    const group = node('div', undefined, 'jigsaw-picker');
+    const error = node('p');
+    error.setAttribute('role', 'status');
+    const results = node('div');
+    let requestId = 0;
+    dialog.addEventListener('close', () => { ++requestId; });
+    const valid = (value: unknown): value is JigsawPickerItem => !!value && typeof value === 'object' &&
+      typeof (value as JigsawPickerItem).url === 'string' && typeof (value as JigsawPickerItem).label === 'string';
+    const request = <T>(name: string, detail: object, accept: (result: T) => void) => {
+      const id = ++requestId;
+      const original = url.value;
+      let responding = true;
+      let supplied = false;
+      let response: T | PromiseLike<T>;
+      const respondWith = (value: T | PromiseLike<T>) => {
+        if (!responding || supplied) throw new Error('respondWith must be called once during picker event dispatch.');
+        supplied = true;
+        response = value;
+      };
+      this.element.dispatchEvent(new CustomEvent(name, {
+        detail: { ...detail, respondWith }, bubbles: true, composed: true,
+      }));
+      responding = false;
+      error.textContent = '';
+      if (!supplied) { error.textContent = this.label('pickerUnavailable'); return; }
+      void Promise.resolve(response!).then(value => {
+        if (!dialog.isConnected || !dialog.open || requestId !== id || url.value !== original) return;
+        accept(value);
+      }, () => {
+        if (dialog.isConnected && dialog.open && requestId === id) error.textContent = this.label('pickerFailed');
+      });
+    };
+    const browse = this.button(this.label('browsePicker'), () => {
+      request<JigsawPickerItem | null>('jigsaw-picker-open', { kind, currentUrl: url.value }, value => {
+        if (value === null) return;
+        if (!valid(value)) { error.textContent = this.label('pickerInvalid'); return; }
+        url.value = value.url;
+        url.focus();
+      });
+      browse.disabled = url.disabled;
+    });
+    this.localized.set(browse, () => { browse.textContent = this.label('browsePicker'); });
+    const searchLabel = node('label');
+    const query = node('input');
+    query.type = 'search';
+    query.disabled = url.disabled;
+    query.addEventListener('input', () => { ++requestId; results.replaceChildren(); });
+    url.addEventListener('input', () => { ++requestId; });
+    searchLabel.append(this.translatedNode('span', 'searchPicker'), query);
+    const search = this.button(this.label('searchPickerAction'), () => {
+      request<JigsawPickerItem[]>('jigsaw-picker-search', { kind, query: query.value }, values => {
+        if (!Array.isArray(values) || !values.every(valid)) { error.textContent = this.label('pickerInvalid'); return; }
+        results.replaceChildren();
+        for (const value of values) results.append(this.button(value.label, () => {
+          ++requestId;
+          url.value = value.url;
+          results.replaceChildren();
+          url.focus();
+        }));
+      });
+      search.disabled = url.disabled;
+      query.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) {
+          event.preventDefault();
+          search.click();
+        }
+      });
+    });
+    this.localized.set(search, () => { search.textContent = this.label('searchPickerAction'); });
+    group.append(browse, searchLabel, search, results, error);
+    return group;
   }
 
   private renderAttributeSections(body: HTMLElement, target: ComplexNode,

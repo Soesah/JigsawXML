@@ -18,13 +18,26 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
     verifyPackage(manifest, packed);
     writeFileSync(join(dir, 'consumer.ts'), `
       import { JigsawXML, JigsawElement, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration,
-        type TranslationCatalog, type TranslationKey, type ChangeHook } from '@soesah/jigsaw-xml';
+        type TranslationCatalog, type TranslationKey, type ChangeHook, type JigsawPickerOpenDetail,
+        type JigsawPickerSearchDetail, type JigsawChangeDetail, type JigsawDirtyChangeDetail } from '@soesah/jigsaw-xml';
       const editor: JigsawXML = document.createElement('jigsaw-xml');
       const legacy: JigsawElement = editor;
       editor.xml = '<doc/>';
       editor.schema = '<schema/>';
       editor.stylesheet = '<stylesheet/>';
       editor.addEventListener('save', event => { const detail: JigsawSaveDetail = event.detail; console.log(detail.xml); });
+      editor.addEventListener('documentchange', event => { const detail: JigsawChangeDetail = event.detail; console.log(detail.revision); });
+      editor.addEventListener('dirtychange', event => { const detail: JigsawDirtyChangeDetail = event.detail; console.log(detail.dirty); });
+      editor.addEventListener('jigsaw-picker-open', event => {
+        const detail: JigsawPickerOpenDetail = event.detail;
+        detail.respondWith(Promise.resolve({ url: '/asset', label: 'Asset' }));
+      });
+      editor.addEventListener('jigsaw-picker-search', event => {
+        const detail: JigsawPickerSearchDetail = event.detail;
+        detail.respondWith([{ url: '/asset', label: 'Asset' }]);
+      });
+      editor.getCurrentXML();
+      editor.markSaved(1);
       editor.addEventListener('error', event => { const detail: JigsawErrorDetail = event.detail; console.log(detail.phase); });
       const config: EditorConfiguration = { nodes: [{ node: 'doc', name: 'Document', attributes: [
         { attribute: 'id', name: 'ID', values: [{ name: 'One', value: 1 }] }

@@ -18,6 +18,8 @@ export interface NodeConfig extends ValueConfiguration {
   roles?: EditorRole[];
   /** URL attribute for the link role; defaults to the unqualified href attribute. */
   linkAttribute?: { name: string; namespaceURI?: string | null };
+  /** Source attribute for the image role; defaults to the unqualified src attribute. */
+  imageAttribute?: { name: string; namespaceURI?: string | null };
   help?: string;
   namespaceURI?: string | null;
   insertTemplate?: string | string[];
@@ -45,7 +47,7 @@ export type BlockRole = typeof blockRoles[number];
 export type TextEditorRole = InlineRole | BlockRole | typeof listRoles[number];
 export type TableRole = typeof tableRoles[number];
 export type SectionRole = typeof sectionRoles[number];
-export type EditorRole = TextEditorRole | TableRole | SectionRole | 'link';
+export type EditorRole = TextEditorRole | TableRole | SectionRole | 'link' | 'image';
 export interface ElementMapping {
   name: string;
   namespaceURI: string | null;
@@ -140,7 +142,7 @@ export class NodeConfiguration {
       return { values: entry.values.map(choice => ({ name: choice.name, value: choice.value })),
         restrictValues: entry.restrictValues ?? true };
     };
-    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles, 'link'];
+    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles, 'link', 'image'];
     this.config = (nodes as NodeConfig[]).map(entry => {
       if (entry.linkAttribute !== undefined && (!Array.isArray(entry.roles) || !entry.roles.includes('link') ||
           !entry.linkAttribute || typeof entry.linkAttribute !== 'object' || Array.isArray(entry.linkAttribute) ||
@@ -148,6 +150,13 @@ export class NodeConfiguration {
           (entry.linkAttribute.namespaceURI !== undefined && entry.linkAttribute.namespaceURI !== null &&
             typeof entry.linkAttribute.namespaceURI !== 'string'))) {
         throw new Error('Editor linkAttribute requires a link role and a local attribute name with optional namespaceURI.');
+      }
+      if (entry.imageAttribute !== undefined && (!Array.isArray(entry.roles) || !entry.roles.includes('image') ||
+          !entry.imageAttribute || typeof entry.imageAttribute !== 'object' || Array.isArray(entry.imageAttribute) ||
+          typeof entry.imageAttribute.name !== 'string' || !entry.imageAttribute.name || entry.imageAttribute.name.includes(':') ||
+          (entry.imageAttribute.namespaceURI !== undefined && entry.imageAttribute.namespaceURI !== null &&
+            typeof entry.imageAttribute.namespaceURI !== 'string'))) {
+        throw new Error('Editor imageAttribute requires an image role and a local attribute name with optional namespaceURI.');
       }
       if (entry.roles !== undefined) {
         if (!Array.isArray(entry.roles) || !entry.roles.length || !entry.node || entry.node.includes(':') ||
@@ -179,6 +188,7 @@ export class NodeConfiguration {
         }
       }
       return { ...entry, roles: entry.roles && [...entry.roles], linkAttribute: entry.linkAttribute && { ...entry.linkAttribute },
+        imageAttribute: entry.imageAttribute && { ...entry.imageAttribute },
         placeholder, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
         ...attribute, ...options(attribute, `${key}\0${attribute.namespaceURI || ''}\0${attribute.attribute}`),
       })) };
@@ -225,6 +235,11 @@ export class NodeConfiguration {
   public getLinkAttribute(): ElementMapping | undefined {
     const entry = this.config.find(node => node.roles?.includes('link'));
     return entry ? { name: entry.linkAttribute?.name ?? 'href', namespaceURI: entry.linkAttribute?.namespaceURI || null } : undefined;
+  }
+
+  public getImageAttribute(): ElementMapping | undefined {
+    const entry = this.config.find(node => node.roles?.includes('image'));
+    return entry ? { name: entry.imageAttribute?.name ?? 'src', namespaceURI: entry.imageAttribute?.namespaceURI || null } : undefined;
   }
 
   public getTableMapping(): TableMapping | undefined {

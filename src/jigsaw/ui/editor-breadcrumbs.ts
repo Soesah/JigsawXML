@@ -31,6 +31,8 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   };
   if (editor.isLinkNode(target)) {
     add(() => label("editLink"), { type: 'link', target });
+  } else if (editor.isImageNode(target)) {
+    add(() => label("editImage"), { type: 'attributes', target });
   } else if (includeAttributes && attributePanelTargets(editor, target).length) {
     add(() => label("attributes"), { type: 'attributes', target });
   }
