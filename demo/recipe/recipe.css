@@ -1,0 +1,7 @@
+main {
+  max-width: 1000px; margin: 2rem auto; padding: 0 1rem;
+  color: #24292f; font: 16px/1.5 system-ui, sans-serif;
+}
+section { margin-top: 1.5rem; }
+label { display: block; font-weight: 600; margin-bottom: .5rem; }
+textarea { box-sizing: border-box; width: 100%; padding: .75rem; font: 14px/1.5 monospace; }

@@ -164,7 +164,7 @@ describe('Jigsaw editor regressions', () => {
   });
 
   it('initializes recipe notes with author ids and inherited inline content', () => {
-    const schema = readFileSync(join(process.cwd(), 'demo/public/recipe.xsd'), 'utf8');
+    const schema = readFileSync(join(process.cwd(), 'demo/recipe/recipe.xsd'), 'utf8');
     const xml = '<recipe id="21" slug="brownies" servings="4" preparation_time="40" category_id="9"><title>Brownies</title><notes><note><paragraph>Note</paragraph><author id="1">Carl <strong>Jr.</strong></author></note></notes></recipe>';
     const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
     const author = doc.root.elementChildNodes[1].firstElementChild.elementChildNodes[1];
@@ -450,8 +450,8 @@ describe('Jigsaw editor regressions', () => {
   });
 
   it('initializes a recipe note with an inherited author attribute', () => {
-    const schema = readFileSync(join(process.cwd(), 'demo/public/recipe.xsd'), 'utf8');
-    const recipes = parseXMLDocument(readFileSync(join(process.cwd(), 'demo/public/jigsaw-demo-recipe.xml'), 'utf8'));
+    const schema = readFileSync(join(process.cwd(), 'demo/recipe/recipe.xsd'), 'utf8');
+    const recipes = parseXMLDocument(readFileSync(join(process.cwd(), 'demo/recipe/recipe.xml'), 'utf8'));
     const note = recipes.querySelector('note:has(author[id])');
     expect(note).not.toBeNull();
     const recipe = parseXMLDocument('<recipe id="21" slug="example" servings="4" preparation_time="40" category_id="9"><title>Example</title><notes/></recipe>');
@@ -843,8 +843,8 @@ describe('Jigsaw editor regressions', () => {
     [3, 'Tom', 'atoes'],
     [8, 'Tomatoes', ''],
   ])('splits a recipe ingredient name at offset %i while retaining its amount', (offset, before, after) => {
-    const schema = readFileSync(join(process.cwd(), 'demo/public/recipe.xsd'), 'utf8');
-    const config = JSON.parse(readFileSync(join(process.cwd(), 'demo/public/config.json'), 'utf8'));
+    const schema = readFileSync(join(process.cwd(), 'demo/recipe/recipe.xsd'), 'utf8');
+    const config = JSON.parse(readFileSync(join(process.cwd(), 'demo/recipe/config.json'), 'utf8'));
     const xml = '<recipe id="1" slug="soup" servings="4" preparation_time="30" category_id="1" xml:lang="en">' +
       '<title>Soup</title><ingredients><ingredient><name>Tomatoes</name><amount>1 kg</amount>' +
       '<remark>ripe</remark></ingredient><ingredient><name>Onion</name></ingredient></ingredients></recipe>';

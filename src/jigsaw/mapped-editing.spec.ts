@@ -8,7 +8,7 @@ import { NodeConfiguration } from './node-config/node-configuration';
 import { parseXMLDocument } from './util/dom.util';
 import { DOMRenderer } from './renderer/dom-renderer';
 
-const schema = readFileSync(join(process.cwd(), 'demo/public/recipe.xsd'), 'utf8');
+const schema = readFileSync(join(process.cwd(), 'demo/recipe/recipe.xsd'), 'utf8');
 const config = {
   nodes: [],
   mappings: {

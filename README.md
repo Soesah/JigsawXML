@@ -65,13 +65,16 @@ npm ci
 npm run serve
 ```
 
-Open <http://127.0.0.1:8484/jigsaw-demo.html>. This uses a synthetic recipe
-and does not require the original recipe server. Save displays XML on the
-page; it does not persist data. The [article demo](http://127.0.0.1:8484/article.html)
-uses an empty node configuration and references an external sample image.
+Open <http://127.0.0.1:8484/> to choose the recipe or article demo, or visit
+`/recipe/recipe-demo.html` and `/article/article-demo.html` directly. The recipe
+is synthetic and does not require the original recipe server. Save displays XML
+on the page; it does not persist data. The article demo uses an empty node
+configuration and references an external sample image.
 Its preformatted block is read-only because the stylesheet inserts an extra
-wrapper that cannot be mapped safely. Demo source and fixtures live together under
-`demo/`; the editor library remains under `src/jigsaw/`.
+wrapper that cannot be mapped safely. Each demo's source and fixtures are grouped
+under `demo/recipe/` and `demo/article/`; the editor library remains under
+`src/jigsaw/`. The previous `/jigsaw-demo.html` and `/article.html` URLs redirect
+to the new pages.
 
 `npm test` runs the editor tests, `npm run typecheck` checks the standalone
 TypeScript code, and `npm run build` builds the demo into `dist/demo` and

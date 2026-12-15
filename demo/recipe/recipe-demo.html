@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jigsaw recipe test</title>
+    <link rel="stylesheet" href="./recipe.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Jigsaw recipe test</h1>
+      <p><a href="../">All demos</a> | <a href="../article/article-demo.html">Article demo</a></p>
+      <p>Edit the sample recipe below. Save shows the serialized XML; it does not
+        write to the server, and reloading resets the recipe.</p>
+      <p id="demo-error" role="alert"></p>
+      <jigsaw-xml></jigsaw-xml>
+      <section id="saved-section" hidden>
+        <label for="saved-xml">Saved XML</label>
+        <textarea id="saved-xml" readonly rows="14" spellcheck="false"></textarea>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

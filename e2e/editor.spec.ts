@@ -147,7 +147,7 @@ for (const processor of ['fallback', 'native'] as const) {
     });
 
     test('refreshes an open attributes panel for derived changes and history without losing drafts', async ({ localPage: page }) => {
-      const schema = await page.evaluate(async () => (await (await fetch('/recipe.xsd')).text())
+      const schema = await page.evaluate(async () => (await (await fetch('/recipe/recipe.xsd')).text())
         .replace('name="servings" type="xs:string"', 'name="servings" type="xs:integer"'));
       await mount(page, { schema });
       await page.locator('jigsaw-xml').evaluate(element => {
@@ -231,7 +231,7 @@ for (const processor of ['fallback', 'native'] as const) {
     });
 
     test('shows localized visual-only hints for empty ingredient fields and history', async ({ localPage: page }) => {
-      const xml = await page.evaluate(async () => (await (await fetch('/jigsaw-demo-recipe.xml')).text())
+      const xml = await page.evaluate(async () => (await (await fetch('/recipe/recipe.xml')).text())
         .replace('<name>Onion</name>', '<name/>'));
       await mount(page, { xml });
       const ingredients = page.locator('.jigsaw-content li.ingredient');
@@ -441,10 +441,10 @@ for (const processor of ['fallback', 'native'] as const) {
 
     test('backspacing the last character removes an otherwise empty item and selects the previous rendered field', async ({ localPage: page }) => {
       const { xml, schema } = await page.evaluate(async () => ({
-        xml: (await (await fetch('/jigsaw-demo-recipe.xml')).text())
+        xml: (await (await fetch('/recipe/recipe.xml')).text())
           .replace('<ingredient><name>Onion</name><amount>1</amount></ingredient>',
             '<ingredient><name>😀</name></ingredient>'),
-        schema: (await (await fetch('/recipe.xsd')).text()).replace(
+        schema: (await (await fetch('/recipe/recipe.xsd')).text()).replace(
           '<xs:element name="name" type="xs:string" />',
           '<xs:simpleType name="nonempty"><xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction></xs:simpleType><xs:element name="name" type="nonempty"/>'),
       }));
@@ -475,7 +475,7 @@ for (const processor of ['fallback', 'native'] as const) {
     });
 
     test('keeps an item when deleting its name would discard another child, comment, or CDATA', async ({ localPage: page }) => {
-      const original = await page.evaluate(async () => (await (await fetch('/jigsaw-demo-recipe.xml')).text()));
+      const original = await page.evaluate(async () => (await (await fetch('/recipe/recipe.xml')).text()));
       for (const [ingredient, retained] of [
         ['<ingredient><name>x</name><amount>1</amount></ingredient>', '<amount>1</amount>'],
         ['<ingredient><name>x</name><!--keep--></ingredient>', '<!--keep-->'],
@@ -493,8 +493,8 @@ for (const processor of ['fallback', 'native'] as const) {
 
     test('respects minimum occurrences and preserves item attributes during backward deletion', async ({ localPage: page }) => {
       const { xml, schema } = await page.evaluate(async () => ({
-        xml: await (await fetch('/jigsaw-demo-recipe.xml')).text(),
-        schema: await (await fetch('/recipe.xsd')).text(),
+        xml: await (await fetch('/recipe/recipe.xml')).text(),
+        schema: await (await fetch('/recipe/recipe.xsd')).text(),
       }));
       const second = '<ingredient><name>Onion</name><amount>1</amount></ingredient>';
       const third = '<ingredient><name>Vegetable stock</name><amount>500 ml</amount></ingredient>';
@@ -568,8 +568,8 @@ for (const processor of ['fallback', 'native'] as const) {
 
     test('refuses cleanup when the previous item has ambiguous displays', async ({ localPage: page }) => {
       const { xml, stylesheet } = await page.evaluate(async () => ({
-        xml: await (await fetch('/jigsaw-demo-recipe.xml')).text(),
-        stylesheet: await (await fetch('/recipe.xsl')).text(),
+        xml: await (await fetch('/recipe/recipe.xml')).text(),
+        stylesheet: await (await fetch('/recipe/recipe.xsl')).text(),
       }));
       const second = '<ingredient><name>Onion</name><amount>1</amount></ingredient>';
       const duplicate = stylesheet.replace('<xsl:apply-templates select="name"/>',
@@ -671,13 +671,13 @@ for (const processor of ['fallback', 'native'] as const) {
       const requests: { file: string; header: string | undefined }[] = [];
       page.on('request', request => {
         const file = new URL(request.url()).pathname;
-        if (['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl', '/config.json'].includes(file)) {
+        if (['/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/config.json'].includes(file)) {
           requests.push({ file, header: request.headers()['x-editor-test'] });
         }
       });
       expect(await page.evaluate(() => window.harness.mountURLs({ requestHeaders: { 'X-Editor-Test': 'local-fixture' } }))).toBe('ready');
       expect(requests.map(request => request.file).sort()).toEqual(
-        ['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl', '/config.json'].sort());
+        ['/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/config.json'].sort());
       expect(requests.every(request => request.header === 'local-fixture')).toBe(true);
       await page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first().fill('6');
       expect(await save(page)).toContain('servings="6"');
@@ -688,14 +688,14 @@ for (const processor of ['fallback', 'native'] as const) {
 
       requests.length = 0;
       expect(await page.evaluate(() => window.harness.mountURLs({ configUrl: '' }))).toBe('ready');
-      expect(requests.map(request => request.file).sort()).toEqual(['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl'].sort());
+      expect(requests.map(request => request.file).sort()).toEqual(['/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl'].sort());
       expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).config)).toEqual([]);
 
       requests.length = 0;
       expect(await page.evaluate(xml => window.harness.mountURLs({
         xml, xmlUrl: '../must-not-fetch.xml', config: [], configUrl: '../must-not-fetch.json',
       }), recipe('Direct contents.'))).toBe('ready');
-      expect(requests.map(request => request.file).sort()).toEqual(['/recipe.xsd', '/recipe.xsl'].sort());
+      expect(requests.map(request => request.file).sort()).toEqual(['/recipe/recipe.xsd', '/recipe/recipe.xsl'].sort());
       expect(await save(page)).toContain('<paragraph>Direct contents.</paragraph>');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
@@ -733,7 +733,7 @@ for (const processor of ['fallback', 'native'] as const) {
         page.evaluate(() => { void window.harness.mountURLs({ xmlUrl: '../slow.xml' }); }),
       ]);
       await page.locator('jigsaw-xml').evaluate(element => {
-        (element as JigsawXML).xmlUrl = '../jigsaw-demo-recipe.xml';
+        (element as JigsawXML).xmlUrl = '../recipe/recipe.xml';
       });
       await expect.poll(() => page.evaluate(() => window.harness.readyCount)).toBe(1);
       expect(await save(page)).toContain('<title>Tomato soup</title>');
@@ -770,7 +770,7 @@ for (const processor of ['fallback', 'native'] as const) {
     });
 
     test('edits displayed servings/time directly with draft validation, caret history and shortcut save', async ({ localPage: page }) => {
-      const schema = await page.evaluate(async () => (await (await fetch('/recipe.xsd')).text())
+      const schema = await page.evaluate(async () => (await (await fetch('/recipe/recipe.xsd')).text())
         .replace(/name="(servings|preparation_time)" type="xs:string"/g, 'name="$1" type="xs:integer"'));
       await mount(page, { xml: recipe('Fresh.'), schema });
       const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first();
@@ -948,7 +948,7 @@ for (const processor of ['fallback', 'native'] as const) {
     });
 
     test('automatically maps raw restricted attribute values to configured menus', async ({ localPage: page }) => {
-      const stylesheet = await page.evaluate(async () => (await (await fetch('/recipe.xsl')).text())
+      const stylesheet = await page.evaluate(async () => (await (await fetch('/recipe/recipe.xsl')).text())
         .replace('<xsl:apply-templates select="."/>', '<xsl:value-of select="."/>'));
       await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"'), stylesheet });
       const category = page.getByRole('button', { name: 'Edit Category', exact: true });
@@ -1144,7 +1144,7 @@ for (const processor of ['fallback', 'native'] as const) {
 
     test('wraps long contextual help without changing menu width', async ({ localPage: page }) => {
       const config = await page.evaluate(async () => {
-        const config = await (await fetch('/config.json')).json();
+        const config = await (await fetch('/recipe/config.json')).json();
         config.nodes.find((entry: { node: string }) => entry.node === 'recipe').attributes
           .find((entry: { attribute: string }) => entry.attribute === 'category_id').help = 'Hint: ' + 'x'.repeat(500);
         config.nodes.find((entry: { node: string }) => entry.node === 'paragraph').help = 'Hint: ' + 'y'.repeat(500);
@@ -1223,7 +1223,7 @@ for (const processor of ['fallback', 'native'] as const) {
     });
 
     test('maps built-in category dispatch repeatedly and independently across editors', async ({ localPage: page }) => {
-      const stylesheet = await page.evaluate(async () => (await (await fetch('/recipe.xsl')).text())
+      const stylesheet = await page.evaluate(async () => (await (await fetch('/recipe/recipe.xsl')).text())
         .replace('<xsl:apply-templates select="@category_id" mode="text"/>',
           '<xsl:apply-templates select="@category_id" mode="text"/><xsl:apply-templates select="@category_id" mode="text"/>'));
       await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"'), stylesheet });
@@ -1706,7 +1706,7 @@ for (const processor of ['fallback', 'native'] as const) {
       const recipeSection = panel.getByRole('group', { name: 'Recipe' });
       const servings = recipeSection.getByLabel('Servings', { exact: true });
       const configuredOrder = await page.evaluate(async () => {
-        const config = await (await fetch('/config.json')).json();
+        const config = await (await fetch('/recipe/config.json')).json();
         return config.nodes.find((entry: { node: string }) => entry.node === 'recipe').attributes
           .filter((entry: { hidden?: boolean }) => !entry.hidden).map((entry: { name: string }) => entry.name);
       });

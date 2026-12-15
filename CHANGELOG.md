@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Organized each demo under `demo/recipe/` or `demo/article/`, with `recipe-demo.html` and `article-demo.html` entry pages and a demo index; legacy URLs remain available.
 - Added an editable article demo with recursive complex content, context-specific element declarations, `xs:anyURI` and `xs:positiveInteger` support.
 - Mapped article table cells with explicit leading attribute copies while preserving XSLT attribute and XML editing safety checks.
 - Fixed the ingredient name placeholder being hidden by the demo stylesheet.

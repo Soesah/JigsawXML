@@ -10,14 +10,14 @@ const check = (xsd: Document, source: string) => validateDocument(xml(source), n
 
 describe('document schema validation', () => {
   it('accepts the shipped recipe demo against its schema', () => {
-    const xsd = xml(readFileSync('demo/public/recipe.xsd', 'utf8'));
-    const document = readFileSync('demo/public/jigsaw-demo-recipe.xml', 'utf8');
+    const xsd = xml(readFileSync('demo/recipe/recipe.xsd', 'utf8'));
+    const document = readFileSync('demo/recipe/recipe.xml', 'utf8');
     expect(() => check(xsd, document)).not.toThrow();
   });
 
   it('accepts the article demo with nested mixed content and scoped row declarations', () => {
-    const xsd = xml(readFileSync('demo/public/article.xsd', 'utf8'));
-    const document = readFileSync('demo/public/article.xml', 'utf8');
+    const xsd = xml(readFileSync('demo/article/article.xsd', 'utf8'));
+    const document = readFileSync('demo/article/article.xml', 'utf8');
     expect(() => check(xsd, document)).not.toThrow();
     expect(() => check(xsd, document.replace('<cell>Waarde B2</cell>', '<thcell>Waarde B2</thcell>'))).toThrow();
     expect(() => check(xsd, document.replace('colspan="2"', 'colspan="0"'))).toThrow(/at least 1/);

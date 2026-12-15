@@ -1,5 +1,5 @@
-import '../src/jigsaw/index';
-import './demo.less';
+import '../../src/jigsaw/index';
+import './recipe.less';
 
 const editor = document.querySelector('jigsaw-xml');
 const saved = document.querySelector<HTMLTextAreaElement>('#saved-xml');
@@ -28,7 +28,7 @@ editor.changeHooks = [{
     return [{ type: 'setAttribute', name: 'slug', value: slugify(after.child.text) }];
   },
 }];
-editor.xmlUrl = './jigsaw-demo-recipe.xml';
+editor.xmlUrl = './recipe.xml';
 editor.schemaUrl = './recipe.xsd';
 editor.stylesheetUrl = './recipe.xsl';
 editor.configUrl = './config.json';

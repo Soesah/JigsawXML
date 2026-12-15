@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { extname, resolve, sep } from 'node:path';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
-const publicFiles = new Set(['/recipe.xsd', '/recipe.xsl', '/config.json', '/jigsaw-demo-recipe.xml',
+const demoFiles = new Set(['/index.html', '/jigsaw-demo.html', '/article.html',
+  '/recipe/recipe-demo.html', '/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/recipe.css', '/recipe/config.json',
+  '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css',
+  '/recipe.xsd', '/recipe.xsl', '/config.json', '/jigsaw-demo-recipe.xml',
   '/article.xml', '/article.xsd', '/article.xsl', '/article.css']);
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
@@ -13,9 +16,9 @@ const types = {
 };
 
 const server = createServer(async (request, response) => {
-  const path = new URL(request.url, 'http://127.0.0.1:4187').pathname;
-  const relative = publicFiles.has(path) ? `demo/public${path}` :
-    path === '/jigsaw-demo.html' || path === '/article.html' || path.startsWith('/assets/') ? `dist/demo${path}` :
+  let path = new URL(request.url, 'http://127.0.0.1:4187').pathname;
+  if (path === '/') path = '/index.html';
+  const relative = demoFiles.has(path) || path.startsWith('/assets/') ? `dist/demo${path}` :
     path === '/e2e/fixture.html' || path.startsWith('/dist/lib/') ? path.slice(1) : null;
   const file = relative && resolve(root, relative);
   if (!file || !file.startsWith(`${root}${sep}`)) {

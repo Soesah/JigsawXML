@@ -20,7 +20,7 @@
         errors: [],
         readyCount: 0,
         async mount(overrides = {}) {
-          const urls = ['/jigsaw-demo-recipe.xml', '/recipe.xsd', '/recipe.xsl', '/config.json'];
+          const urls = ['/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/config.json'];
           const [xml, schema, stylesheet, config] = await Promise.all(urls.map(async (url) => {
             const response = await fetch(url);
             if (!response.ok) throw new Error(`Fixture failed to load ${url}`);
@@ -30,8 +30,8 @@
         },
         mountURLs(overrides = {}) {
           return this.mountEditor({
-            xmlUrl: '../jigsaw-demo-recipe.xml', schemaUrl: '../recipe.xsd',
-            stylesheetUrl: '../recipe.xsl', configUrl: '../config.json', ...overrides,
+            xmlUrl: '../recipe/recipe.xml', schemaUrl: '../recipe/recipe.xsd',
+            stylesheetUrl: '../recipe/recipe.xsl', configUrl: '../recipe/config.json', ...overrides,
           });
         },
         mountEditor(inputs) {

@@ -28,18 +28,17 @@ interface language; English and Dutch are bundled. The per-instance
 See [Interface language](../../README.md#interface-language) for fallback,
 typed keys and examples. Configured labels, help and XML content remain host-owned.
 
-## Recipe test page
+## Demo pages
 
-Run `npm run serve` (or `yarn serve`) and open
-<http://localhost:8484/jigsaw-demo.html>. This
-standalone page gives the editor relative URLs for `demo/public/jigsaw-demo-recipe.xml`,
-`recipe.xsd`, `recipe.xsl` and editor `config.json` through Vite; the host no
-longer fetches/parses them. It does not require the Go server or login.
+Run `npm run serve` (or `yarn serve`) and choose a demo at
+<http://localhost:8484/>. The recipe page (`/recipe/recipe-demo.html`) gives the editor relative URLs for
+the XML, XSD, XSL and editor configuration grouped under `demo/recipe/`.
+It does not require the Go server or login.
 The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
-The separate <http://localhost:8484/article.html> uses the supplied article
-files and an empty node configuration. Its sample image points to an external
+The article page (`/article/article-demo.html`) uses the supplied files grouped under `demo/article/` and an
+empty node configuration. Its sample image points to an external
 URL. The preformatted block is read-only because its stylesheet adds an
 unmapped wrapper; no table or section commands are configured.
 
@@ -245,7 +244,7 @@ prefix in `name`. Supported inline roles are `bold`, `italic`, `underline`,
 roles appear. Unknown roles, malformed mappings and element names absent from
 the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
-`demo/public/config.json` and `demo/public/recipe.xsd` provide a working example.
+`demo/recipe/config.json` and `demo/recipe/recipe.xsd` provide a working example.
 
 Inline controls wrap nonempty selections across text and inline XML nodes within
 one uniquely mapped editable block, or unwrap selected portions of existing

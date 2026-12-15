@@ -1,4 +1,4 @@
-import '../src/jigsaw/index';
+import '../../src/jigsaw/index';
 
 const editor = document.querySelector('jigsaw-xml');
 const saved = document.querySelector<HTMLTextAreaElement>('#saved-xml');

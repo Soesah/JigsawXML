@@ -1,0 +1,10 @@
+.jigsaw-content {
+  @import '../../src/css/less/box.less';
+  @import '../../src/css/less/recipe.less';
+  .box, .notes { --document-focus: #123b0c; }
+  .notes { background: #c36f4d; color: #eddad2; border-radius: 4px; padding: .2em 1.5em; }
+  @media (max-width: 768px) {
+    .recipe .summary { float: none; width: auto; margin: 1em 0; }
+    .recipe .summary-text { padding-right: 0; }
+  }
+}

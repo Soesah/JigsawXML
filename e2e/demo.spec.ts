@@ -17,9 +17,11 @@ for (const processor of ['fallback', 'native'] as const) {
       return route.continue();
     });
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto('/jigsaw-demo.html');
+    await page.goto('/');
     test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
       'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await page.getByRole('link', { name: 'Recipe demo' }).click();
+    await expect(page.locator('.jigsaw-content li.ingredient').first()).toBeVisible();
     await page.getByRole('link', { name: 'Article demo' }).click();
     const title = page.locator('.jigsaw-content h1');
     const header = page.locator('.jigsaw-content th').nth(1);
@@ -29,7 +31,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(page.locator('.jigsaw-content td').first()).toHaveAttribute('rowspan', '2');
     await expect(page.locator('.jigsaw-content pre')).toHaveAttribute('contenteditable', 'false');
     await expect(page.locator('#demo-error')).toBeEmpty();
-    await expect(page.getByRole('link', { name: 'Recipe demo' })).toHaveAttribute('href', './jigsaw-demo.html');
+    await expect(page.getByRole('link', { name: 'Recipe demo' })).toHaveAttribute('href', '../recipe/recipe-demo.html');
     await title.evaluate(element => {
       element.focus(); const range = document.createRange(); range.selectNodeContents(element);
       const selection = document.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
@@ -80,7 +82,7 @@ for (const processor of ['fallback', 'native'] as const) {
 }
 
 test('displays both ingredient placeholders with the production demo styles', async ({ page }) => {
-  await page.goto('/jigsaw-demo.html');
+  await page.goto('/recipe/recipe-demo.html');
   const items = page.locator('.jigsaw-content li.ingredient');
   const firstName = items.first().locator('.name[contenteditable="true"]');
   await firstName.waitFor();
@@ -94,6 +96,7 @@ test('displays both ingredient placeholders with the production demo styles', as
     selection.addRange(range);
     document.dispatchEvent(new Event('selectionchange'));
   });
+
   await page.locator('[data-action="insert"] summary').click();
   await page.getByRole('button', { name: 'Ingredient (Ingredients)', exact: true }).click();
   const item = items.last();
@@ -116,4 +119,26 @@ test('displays both ingredient placeholders with the production demo styles', as
   expect(await name.evaluate(element => getComputedStyle(element, '::before').content)).toContain('e.g. Flour');
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(name).toHaveText('Salt');
+});
+
+test('keeps legacy demo pages and asset URLs working', async ({ page, request }) => {
+  await page.route('https://via.placeholder.com/600x200', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/jigsaw-demo.html');
+  await expect(page).toHaveURL(/\/recipe\/recipe-demo\.html$/);
+  await expect(page.locator('.jigsaw-content li.ingredient').first()).toBeVisible();
+  await page.goto('/article.html');
+  await expect(page).toHaveURL(/\/article\/article-demo\.html$/);
+  await expect(page.locator('.jigsaw-content h1')).toBeVisible();
+  for (const [legacy, current] of [
+    ['/jigsaw-demo-recipe.xml', '/recipe/recipe.xml'], ['/recipe.xsd', '/recipe/recipe.xsd'],
+    ['/recipe.xsl', '/recipe/recipe.xsl'], ['/config.json', '/recipe/config.json'],
+    ['/article.xml', '/article/article.xml'], ['/article.xsd', '/article/article.xsd'],
+    ['/article.xsl', '/article/article.xsl'], ['/article.css', '/article/article.css'],
+  ]) {
+    const oldResponse = await request.get(legacy);
+    const newResponse = await request.get(current);
+    expect(oldResponse.ok()).toBeTruthy();
+    expect(await oldResponse.body()).toEqual(await newResponse.body());
+  }
 });
