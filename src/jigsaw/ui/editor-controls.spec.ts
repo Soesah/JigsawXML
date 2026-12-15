@@ -982,6 +982,29 @@ it.each([['inline', true], ['block', false]])(
   },
 );
 
+it('closes toolbar menus on editing-view pointerdown without intercepting the event', () => {
+  const { controls, host } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient></ingredients></recipe>');
+  const content = document.createElement('div');
+  const editable = document.createElement('span');
+  editable.contentEditable = 'true';
+  content.append(editable);
+  host.append(content);
+  controls.connect(content);
+  const menu = host.querySelector<HTMLDetailsElement>('details[data-action="insert"]')!;
+  menu.open = true;
+  menu.querySelector('summary')!.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+  expect(menu.open).toBe(true);
+  const event = new Event('pointerdown', { bubbles: true, cancelable: true });
+  editable.dispatchEvent(event);
+  expect(menu.open).toBe(false);
+  expect(event.defaultPrevented).toBe(false);
+  menu.open = true;
+  controls.dispose();
+  editable.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  expect(menu.open).toBe(true);
+});
+
 it('keeps breadcrumb menus exclusive and dismisses them on Escape, outside click or focus', () => {
   const { controls, host, documentModel } = recipeControls(
     '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient>' +

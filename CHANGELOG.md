@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Close open toolbar menus when the editing view is clicked.
 - Made article code blocks editable, including schema-checked line breaks and whitespace-preserving history; the demo schema now names the element `<codeblock>` instead of `<pre>`.
 - Added a node-level link role and accessible, schema-checked link dialog for insertion, editing and content-preserving removal.
 - Typing `- ` or `1. ` at the start of a mapped paragraph creates a schema-checked bullet or ordered list.

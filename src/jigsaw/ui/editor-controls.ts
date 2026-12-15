@@ -57,6 +57,9 @@ export class EditorControls {
   private attributeOpener: HTMLElement | null = null;
   private attributeSections = new Map<string, AttributeSectionState>();
   private inputHandler = () => { queueMicrotask(() => this.update()); };
+  private contentPointerHandler = () => {
+    this.toolbar.querySelectorAll<HTMLDetailsElement>('details[open]').forEach(menu => { menu.open = false; });
+  };
   private mouseHandler = (event: MouseEvent) => {
     if (event.button === 2 && event.target instanceof Element &&
         event.target.closest(`[data-editor-node-id], ${attributeTargetSelector}`)) event.preventDefault();
@@ -207,6 +210,7 @@ export class EditorControls {
     this.content = content;
     content.spellcheck = this.spellcheck;
     content.addEventListener('contextmenu', this.contextHandler);
+    content.addEventListener('pointerdown', this.contentPointerHandler, true);
     content.addEventListener('mousedown', this.mouseHandler, true);
     content.addEventListener('keydown', this.attributeContextKeyHandler, true);
     content.addEventListener('input', this.inputHandler, true);
@@ -221,6 +225,7 @@ export class EditorControls {
 
   dispose(): void {
     this.content?.removeEventListener('contextmenu', this.contextHandler);
+    this.content?.removeEventListener('pointerdown', this.contentPointerHandler, true);
     this.content?.removeEventListener('mousedown', this.mouseHandler, true);
     this.content?.removeEventListener('keydown', this.attributeContextKeyHandler, true);
     this.content?.removeEventListener('input', this.inputHandler, true);

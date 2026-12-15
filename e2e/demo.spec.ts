@@ -1,5 +1,37 @@
 import { expect, test } from '@playwright/test';
 
+test('closes toolbar menus when clicking the editing view without stealing focus', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  const code = page.locator('.jigsaw-content pre');
+  await expect(code).toHaveAttribute('contenteditable', 'true');
+  await code.click();
+  const tableMenu = page.locator('details[data-action="table"]');
+  await tableMenu.locator('summary').click();
+  const insertTable = tableMenu.getByRole('button', { name: 'Insert table', exact: true });
+  await insertTable.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tableMenu.getByRole('gridcell', { name: 'Table size: 3 rows by 3 columns' })).toBeVisible();
+  await code.click();
+  await expect(tableMenu).not.toHaveAttribute('open');
+  await expect(code).toBeFocused();
+  const brand = page.locator('.jigsaw-brand-menu');
+  await brand.locator('summary').click();
+  await expect(brand).toHaveAttribute('open');
+  await code.click();
+  await expect(brand).not.toHaveAttribute('open');
+  await expect(code).toBeFocused();
+  const before = await code.textContent();
+  await page.keyboard.type('X');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const saved = await page.locator('#saved-xml').evaluate(element =>
+    new DOMParser().parseFromString((element as HTMLTextAreaElement).value, 'application/xml')
+      .querySelector('codeblock')?.textContent);
+  expect(saved).toHaveLength(before!.length + 1);
+  expect(saved).toContain('X');
+});
+
 for (const processor of ['fallback', 'native'] as const) {
   test(`edits article code blocks using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
