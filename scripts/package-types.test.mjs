@@ -11,7 +11,7 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
   try {
     const [packed] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', dir], { encoding: 'utf8' }));
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-    execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--offline',
+    execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund',
       '--package-lock=false', join(dir, packed.filename)], { cwd: dir, stdio: 'pipe' });
     const packageDir = join(dir, 'node_modules', '@soesah', 'jigsaw-xml');
     const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
