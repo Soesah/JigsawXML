@@ -13,6 +13,8 @@ The interface includes schema-aware insertion and deletion, an attribute
 side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls use explicit roles on configured schema
 nodes; structured item splitting requires an explicit configuration.
+Settings includes a browser-supported full-screen toggle; use it again or
+Escape to exit. Full-screen availability depends on the browser and host page.
 The paragraph role resolves a required choice when exactly one viable branch
 contains it, and lets list buttons turn compatible lists back into paragraphs.
 **Configuration migration:** top-level `mappings` and `table` are no longer

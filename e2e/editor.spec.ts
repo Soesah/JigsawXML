@@ -2125,6 +2125,42 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
+    test('toggles fullscreen and tracks browser exit without losing edits or history', async ({ localPage: page }) => {
+      await mount(page);
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
+      await selectText(paragraph, 0, 0);
+      await page.keyboard.type('New ');
+      const openSettings = async () => {
+        await page.locator('summary[aria-label="Editor menu"]').click();
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      };
+      await openSettings();
+      const toggle = page.getByRole('checkbox', { name: 'Full screen' });
+      await expect(toggle).toBeEnabled();
+      await toggle.click();
+      await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName)).toBe('JIGSAW-XML');
+      await openSettings();
+      await expect(toggle).toBeChecked();
+      await toggle.click();
+      await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+      await openSettings();
+      await toggle.click();
+      await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName)).toBe('JIGSAW-XML');
+      await openSettings();
+      await page.evaluate(() => document.exitFullscreen());
+      await expect(toggle).not.toBeChecked();
+      await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close' }).click();
+      expect(await paragraph.evaluate(element => ({
+        contains: element.contains(document.getSelection()?.anchorNode ?? null),
+        offset: document.getSelection()?.anchorOffset,
+      }))).toEqual({ contains: true, offset: 4 });
+      expect(await save(page)).toContain('New ');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).not.toContain('New ');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('New ');
+    });
+
     test('updates the open Settings dialog when switching language', async ({ localPage: page }) => {
       await mount(page);
       await page.locator('summary[aria-label="Editor menu"]').click();

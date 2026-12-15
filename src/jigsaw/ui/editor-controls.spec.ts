@@ -538,13 +538,70 @@ it('keeps Settings checkboxes in labeled rows and applies their values immediate
   const dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!;
   expect(document.activeElement).toBe(dialog.querySelector('select'));
   const rows = Array.from(dialog.querySelectorAll<HTMLLabelElement>('.jigsaw-checkbox-label'));
-  expect(rows).toHaveLength(2);
+  expect(rows).toHaveLength(3);
   expect(rows.every((label) => label.querySelector('span') && label.querySelector('input[type=checkbox]'))).toBe(true);
   rows[0].querySelector('input')!.click();
   expect(content.spellcheck).toBe(false);
   rows[1].querySelector('input')!.click();
   expect(host.querySelector('.jigsaw-breadcrumbs .jigsaw-word-count')?.textContent).toContain('Words: 1');
   expect(host.querySelector('.jigsaw-status')?.textContent).toBe('');
+  controls.dispose();
+});
+
+it('synchronizes fullscreen, handles browser exit and reports rejected requests', async () => {
+  const { controls, host, editor } = setup();
+  const descriptors = ['fullscreenElement', 'fullscreenEnabled', 'exitFullscreen']
+    .map(name => [name, Object.getOwnPropertyDescriptor(document, name)] as const);
+  let active: Element | null = null;
+  Object.defineProperties(document, {
+    fullscreenEnabled: { configurable: true, value: true },
+    fullscreenElement: { configurable: true, get: () => active },
+    exitFullscreen: { configurable: true, value: jest.fn(async () => {
+      active = null; document.dispatchEvent(new Event('fullscreenchange'));
+    }) },
+  });
+  host.requestFullscreen = jest.fn(async () => {
+    active = host; document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  const open = () => {
+    host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+    return host.querySelector<HTMLInputElement>('.jigsaw-fullscreen-toggle')!;
+  };
+  try {
+    let toggle = open();
+    expect(toggle.disabled).toBe(false);
+    toggle.click();
+    await Promise.resolve();
+    expect(document.fullscreenElement).toBe(host);
+    expect(host.querySelector('dialog[open]')).toBeNull();
+    toggle = open();
+    expect(toggle.checked).toBe(true);
+    active = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    expect(toggle.checked).toBe(false);
+    host.requestFullscreen = jest.fn().mockRejectedValue(new Error('Permission denied'));
+    toggle.click();
+    await Promise.resolve();
+    expect(editor.emit).toHaveBeenCalledWith('editError', expect.objectContaining({
+      message: 'Could not change full screen. Permission denied',
+    }));
+    await Promise.resolve();
+    toggle = open();
+    expect(toggle.checked).toBe(false);
+  } finally {
+    controls.dispose();
+    for (const [name, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(document, name, descriptor);
+      else Reflect.deleteProperty(document, name);
+    }
+  }
+});
+
+it('explains when fullscreen is unavailable', () => {
+  const { controls, host } = setup();
+  host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+  expect(host.querySelector<HTMLInputElement>('.jigsaw-fullscreen-toggle')!.disabled).toBe(true);
+  expect(host.querySelector<HTMLElement>('.jigsaw-fullscreen-unavailable')!.hidden).toBe(false);
   controls.dispose();
 });
 

@@ -58,7 +58,10 @@ paths. A document change clears the list; pass an empty list to clear it explici
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for
 light/dark/system appearance, English/Dutch interface language, spellcheck and
-an optional live word count.
+an optional live word count. Settings also offers a full-screen toggle when the
+browser and embedding context permit it. Use the same setting or the browser's
+Escape action to exit; the setting follows browser-driven changes. Full-screen
+request failures use the usual edit-error notification and event.
 Settings last for the mounted editor instance. Spellcheck uses the document's
 `xml:lang` when present. Ctrl/Cmd+Enter emits `save`. A host may pass
 `saveStatus` to `"saving"`, `"saved"`, or `"error"`; this is display-only and

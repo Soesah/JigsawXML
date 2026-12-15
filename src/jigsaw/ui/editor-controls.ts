@@ -48,6 +48,8 @@ export class EditorControls {
   private projectUrl = '';
   private colorPreference: MediaQueryList | null = null;
   private colorListener = () => this.applyTheme();
+  private fullscreenPending = false;
+  private fullscreenListener = () => this.updateFullscreenControl();
   private savedRange: Range | null = null;
   private savedSelection: EditorSelection | null = null;
   private popup: HTMLElement | null = null;
@@ -222,6 +224,7 @@ export class EditorControls {
     content.parentElement?.addEventListener('keydown', this.keyHandler, true);
     document.addEventListener('pointerdown', this.outsideHandler);
     document.addEventListener('scroll', this.scrollHandler, true);
+    document.addEventListener('fullscreenchange', this.fullscreenListener);
     window.addEventListener('resize', this.resizeHandler);
     this.colorPreference = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this.colorPreference?.addEventListener('change', this.colorListener);
@@ -237,11 +240,13 @@ export class EditorControls {
     this.content?.parentElement?.removeEventListener('keydown', this.keyHandler, true);
     document.removeEventListener('pointerdown', this.outsideHandler);
     document.removeEventListener('scroll', this.scrollHandler, true);
+    document.removeEventListener('fullscreenchange', this.fullscreenListener);
     window.removeEventListener('resize', this.resizeHandler);
     this.colorPreference?.removeEventListener('change', this.colorListener);
     this.clearNotification();
     this.closePopup();
     this.closeAttributePanel(false);
+    this.content = null;
   }
 
   setContext(context: ComplexNode): void {
@@ -1441,7 +1446,7 @@ export class EditorControls {
 
   private openSettings(): void {
     this.rememberSelection();
-    const { dialog, body } = this.dialog("settings");
+    const { dialog, body, close } = this.dialog("settings");
     const form = node('form', undefined, 'jigsaw-dialog-form');
     form.addEventListener('submit', (event) => event.preventDefault());
     const themeLabel = node('label');
@@ -1478,6 +1483,30 @@ export class EditorControls {
     const wordCount = checkbox(this.label("showWordCount"), this.showWords, (value) => {
         this.showWords = value; this.update();
       });
+    const fullscreen = checkbox(this.label("fullscreen"), false, (value) => {
+      const host = this.content?.parentElement;
+      if (!host) return;
+      close();
+      this.fullscreenPending = true;
+      this.updateFullscreenControl();
+      void (async () => {
+        try {
+          if (value) await host.requestFullscreen();
+          else await host.ownerDocument.exitFullscreen();
+        } catch (error) {
+          if (this.content?.parentElement === host) {
+            const reason = error instanceof Error ? ` ${error.message}` : '';
+            this.editor.emit('editError', new Error(`${this.label("fullscreenFailed")}${reason}`));
+          }
+        } finally {
+          this.fullscreenPending = false;
+          this.updateFullscreenControl();
+        }
+      })();
+    });
+    fullscreen.querySelector('input')!.className = 'jigsaw-fullscreen-toggle';
+    const fullscreenNotice = node('p', this.label("fullscreenUnavailable"));
+    fullscreenNotice.className = 'jigsaw-fullscreen-unavailable';
     const refresh = () => {
       const availableLocales = this.localization.availableLocales;
       for (const option of Array.from(language.options)) {
@@ -1503,16 +1532,33 @@ export class EditorControls {
       options.forEach((key, index) => { theme.options[index].textContent = this.label(key); });
       spellcheck.querySelector('span')!.textContent = this.label("enableSpellcheck");
       wordCount.querySelector('span')!.textContent = this.label("showWordCount");
+      fullscreen.querySelector('span')!.textContent = this.label("fullscreen");
+      fullscreenNotice.textContent = this.label("fullscreenUnavailable");
     };
     this.localized.set(dialog, refresh);
     language.addEventListener('change', () => {
       if (this.localeChanged) this.localeChanged(language.value);
       else { this.localization.locale = language.value; this.relocalize(); }
     });
-    form.append(themeLabel, languageLabel, spellcheck, wordCount);
+    form.append(themeLabel, languageLabel, spellcheck, wordCount, fullscreen, fullscreenNotice);
     body.append(form);
+    this.updateFullscreenControl();
     dialog.showModal();
     theme.focus();
+  }
+
+  private updateFullscreenControl(): void {
+    const input = this.dialogs.querySelector<HTMLInputElement>('.jigsaw-fullscreen-toggle');
+    const host = this.content?.parentElement;
+    if (!input || !host) return;
+    const doc = host.ownerDocument;
+    const active = doc.fullscreenElement === host;
+    const unavailable = doc.fullscreenEnabled === false ||
+      typeof host.requestFullscreen !== 'function' || typeof doc.exitFullscreen !== 'function';
+    input.checked = active;
+    input.disabled = this.fullscreenPending || unavailable;
+    const notice = this.dialogs.querySelector<HTMLElement>('.jigsaw-fullscreen-unavailable');
+    if (notice) notice.hidden = !unavailable;
   }
 
   private openHelp(): void {
