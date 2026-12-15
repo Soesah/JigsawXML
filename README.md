@@ -26,6 +26,8 @@ remain in the panel until corrected and do not change the XML.
 Node configuration can supply labeled value choices, including restrictive
 category selects or advisory suggestions. Existing unlisted values remain
 intact and are clearly marked. See [value configuration](src/jigsaw/readme.md#labeled-values-and-restrictions).
+It can also provide schema-checked XML insertion templates for new elements;
+see [insertion templates](src/jigsaw/readme.md#insertion-templates).
 Configured element and attribute help expands inline in context menus; attribute
 help is also available beside full-width fields in the Attributes panel.
 Raw attribute output and provably built-in attribute-template dispatch are

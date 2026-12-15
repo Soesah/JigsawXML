@@ -198,6 +198,38 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors.filter(error => error.phase !== 'edit'))).toEqual([]);
     });
 
+    test('inserts and splits ingredients using the configured template with atomic history', async ({ localPage: page }) => {
+      await mount(page);
+      const ingredients = page.locator('.jigsaw-content li.ingredient');
+      const onion = ingredients.nth(1).locator('.name[contenteditable="true"]');
+      await selectText(onion, 2, 2);
+      await page.keyboard.press('Enter');
+      await expect(ingredients).toHaveCount(4);
+      const splitName = ingredients.nth(2).locator('.name[contenteditable="true"]');
+      await expect(splitName).toHaveText('ion');
+      await expect(splitName).toBeFocused();
+      expect(await save(page)).toContain('<ingredient><name>ion</name><amount/></ingredient>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(ingredients).toHaveCount(3);
+      expect(await save(page)).toContain('<ingredient><name>Onion</name><amount>1</amount></ingredient>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(ingredients).toHaveCount(4);
+      expect(await save(page)).toContain('<ingredient><name>ion</name><amount/></ingredient>');
+
+      await selectText(ingredients.first().locator('.name[contenteditable="true"]'), 0, 0);
+      await page.locator('[data-action="insert"] summary').click();
+      await page.getByRole('button', { name: 'Ingredient (Ingredients)', exact: true }).click();
+      await expect(ingredients).toHaveCount(5);
+      const insertedName = ingredients.last().locator('.name[contenteditable="true"]');
+      await expect(insertedName).toBeFocused();
+      await page.keyboard.insertText('Salt');
+      expect(await save(page)).toContain('<ingredient><name>Salt</name><amount/></ingredient>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<ingredient><name/><amount/></ingredient>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(ingredients).toHaveCount(4);
+    });
+
     test('defers host-derived updates until synthetic composition completes', async ({ localPage: page }) => {
       await mount(page);
       await page.locator('jigsaw-xml').evaluate(element => {

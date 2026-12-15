@@ -29,6 +29,88 @@ const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 const model = (xml: string) => new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd));
 
 describe('Jigsaw editor regressions', () => {
+  it('inserts a configured template with required defaults as one undoable edit and focuses its first field', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="item" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="name"/><xs:element ref="amount" minOccurs="0"/></xs:sequence>
+        <xs:attribute name="code" type="xs:integer" use="required"/></xs:complexType></xs:element>
+      <xs:element name="name" type="xs:string"/><xs:element name="amount" type="xs:string"/>
+    </xs:schema>`;
+    const xml = '<list><item code="1"><name>old</name></item></list>';
+    const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration([
+      { node: 'item', name: 'Item', insertTemplate: ['<item code="2">', '<amount>3</amount></item>'] },
+    ]) });
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    expect(editor.getInsertableNames(doc.root)).toContain('item');
+    expect(editor.insertChild(doc.root, 'item')).toBe(true);
+    const inserted = doc.root.elementChildNodes[1];
+    expect(inserted.elementChildNodes.map(child => child.name)).toEqual(['name', 'amount']);
+    expect(changed).toHaveBeenLastCalledWith({ name: 'changedDocument', data: { id: inserted.firstElementChild.uuid, offset: 0 } });
+    const serialized = new XMLSerializer().serializeToString(doc.getXML());
+    expect(serialized).toContain('<item code="2"><name/><amount>3</amount></item>');
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(xml);
+    editor.redo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(serialized);
+  });
+
+  it('warns about an invalid template and falls back to normal insertion', () => {
+    const doc = model('<doc><p>hello</p></doc>');
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration([
+      { node: 'p', name: 'Paragraph', insertTemplate: '<wrong/>' },
+    ]) });
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(editor.insertChild(doc.root, 'p')).toBe(true);
+      expect(warning).toHaveBeenCalledTimes(1);
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('Normal insertion will be used'));
+      expect(new XMLSerializer().serializeToString(doc.getXML())).toBe('<doc><p>hello</p><p/></doc>');
+    } finally { warning.mockRestore(); }
+  });
+
+  it('uses templates for required descendants created during a schema-aware insertion', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="root"><xs:complexType><xs:sequence><xs:element ref="list" minOccurs="0"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="item"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="name"/></xs:sequence>
+        <xs:attribute name="code" type="xs:integer" use="required"/></xs:complexType></xs:element>
+      <xs:element name="name" type="xs:string"/>
+    </xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<root/>'), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration([
+      { node: 'item', name: 'Item', insertTemplate: '<item code="7"><name/></item>' },
+    ]) });
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    expect(editor.insertChild(doc.root, 'list')).toBe(true);
+    const name = doc.root.firstElementChild.firstElementChild.firstElementChild;
+    expect(changed).toHaveBeenLastCalledWith({ name: 'changedDocument', data: { id: name.uuid, offset: 0 } });
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe('<root><list><item code="7"><name/></item></list></root>');
+  });
+
+  it('inserts a namespaced template using its expanded name', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test" elementFormDefault="qualified">
+      <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="t:item" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="t:name"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="name" type="xs:string"/>
+    </xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<t:list xmlns:t="urn:test"><t:item><t:name>old</t:name></t:item></t:list>'),
+      parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration([
+      { node: 'item', namespaceURI: 'urn:test', name: 'Item', insertTemplate: '<x:item xmlns:x="urn:test"><x:name>new</x:name></x:item>' },
+    ]) });
+    expect(editor.insertChild(doc.root, 'item')).toBe(true);
+    const inserted = doc.getXML().documentElement.lastElementChild!;
+    expect([inserted.localName, inserted.namespaceURI, inserted.firstElementChild?.localName,
+      inserted.firstElementChild?.namespaceURI, inserted.textContent]).toEqual(['item', 'urn:test', 'name', 'urn:test', 'new']);
+  });
+
   it('leaves composition keys and shifted browser formatting shortcuts untouched', () => {
     const doc = model('<doc><p>hello</p></doc>');
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
@@ -764,6 +846,7 @@ describe('Jigsaw editor regressions', () => {
     expect(first.elementChildNodes.map((child) => child.name)).toEqual(['name', 'amount', 'remark']);
     expect(first.elementChildNodes[1].firstChild).toEqual(expect.objectContaining({ value: '1 kg' }));
     expect(second.firstElementChild.childNodes.map((child) => child instanceof ComplexText ? child.value : '').join('')).toBe(after);
+    expect(second.elementChildNodes.map((child) => child.name)).toEqual(['name', 'amount']);
     expect(third.firstElementChild.firstChild).toEqual(expect.objectContaining({ value: 'Onion' }));
     expect(changed).toHaveBeenCalledWith({ name: 'changedDocument', data: { id: second.firstElementChild.uuid, offset: 0 } });
     editor.undo();

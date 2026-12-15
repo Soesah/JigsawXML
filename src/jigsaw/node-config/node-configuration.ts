@@ -17,6 +17,7 @@ export interface NodeConfig extends ValueConfiguration {
   name: string;
   help?: string;
   namespaceURI?: string | null;
+  insertTemplate?: string | string[];
   attributes?: AttributeConfig[];
 }
 
@@ -165,6 +166,14 @@ export class NodeConfiguration {
   public getMapping(role: TextEditorRole): ElementMapping | undefined { return this.mappings[role]; }
 
   public getMappedRoles(): TextEditorRole[] { return Object.keys(this.mappings) as TextEditorRole[]; }
+
+  public getInsertTemplate(name: string, namespaceURI: string | null): unknown {
+    return this.matchingNodes(name, namespaceURI).find(entry => entry.insertTemplate !== undefined)?.insertTemplate;
+  }
+
+  public getInsertTemplateEntries(): NodeConfig[] {
+    return this.config.filter(entry => entry.insertTemplate !== undefined);
+  }
 
   public canSplitItem(container: ElementMapping, item: ElementMapping, content: ElementMapping): boolean {
     const matches = (left: ElementMapping, right: ElementMapping) =>

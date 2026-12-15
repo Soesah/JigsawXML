@@ -165,6 +165,34 @@ at the same specificity are rejected. Legacy label arrays still work.
 TypeScript exports `EditorConfiguration`, `NodeConfig`, `AttributeConfig`,
 `ValueChoice` and `ValueConfiguration` from the package.
 
+### Insertion templates
+
+A node entry may provide `insertTemplate` as one XML string or an array of
+strings concatenated without separators:
+
+```json
+{ "node": "ingredient", "name": "Ingredient",
+  "insertTemplate": ["<ingredient>", "<name/><amount/></ingredient>"] }
+```
+
+The fragment must have exactly one root matching the inserted element's local
+name and namespace URI. Declare namespaces on the root when needed; prefixes
+need not match the document. XML document types, entity declarations and reserved
+editor IDs are rejected. The supported XSD rules and configured value choices
+are checked; unambiguous missing required children are created as in normal
+insertion. Unsupported, ambiguous or invalid templates produce a console
+configuration warning and fall back to ordinary insertion. Completion is
+bounded and does not synthesize required attributes or choose between ambiguous
+schema alternatives.
+
+Templates apply to newly created elements, including required descendants and
+configured `splitItems`, not to existing, moved, wrapped or pasted content.
+For a split item, the template must have exactly one matching direct content
+child; split text is appended to that child's defaults. If it cannot be
+combined safely, the split is refused. Insertion and its defaults are one
+undoable change. Focus moves to the first text-editable template element.
+The demo creates an empty `amount` alongside `name` for new ingredients.
+
 The `config` property can contain the original array of node labels. To opt in
 to text-editor controls, use an object containing that array as `nodes` and a
 `mappings` object. Each mapping names an XSD element by **local name** and,

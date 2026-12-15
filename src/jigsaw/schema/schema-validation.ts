@@ -17,6 +17,12 @@ export function validateDocument(document: Document, schema: SchemaDocument): vo
     throw new Error(`Invalid document root '${root?.nodeName ?? ''}'`);
   }
 
+  validateElement(root, schema);
+}
+
+/** Validates an element subtree against its declaration in the supported XSD subset. */
+export function validateElement(root: Element, schema: SchemaDocument): void {
+  if (schema.validationIssues.length) throw new Error(schema.validationIssues[0]);
   const validate = (node: Element, definition: SchemaElement): void => {
     for (const attribute of definition.attributes) {
       if (attribute.unsupportedReason && !attribute.simpleType) {

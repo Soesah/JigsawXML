@@ -81,7 +81,7 @@ export class ComplexDocument {
     return document;
   }
 
-  private parseComplexNode(
+  public parseComplexNode(
     node: Element,
     parent: ComplexNode | null = null,
     childIndex: number,

@@ -62,7 +62,8 @@
   },
   {
     "node": "ingredient",
-    "name": "Ingredient"
+    "name": "Ingredient",
+    "insertTemplate": "<ingredient><name/><amount/></ingredient>"
   },
   {
     "node": "amount",

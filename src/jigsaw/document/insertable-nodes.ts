@@ -8,12 +8,15 @@ import {
   SchemaContentTypes,
 } from '../schema/definition/schema-complex-type';
 
+type ChildFactory = (name: string, parent: ComplexNode, ancestors: string[], namespaceURI: string | null) => ComplexNode | null;
+
 export function createInsertableNode(
   schema: SchemaDocument,
   name: string,
   parent: ComplexNode,
   ancestors: string[] = [],
   namespaceURI: string | null = null,
+  createChild?: ChildFactory,
 ): ComplexNode | null {
   const definition = schema.elements.find((element) => element.name === name && element.namespaceURI === namespaceURI);
   const key = `${namespaceURI ?? ''}|${name}`;
@@ -35,7 +38,9 @@ export function createInsertableNode(
     const result: ComplexNode[] = [];
     for (let i = 0; i < item.min; i++) {
       if (isSchemaElementOccurance(item)) {
-        const child = createInsertableNode(schema, item.name, node, [...ancestors, key], item.namespaceURI ?? null);
+        const child = createChild
+          ? createChild(item.name, node, [...ancestors, key], item.namespaceURI ?? null)
+          : createInsertableNode(schema, item.name, node, [...ancestors, key], item.namespaceURI ?? null);
         if (!child) return null;
         result.push(child);
       } else if (item.type === SchemaContentTypes.Sequence) {
