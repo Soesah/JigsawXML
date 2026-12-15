@@ -262,15 +262,15 @@ structure. The [recipe](../../demo/recipe/config.json) and
 | `code` | Inline code formatting, distinct from `codeBlock`. |
 | `superscript` | Inline superscript formatting. |
 | `subscript` | Inline subscript formatting. |
-| `paragraph` | Basic body block; selects a unique preferred required-choice branch, supports list removal and section/list Enter behavior. It is not a block-style selector option. |
-| `heading1` | Level-one block-style conversion. |
-| `heading2` | Level-two block-style conversion; not automatically a section heading. |
-| `heading3` | Level-three block-style conversion. |
-| `heading4` | Level-four block-style conversion. |
-| `heading5` | Level-five block-style conversion. |
-| `heading6` | Level-six block-style conversion. |
-| `blockquote` | Block-quote conversion. |
-| `codeBlock` | Preformatted block conversion; Enter inserts a newline for a string-valued mapped block. Its XSL/CSS must preserve whitespace. |
+| `paragraph` | Basic body block; selects a unique preferred required-choice branch and supports list removal and section/list Enter behavior. |
+| `heading1` | Designates a level-one heading block. |
+| `heading2` | Designates a level-two heading block; not automatically a section heading. |
+| `heading3` | Designates a level-three heading block. |
+| `heading4` | Designates a level-four heading block. |
+| `heading5` | Designates a level-five heading block. |
+| `heading6` | Designates a level-six heading block. |
+| `blockquote` | Designates a block quote. |
+| `codeBlock` | Preformatted block; Enter inserts a newline for a string-valued mapped block. Its XSL/CSS must preserve whitespace. |
 | `bulletList` | Bulleted-list conversion and `- ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
 | `orderedList` | Numbered-list conversion and `1. ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
 | `listItem` | Content element within configured lists; supports item splitting and, with `paragraph`, exiting a list from its final empty item. |
@@ -303,14 +303,17 @@ text and nested markup. Removal is refused if the wrapper has attributes or XML
 metadata, or if the resulting document violates the schema. Typing and plain-text paste across
 inline nodes use their shared editable block. Unsafe selections and unwrapping
 elements with attributes are rejected rather than losing XML. Selections across
-separate blocks without a shared editable mapping remain unsupported. Block
-controls convert a compatible selected block or wrap it as one list item when the schema permits.
+separate blocks without a shared editable mapping remain unsupported. Selecting
+all text in an editable block and inserting a compatible text block or configured
+list replaces that block, preserving its inline content and XML metadata. The
+new list contains one item. The editor refuses replacements that would discard
+attributes, ignore an insertion template, or violate the schema. Partial
+selections retain ordinary insertion behavior.
 Clicking the active list button converts its items to paragraph-role elements,
 preserving item order and inline content. List and item attributes prevent this
 conversion, as do incompatible paragraph or parent schemas. The `paragraph` role
 also resolves a required choice when exactly one viable branch contains it;
-other ambiguous choices remain unavailable. Paragraph is not a block-style
-selector option, and the selector is omitted when no other block roles exist.
+other ambiguous choices remain unavailable.
 Enter in a final empty list item exits the list into a paragraph when the schema
 permits; other list items split normally. An unsafe exit is refused without
 discarding XML metadata or changing the document.

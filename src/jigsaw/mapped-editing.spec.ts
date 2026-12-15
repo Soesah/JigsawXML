@@ -1285,6 +1285,85 @@ it('converts mapped blocks only when schema and attributes can be preserved', ()
   expect(xml(withAttribute)).toContain('xml:lang="nl"');
 });
 
+describe('inserting over a fully selected block', () => {
+  const blockSchema = (max = '1') => `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="${max}">
+      <xs:element ref="p"/><xs:element ref="h"/><xs:element ref="plain"/><xs:element ref="ul"/>
+    </xs:choice></xs:complexType></xs:element>
+    <xs:complexType name="text" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="b"/></xs:choice>
+      <xs:attribute name="id" type="xs:string"/></xs:complexType>
+    <xs:element name="p" type="text"/><xs:element name="h" type="text"/>
+    <xs:element name="plain" type="xs:string"/><xs:element name="b" type="xs:string"/>
+    <xs:element name="ul"><xs:complexType><xs:sequence><xs:element ref="li" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="li" type="text"/>
+  </xs:schema>`;
+  const mappings = { nodes: [
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] }, { node: 'h', name: 'Heading', roles: ['heading1'] },
+    { node: 'ul', name: 'List', roles: ['bulletList'] }, { node: 'li', name: 'Item', roles: ['listItem'] },
+  ] };
+
+  it.each([['h', '<h>A<b>bold</b>C</h>'], ['ul', '<ul><li>A<b>bold</b>C</li></ul>']])(
+    'replaces a selected block with %s even when insertion exceeds the schema maximum', (name, expected) => {
+      const original = '<doc><p>A<b>bold</b>C</p></doc>';
+      const editor = makeEditor(original, blockSchema(), mappings);
+      const paragraph = editor.document.root.firstElementChild;
+      const element = select(paragraph, 'A<b>bold</b>C', 0, 1);
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      expect(editor.getInsertableNames(editor.document.root)).toContain(name);
+      expect(editor.insertChild(editor.document.root, name)).toBe(true);
+      expect(xml(editor)).toBe(`<doc>${expected}</doc>`);
+      editor.undo();
+      expect(xml(editor)).toBe(original);
+      editor.redo();
+      expect(xml(editor)).toBe(`<doc>${expected}</doc>`);
+    });
+
+  it('preserves CDATA and comments when replacing the whole block', () => {
+    const original = '<doc><p><![CDATA[hello]]><!--note--></p></doc>';
+    const editor = makeEditor(original, blockSchema(), mappings);
+    select(editor.document.root.firstElementChild, 'hello', 0, 5);
+    expect(editor.insertChild(editor.document.root, 'h')).toBe(true);
+    expect(xml(editor)).toBe('<doc><h><![CDATA[hello]]><!--note--></h></doc>');
+    editor.undo();
+    expect(xml(editor)).toBe(original);
+  });
+
+  it.each([
+    ['<doc><p id="keep">Hello</p></doc>', 'Hello', 'h'],
+    ['<doc><p>A<b>bold</b>C</p></doc>', 'A<b>bold</b>C', 'plain'],
+    ['<doc><p>Hello</p></doc>', 'Changed', 'h'],
+  ])('refuses unsafe replacement without deleting content', (original, html, name) => {
+    const editor = makeEditor(original, blockSchema('unbounded'), mappings);
+    const element = select(editor.document.root.firstElementChild, html, 0, 1);
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    const errors = jest.fn();
+    editor.on('editError', errors);
+    expect(editor.insertChild(editor.document.root, name)).toBe(false);
+    expect(errors).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.stringContaining('cannot be replaced') }));
+    expect(xml(editor)).toBe(original);
+  });
+
+  it('retains ordinary insertion for a partially selected block', () => {
+    const editor = makeEditor('<doc><p>Hello</p></doc>', blockSchema('unbounded'), mappings);
+    select(editor.document.root.firstElementChild, 'Hello', 0, 2);
+    expect(editor.insertChild(editor.document.root, 'h')).toBe(true);
+    expect(xml(editor)).toBe('<doc><p>Hello</p><h/></doc>');
+  });
+
+  it('refuses to silently discard a destination insertion template', () => {
+    const configured = { nodes: [...mappings.nodes, { node: 'h', name: 'Template', insertTemplate: '<h>Default</h>' }] };
+    const original = '<doc><p>Hello</p></doc>';
+    const editor = makeEditor(original, blockSchema('unbounded'), configured);
+    select(editor.document.root.firstElementChild, 'Hello', 0, 5);
+    expect(editor.insertChild(editor.document.root, 'h')).toBe(false);
+    expect(xml(editor)).toBe(original);
+  });
+});
+
 it('preserves namespace-qualified names in mapped inline edits', () => {
   const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:test" targetNamespace="urn:test">
     <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="t:p"/></xs:sequence></xs:complexType></xs:element>

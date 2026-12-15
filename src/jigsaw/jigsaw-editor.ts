@@ -62,6 +62,14 @@ interface UnlistPlan {
   focus: ComplexNode;
 }
 
+interface BlockReplacementPlan {
+  parent: ComplexNode;
+  current: ComplexNode;
+  replacement: ComplexNode;
+  content: ComplexNode;
+}
+interface SelectedBlock { node: ComplexNode; mapped: boolean }
+
 export type SectionAction = 'indentSection' | 'outdentSection';
 export type SectionFailure = 'context' | 'boundary' | 'schema';
 interface SectionMovePlan {
@@ -674,8 +682,9 @@ export class JigsawEditor extends EventEmitter {
     return plan && !this.valueTreeError(plan.parent, plan.children) ? plan : null;
   }
 
-  private matchesRenderedModel(model: ComplexNode, dom: Element): boolean {
-    if (model.hasXMLMetadata) return false;
+  // Whole-block replacement moves metadata unchanged; text edits cannot map its boundaries.
+  private matchesRenderedModel(model: ComplexNode, dom: Element, preserveMetadata = false): boolean {
+    if (!preserveMetadata && model.hasXMLMetadata) return false;
     const modelParts: Array<string | ComplexNode> = [];
     const domParts: Array<string | Element> = [];
     const append = <T>(parts: Array<string | T>, value: string | T) => {
@@ -696,7 +705,7 @@ export class JigsawEditor extends EventEmitter {
       const rendered = domParts[index];
       if (typeof part === 'string') return typeof rendered === 'string' && part === rendered;
       return rendered instanceof Element && rendered.getAttribute('data-editor-node-id') === part.uuid &&
-        this.matchesRenderedModel(part, rendered);
+        this.matchesRenderedModel(part, rendered, preserveMetadata);
     });
   }
 
@@ -998,17 +1007,22 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
-  private blockPlan(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode, children?: ComplexNodes[]): {
-    parent: ComplexNode; current: ComplexNode; replacement: ComplexNode; content: ComplexNode;
-  } | null {
+  private blockPlan(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode,
+    children?: ComplexNodes[]): BlockReplacementPlan | null {
     const mapping = this.nodeConfig.getMapping(role);
     const current = this.blockContext(context);
-    if (!mapping || !current?.parentNode || current.attributes.length || this.composing) return null;
+    if (!mapping || !current || (current.schema.name === mapping.name && current.namespaceURI === mapping.namespaceURI)) return null;
+    return this.blockReplacementPlan(mapping, current, role === 'bulletList' || role === 'orderedList', children);
+  }
+
+  private blockReplacementPlan(mapping: ElementMapping, current: ComplexNode, list: boolean,
+    children?: ComplexNodes[]): BlockReplacementPlan | null {
+    if (!current.parentNode || current.attributes.length || this.composing || this.runningHooks) return null;
     const parent = current.parentNode;
     const replacement = this.mappedNode(mapping, parent, current);
-    if (!replacement || (replacement.schema === current.schema && replacement.namespaceURI === current.namespaceURI)) return null;
+    if (!replacement) return null;
     let content = replacement;
-    if (role === 'bulletList' || role === 'orderedList') {
+    if (list) {
       const itemMapping = this.nodeConfig.getMapping('listItem');
       if (!itemMapping) return null;
       const item = this.mappedNode(itemMapping, replacement, current);
@@ -1137,6 +1151,7 @@ export class JigsawEditor extends EventEmitter {
     const current = this.liveNode(parent);
     if (!current) return [];
     parent = current;
+    const selected = this.selectedBlock(parent);
     const available = this.document.schema.childElements(parent.schema);
     return available
       .filter((schema) => {
@@ -1147,7 +1162,9 @@ export class JigsawEditor extends EventEmitter {
           return !!this.prepareImageInsertion(parent);
         }
         const child = this.createInsertionNode(parent, schema.name, schema.namespaceURI);
-        return child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null;
+        if (child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null) return true;
+        const plan = selected?.mapped && this.insertionReplacement(parent, schema, selected.node);
+        return !!plan && this.validReplacement(plan);
       })
       .map((schema) => schema.name);
   }
@@ -1223,16 +1240,97 @@ export class JigsawEditor extends EventEmitter {
     return offset < this.textValue(node).length - offset ? index : index + 1;
   }
 
+  private selectedBlock(parent: ComplexNode): SelectedBlock | null {
+    const selection = document.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    let element = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)
+      ?.closest<HTMLElement>('[data-editor-node-id]');
+    while (element) {
+      const id = element.getAttribute('data-editor-node-id');
+      const node = id ? this.document.root.getComplexNode(id) : null;
+      if (node?.parentNode === parent) {
+        if (element.getAttribute('contenteditable') !== 'true' || !element.contains(range.endContainer)) return null;
+        const prefix = range.cloneRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        const text = element.textContent ?? '';
+        return text.length > 0 && prefix.toString().length === 0 && range.toString() === text
+          ? { node, mapped: this.matchesRenderedModel(node, element, true) } : null;
+      }
+      element = element.parentElement?.closest<HTMLElement>('[data-editor-node-id]') ?? null;
+    }
+    return null;
+  }
+
+  private insertionReplacement(parent: ComplexNode, schema: SchemaElement, selected: ComplexNode): BlockReplacementPlan | null {
+    const mapping = { name: schema.name, namespaceURI: schema.namespaceURI };
+    const list = (['bulletList', 'orderedList'] as const).some(role => {
+      const roleMapping = this.nodeConfig.getMapping(role);
+      return roleMapping?.name === mapping.name && roleMapping.namespaceURI === mapping.namespaceURI;
+    });
+    if ((!list && schema.valueType !== SchemaType.String && !schema.complexType?.mixed) ||
+        this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined ||
+        selected.parentNode !== parent) return null;
+    return this.blockReplacementPlan(mapping, selected, list);
+  }
+
+  private stageReplacement(root: ComplexNode, plan: BlockReplacementPlan): void {
+    const parent = root.getComplexNode(plan.parent.uuid)!;
+    const replacement = this.cloneNode(plan.replacement, parent);
+    const content = plan.content === plan.replacement ? replacement : replacement.firstElementChild;
+    content.uuid = plan.current.uuid;
+    const siblings = [...parent.childNodes];
+    siblings[plan.current.index] = replacement;
+    parent.setChildNodes(siblings);
+  }
+
+  private validReplacement(plan: BlockReplacementPlan): boolean {
+    const root = this.cloneNode(this.document.root, null);
+    this.stageReplacement(root, plan);
+    return this.validStagedRoot(root);
+  }
+
   public insertChild(parent: ComplexNode, name: string): boolean {
     this.hookFailure = false;
+    const refuse = () => {
+      this.emit('editError', 'Insertion is no longer allowed in this context.');
+      return false;
+    };
     const current = this.liveNode(parent);
-    if (!current) return false;
+    if (!current) return refuse();
     parent = current;
-    if (!this.getInsertableNames(parent).includes(name)) return false;
+    if (!this.getInsertableNames(parent).includes(name)) return refuse();
     const schema = this.document.schema.childElements(parent.schema).find((element) => element.name === name)!;
+    const selected = this.selectedBlock(parent);
+    const list = !!selected && (['bulletList', 'orderedList'] as const).some(role => {
+      const mapping = this.nodeConfig?.getMapping(role);
+      return mapping?.name === schema.name && mapping.namespaceURI === schema.namespaceURI;
+    });
+    if (selected && (list || schema.valueType === SchemaType.String || schema.complexType?.mixed)) {
+      const plan = selected.mapped && this.insertionReplacement(parent, schema, selected.node);
+      if (!plan || !this.validReplacement(plan)) {
+        this.emit('editError', 'The selected block cannot be replaced without losing content or violating the schema.');
+        return false;
+      }
+      const derived = this.structuralChangeHooks(root => this.stageReplacement(root, plan));
+      if (!derived) return false;
+      this.recordHistory(this.snapshot());
+      plan.content.uuid = plan.current.uuid;
+      plan.content.setChildNodes(plan.current.childNodes);
+      if (plan.content !== plan.replacement) plan.replacement.setChildNodes([plan.content]);
+      const siblings = [...parent.childNodes];
+      siblings[plan.current.index] = plan.replacement;
+      parent.setChildNodes(siblings);
+      this.applyChangeHooks(derived);
+      this.emit('editError', null);
+      this.emit('changedDocument', { id: plan.content.uuid, offset: 0, selectionEnd: this.textValue(plan.content).length });
+      this.emit('changedFocus', plan.content);
+      return true;
+    }
     const child = this.createInsertionNode(parent, name, schema.namespaceURI);
     const index = child && insertionIndex(parent, child, this.preferredInsertionIndex(parent, this.captureSelection()));
-    if (!child || index === null) return false;
+    if (!child || index === null) return refuse();
     const children = [...parent.childNodes];
     children.splice(index, 0, child);
     const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(parent.uuid)!, children));
@@ -1240,6 +1338,7 @@ export class JigsawEditor extends EventEmitter {
     this.recordHistory(this.snapshot());
     parent.setChildNodes(children);
     this.applyChangeHooks(derived);
+    this.emit('editError', null);
     const templateFocus = (node: ComplexNode): ComplexNode | undefined =>
       this.templateElement(node.schema) ? firstEditableTemplateNode(node)
         : node.elementChildNodes.map(templateFocus).find(target => target !== undefined);

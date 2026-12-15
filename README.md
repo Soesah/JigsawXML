@@ -27,7 +27,9 @@ Configured sections support schema-checked indent/outdent, heading-to-paragraph
 splitting, and creating a sibling section from a final empty paragraph. The
 article schema allows nested sections only after their parent's body blocks.
 The toolbar's Insert menu lists schema-valid additions for the current element
-and its ancestors, and is hidden when none are available.
+and its ancestors, and is hidden when none are available. With an entire block
+selected, inserting a compatible text block or list replaces it without dropping
+its content, subject to schema and metadata checks.
 The Delete menu lists only removable elements in that same context. Toolbar,
 breadcrumb and right-click deletion actions respect required nodes and minimum
 occurrences, and are checked again when invoked.

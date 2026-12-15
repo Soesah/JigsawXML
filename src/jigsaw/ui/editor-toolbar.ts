@@ -1,6 +1,6 @@
 import { JigsawEditor, SectionAction, SectionFailure } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
-import { blockRoles, inlineRoles, BlockRole, InlineRole, TextEditorRole } from '../node-config/node-configuration';
+import { inlineRoles, BlockRole, InlineRole, TextEditorRole } from '../node-config/node-configuration';
 import { SchemaAttributeUse } from '../schema/definition/schema-definition';
 import { attributePanelTargets } from './attribute-targets';
 import { button, createIcon, node, positionMenu, submenu } from './control-dom';
@@ -80,24 +80,6 @@ export class EditorToolbar extends HTMLElement {
     if (formatting.childElementCount) this.toolbar.append(formatting);
     const blocks = node('div', undefined, 'jigsaw-toolbar-group');
     blocks.dataset.group = 'blocks';
-    const availableBlocks = blockRoles.filter(role => role !== 'paragraph' && canCreateMappedNode(role));
-    if (availableBlocks.length) {
-      const select = node('select');
-      select.dataset.action = 'block-style';
-      select.setAttribute('aria-label', this.label("blockStyle"));
-      const placeholder = node('option', this.label("blockStyle"));
-      placeholder.value = '';
-      select.append(placeholder);
-      for (const role of availableBlocks) {
-        const option = node('option', this.roleLabel(role));
-        option.value = role; option.dataset.block = role; select.append(option);
-      }
-      select.addEventListener('change', () => {
-        if (select.value) this.action({ type: 'block', role: select.value as BlockRole });
-        select.value = '';
-      });
-      blocks.append(select);
-    }
     for (const role of ['bulletList', 'orderedList'] as const) {
       if (!canCreateMappedNode(role) || !canCreateMappedNode('listItem')) continue;
       const control = button(this.roleLabel(role), () => this.action({ type: 'block', role }), true, role);
@@ -337,12 +319,6 @@ export class EditorToolbar extends HTMLElement {
       attributes.disabled = attributes.getAttribute('aria-expanded') !== 'true' &&
         !attributePanelTargets(editor, context).length;
     }
-    const options = this.toolbar.querySelectorAll<HTMLOptionElement>('[data-block]');
-    options.forEach((option) => {
-      option.disabled = !editor.canConvertBlock(option.value as BlockRole, context);
-    });
-    const select = this.toolbar.querySelector<HTMLSelectElement>('[data-action="block-style"]');
-    if (select) select.hidden = !Array.from(options).some((option) => !option.disabled);
     this.toolbar.querySelectorAll<HTMLButtonElement>('[data-list]').forEach((control) => {
       const role = control.dataset.list as 'bulletList' | 'orderedList';
       control.disabled = !editor.canConvertBlock(role, context);

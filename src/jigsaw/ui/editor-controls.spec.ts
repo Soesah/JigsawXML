@@ -435,7 +435,6 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
     .find((button) => button.textContent?.includes('Add: p'))!;
   insert.click();
   expect(editor.insertChild).toHaveBeenCalledWith(editor.document.root, 'p');
-  expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer allowed'));
   controls.dispose();
 });
 
@@ -767,7 +766,7 @@ it('refuses an ancestor action whose target is no longer live', () => {
   controls.dispose();
 });
 
-it('hides unusable mappings and block styles until a conversion is available', () => {
+it('omits the block selector while keeping eligible formatting controls', () => {
   const { editor, controls, documentModel } = setup();
   editor.nodeConfig = new NodeConfiguration({ nodes: [
     { node: 'p', name: 'P', roles: ['bold', 'paragraph', 'heading1', 'bulletList'] },
@@ -787,14 +786,9 @@ it('hides unusable mappings and block styles until a conversion is available', (
   expect(toolbar.querySelector('[data-block="heading2"]')).toBeNull();
   expect(toolbar.querySelector('[data-block="paragraph"]')).toBeNull();
   expect(toolbar.querySelector('[data-list]')).toBeNull();
-  const select = toolbar.querySelector<HTMLSelectElement>('[data-action="block-style"]')!;
-  const group = toolbar.querySelector<HTMLElement>('[data-group="blocks"]')!;
-  expect(select.hidden).toBe(true);
-  expect(group.hidden).toBe(true);
+  expect(toolbar.querySelector('[data-action="block-style"]')).toBeNull();
   toolbar.update(editor, documentModel.root.firstElementChild);
-  expect(select.hidden).toBe(false);
-  expect(group.hidden).toBe(false);
-  expect(toolbar.querySelector<HTMLOptionElement>('[data-block="heading1"]')?.disabled).toBe(false);
+  expect(toolbar.querySelector('[data-action="block-style"]')).toBeNull();
   controls.dispose();
 });
 
@@ -836,7 +830,6 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   add.click();
   expect(menu.open).toBe(false);
   expect(editor.insertChild).toHaveBeenCalledWith(documentModel.root, 'p');
-  expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer allowed'));
   editor.getInsertableNames.mockReturnValue([]);
   controls.update();
   expect(menu.hidden).toBe(true);
@@ -1127,7 +1120,6 @@ it('restores document selection before revalidated context menu actions', () => 
     .find((button) => button.textContent?.includes('Add: p'))!;
   add.click();
   expect(editor.insertChild).toHaveBeenCalledWith(editor.document.root, 'p');
-  expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('no longer allowed'));
   expect(document.getSelection()?.toString()).toBe('ell');
   controls.dispose();
 });

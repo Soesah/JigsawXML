@@ -1,5 +1,56 @@
 import { expect, test } from '@playwright/test';
 
+test('replaces a fully selected block through the insertion menu', async ({ page }) => {
+  await page.goto('/article/article-demo.html');
+  const editor = page.locator('jigsaw-xml');
+  await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');
+  await editor.evaluate(async element => {
+    const component = element as HTMLElement & { xml: string };
+    const ready = new Promise<void>(resolve => component.addEventListener('ready', () => resolve(), { once: true }));
+    component.xml = '<article><title>Test</title><section><heading>Title</heading><paragraph>Hello <bold>world</bold></paragraph></section></article>';
+    await ready;
+  });
+  const paragraph = page.locator('.jigsaw-content .section > p');
+  await expect(paragraph).toHaveText('Hello world');
+  await expect(page.locator('[data-action="block-style"]')).toHaveCount(0);
+  const selectParagraph = async (all: boolean) => {
+    await paragraph.evaluate((element, full) => {
+      (element as HTMLElement).focus();
+      const range = document.createRange();
+      if (full) range.selectNodeContents(element);
+      else { range.setStart(element.firstChild!, 0); range.setEnd(element.firstChild!, 2); }
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    }, all);
+  };
+  const insert = page.locator('details[data-action="insert"]');
+  await selectParagraph(true);
+  await insert.locator('summary').click();
+  await insert.getByRole('button', { name: 'Bulleted list (Section)', exact: true }).click();
+  const item = page.locator('.jigsaw-content .section > ul > li');
+  await expect(item).toHaveText('Hello world');
+  await expect(item.locator('strong')).toHaveText('world');
+  await expect(item).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('Hello world');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<ul><li>Hello <bold>world<\/bold><\/li><\/ul>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraph).toHaveText('Hello world');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(item).toHaveText('Hello world');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await selectParagraph(true);
+  await insert.locator('summary').click();
+  await insert.getByRole('button', { name: 'Code block (Section)', exact: true }).click();
+  await expect(page.locator('.jigsaw-edit-notification')).toContainText('cannot be replaced');
+  await expect(paragraph.locator('strong')).toHaveText('world');
+  await selectParagraph(false);
+  await insert.locator('summary').click();
+  await insert.getByRole('button', { name: 'Code block (Section)', exact: true }).click();
+  await expect(paragraph).toHaveText('Hello world');
+  await expect(page.locator('.jigsaw-content .section > pre')).toHaveCount(1);
+});
+
 test('inserts a paragraph near the caret without splitting existing content', async ({ page }) => {
   await page.route('https://via.placeholder.com/**', route =>
     route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
@@ -731,8 +782,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.goto('/article/article-demo.html');
     test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
       'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
-    await expect(page.locator('[data-action="block-style"] option[value="codeBlock"]')).toHaveCount(1);
-    await expect(page.locator('[data-action="block-style"] option[value="paragraph"]')).toHaveCount(0);
+    await expect(page.locator('[data-action="block-style"]')).toHaveCount(0);
     await page.locator('.jigsaw-content h1').click();
     const insert = page.locator('details[data-action="insert"]');
     await insert.locator('summary').click();

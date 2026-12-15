@@ -383,7 +383,7 @@ export class EditorControls {
       const error = this.editor.editTable(action.action, target);
       if (error) this.editor.emit('editError', this.label(tableFailureKey[error]));
     } else if (action.type === 'insert') {
-      if (!this.editor.insertChild(target, action.name) && !this.editor.changeHookFailed) this.editor.emit('editError', 'Insertion is no longer allowed in this context.');
+      this.editor.insertChild(target, action.name);
     } else if (!this.editor.removeNode(target) && !this.editor.changeHookFailed) {
       this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
     }
