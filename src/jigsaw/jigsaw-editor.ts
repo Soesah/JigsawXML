@@ -435,6 +435,7 @@ export class JigsawEditor extends EventEmitter {
     this.applyChangeHooks(derived.changes);
     this.emit('editError', null);
     if (derived.changes.length) this.emit('changedDocument', selection ?? { id, offset: 0 });
+    else this.emit('changedContent', null);
   }
 
   public handleBeforeInput(evt: InputEvent) {

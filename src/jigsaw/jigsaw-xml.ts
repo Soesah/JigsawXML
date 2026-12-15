@@ -12,7 +12,9 @@ import { installEditableNavigation } from './ui/editable-navigation';
 
 let nextPlaceholderId = 0;
 
-export interface JigsawSaveDetail { xml: string }
+export interface JigsawSaveDetail { xml: string; revision: number }
+export interface JigsawChangeDetail { xml: string; revision: number; dirty: boolean }
+export interface JigsawDirtyChangeDetail { dirty: boolean; revision: number }
 export interface JigsawErrorDetail {
   message: string; error: unknown; phase: 'initialize' | 'render' | 'edit';
   resource?: ResourceKind;
@@ -20,6 +22,8 @@ export interface JigsawErrorDetail {
 }
 export interface JigsawXMLEventMap {
   save: CustomEvent<JigsawSaveDetail>;
+  documentchange: CustomEvent<JigsawChangeDetail>;
+  dirtychange: CustomEvent<JigsawDirtyChangeDetail>;
   error: CustomEvent<JigsawErrorDetail>;
   ready: CustomEvent<void>;
 }
@@ -44,6 +48,12 @@ export class JigsawXML extends HTMLElement {
   private url = '';
   private generation = 0;
   private scheduled = false;
+  private revisionSequence = 0;
+  private currentRevision = 0;
+  private currentXML = '';
+  private savedXML = '';
+  private acknowledgedRevision = 0;
+  private pendingSaves = new Map<number, string>();
   private selectionListener = () => {
     const active = document.activeElement;
     if (active instanceof Element && active.matches('[data-jigsaw-attribute-owner]') && this.content?.contains(active)) return;
@@ -180,6 +190,29 @@ export class JigsawXML extends HTMLElement {
     this.editor.save();
   }
 
+  getCurrentXML(): string {
+    if (!this.editor) throw new Error('Jigsaw is not ready.');
+    return new XMLSerializer().serializeToString(this.editor.document.getXML());
+  }
+
+  get dirty(): boolean { return !!this.editor && this.currentXML !== this.savedXML; }
+
+  markSaved(revision: number): boolean {
+    if (!this.editor || revision < this.acknowledgedRevision || !this.pendingSaves.has(revision)) return false;
+    const wasDirty = this.dirty;
+    this.savedXML = this.pendingSaves.get(revision)!;
+    this.acknowledgedRevision = revision;
+    for (const pending of this.pendingSaves.keys()) if (pending <= revision) this.pendingSaves.delete(pending);
+    this.emitDirtyChange(wasDirty);
+    return true;
+  }
+
+  private emitDirtyChange(previous: boolean): void {
+    if (previous !== this.dirty) this.dispatchEvent(new CustomEvent<JigsawDirtyChangeDetail>('dirtychange', {
+      detail: { dirty: this.dirty, revision: this.currentRevision }, bubbles: true, composed: true,
+    }));
+  }
+
   private schedule(): void {
     this.generation++;
     this.loading?.abort();
@@ -197,6 +230,9 @@ export class JigsawXML extends HTMLElement {
     this.controls?.dispose();
     this.controls = null;
     this.editor = null;
+    this.pendingSaves.clear();
+    this.currentXML = '';
+    this.savedXML = '';
     this.content = null;
     this.renderAlert = null;
   }
@@ -245,8 +281,11 @@ export class JigsawXML extends HTMLElement {
       controls.connect(content);
       controls.relocalize();
       editor.on('save', (event) => {
+        const xml = String(event.data);
+        const revision = this.currentRevision;
+        this.pendingSaves.set(revision, xml);
         this.dispatchEvent(new CustomEvent<JigsawSaveDetail>('save', {
-          detail: { xml: String(event.data) }, bubbles: true, composed: true,
+          detail: { xml, revision }, bubbles: true, composed: true,
         }));
       });
       editor.on('editError', (event) => {
@@ -257,12 +296,32 @@ export class JigsawXML extends HTMLElement {
       editor.on('changedFocus', (event) => controls.setContext(event.data as ComplexNode));
       editor.on('changedSelection', () => controls.update());
       editor.on('changedHistory', () => controls.update());
+      const trackChange = () => {
+        if (this.editor !== editor) return;
+        const previousDirty = this.dirty;
+        const xml = this.getCurrentXML();
+        if (xml === this.currentXML) return;
+        this.currentXML = xml;
+        this.currentRevision = ++this.revisionSequence;
+        const detail = { xml, revision: this.currentRevision, dirty: this.dirty };
+        this.emitDirtyChange(previousDirty);
+        this.dispatchEvent(new CustomEvent<JigsawChangeDetail>('documentchange', {
+          detail, bubbles: true, composed: true,
+        }));
+      };
+      editor.on('changedContent', trackChange);
       editor.on('changedDocument', (event) => {
+        if (this.editor !== editor) return;
         this.render(event);
         controls.update();
+        trackChange();
       });
       document.addEventListener('selectionchange', this.selectionListener);
       if (!this.render()) return;
+      this.currentXML = this.getCurrentXML();
+      this.savedXML = this.currentXML;
+      this.currentRevision = ++this.revisionSequence;
+      this.acknowledgedRevision = this.currentRevision;
       controls.update();
       this.dispatchEvent(new CustomEvent('ready', { bubbles: true, composed: true }));
     } catch (error) {

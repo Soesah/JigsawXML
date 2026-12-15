@@ -43,6 +43,12 @@ Table cells support context-menu merge/split and a schema-defined alignment attr
 Its sample image points to an external URL. Its `<codeblock>` maps directly to
 an editable `<pre>`; Enter inserts a line break without splitting the XML node.
 
+For CMS integration, `getCurrentXML()` reads the live model without saving.
+Listen for bubbling `documentchange` (`xml`, `revision`, `dirty`) and
+`dirtychange` (`dirty`, `revision`) events. After persisting a `save` event's
+`xml`, call `markSaved(revision)` with that event's revision; stale acknowledgements
+cannot mark newer edits clean. `saveStatus` remains display-only.
+
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for
 light/dark/system appearance, English/Dutch interface language, spellcheck and

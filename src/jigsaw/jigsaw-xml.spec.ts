@@ -8,7 +8,7 @@ jest.mock('./jigsaw-xml.css', () => ({}));
 jest.mock('./jigsaw-editor', () => ({
   JigsawEditor: jest.fn().mockImplementation(() => ({
     ready: Promise.resolve(),
-    document: { root: { attributes: [] } },
+    document: { root: { attributes: [] }, getXML: () => new DOMParser().parseFromString('<doc/>', 'application/xml') },
     getXHTML: () => new DOMParser().parseFromString('<html/>', 'text/xml'),
     on: jest.fn(),
     save: jest.fn(),
@@ -104,7 +104,7 @@ it('coalesces document properties and dispatches a typed save event', async () =
   const saveHandler = editor.on.mock.calls.find(([name]: [string]) => name === 'save')[1];
   saveHandler({ data: '<doc/>' });
   expect(saved).toHaveBeenCalledWith(expect.objectContaining({
-    detail: { xml: '<doc/>' }, bubbles: true, composed: true,
+    detail: { xml: '<doc/>', revision: expect.any(Number) }, bubbles: true, composed: true,
   }));
   element.save();
   expect(editor.save).toHaveBeenCalledTimes(1);
@@ -127,7 +127,7 @@ it('bubbles public save and error events through an enclosing shadow root', asyn
   editor.on.mock.calls.find(([name]: [string]) => name === 'save')[1]({ data: '<doc/>' });
   editor.on.mock.calls.find(([name]: [string]) => name === 'editError')[1]({ data: 'invalid edit' });
   expect(saved).toHaveBeenCalledWith(expect.objectContaining({
-    detail: { xml: '<doc/>' }, bubbles: true, composed: true,
+    detail: { xml: '<doc/>', revision: expect.any(Number) }, bubbles: true, composed: true,
   }));
   expect(failed).toHaveBeenCalledWith(expect.objectContaining({
     detail: { message: 'invalid edit', error: 'invalid edit', phase: 'edit' }, bubbles: true, composed: true,
@@ -140,6 +140,64 @@ it('bubbles public save and error events through an enclosing shadow root', asyn
   expect(failed).toHaveBeenLastCalledWith(expect.objectContaining({
     detail: { message: 'Clipboard unavailable.', error: failure, phase: 'edit' },
   }));
+});
+
+it('tracks live XML, undo and save acknowledgements without accepting stale saves', async () => {
+  const element = document.createElement('jigsaw-xml');
+  expect(() => element.getCurrentXML()).toThrow('not ready');
+  const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+  element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  document.body.append(element);
+  await ready;
+  const editor = Editor.mock.results[0].value;
+  let xml = '<doc/>';
+  editor.document.getXML = () => new DOMParser().parseFromString(xml, 'application/xml');
+  const handler = (name: string) => editor.on.mock.calls.find(([event]: [string]) => event === name)[1];
+  const change = jest.fn();
+  const dirty = jest.fn();
+  const save = jest.fn();
+  element.addEventListener('documentchange', change);
+  element.addEventListener('dirtychange', dirty);
+  element.addEventListener('save', save);
+  expect(element.getCurrentXML()).toBe('<doc/>');
+  expect(element.dirty).toBe(false);
+  xml = '<doc>one</doc>';
+  handler('changedContent')();
+  expect(element.getCurrentXML()).toBe(xml);
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({
+    detail: { xml, revision: expect.any(Number), dirty: true }, bubbles: true, composed: true,
+  }));
+  expect(dirty).toHaveBeenCalledTimes(1);
+  handler('save')({ data: xml });
+  const first = save.mock.calls[0][0].detail.revision;
+  xml = '<doc>two</doc>';
+  handler('changedContent')();
+  handler('save')({ data: xml });
+  const second = save.mock.calls[1][0].detail.revision;
+  expect(second).toBeGreaterThan(first);
+  expect(element.markSaved(first)).toBe(true);
+  expect(element.dirty).toBe(true);
+  expect(element.markSaved(second)).toBe(true);
+  expect(element.dirty).toBe(false);
+  expect(element.markSaved(first)).toBe(false);
+  xml = '<doc>one</doc>';
+  handler('changedDocument')({ data: { id: 'same-id', offset: 0 } });
+  expect(element.dirty).toBe(true);
+  xml = '<doc>two</doc>';
+  handler('changedDocument')({ data: { id: 'same-id', offset: 0 } });
+  expect(element.dirty).toBe(false);
+  expect(dirty.mock.calls.map(([event]) => event.detail.dirty)).toEqual([true, false, true, false]);
+  const count = change.mock.calls.length;
+  handler('changedDocument')({ data: { id: 'same-id', offset: 0 } });
+  expect(change).toHaveBeenCalledTimes(count);
+  expect(save).toHaveBeenCalledTimes(2);
+  handler('save')({ data: xml });
+  const pending = save.mock.calls[2][0].detail.revision;
+  const reloaded = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+  element.schema = '<other-schema/>';
+  await reloaded;
+  expect(element.markSaved(pending)).toBe(false);
+  expect(element.dirty).toBe(false);
 });
 
 it('reports initialization errors and does not signal readiness', async () => {

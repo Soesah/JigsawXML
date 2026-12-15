@@ -189,8 +189,10 @@ import '@soesah/jigsaw-xml';
 import '@soesah/jigsaw-xml/style.css';
 
 const editor = document.querySelector('jigsaw-xml');
-editor.addEventListener('save', (event) => {
-  const xml = event.detail.xml; // persist this in the host application
+editor.addEventListener('save', async (event) => {
+  const { xml, revision } = event.detail;
+  await persistXml(xml); // supplied by the host
+  editor.markSaved(revision);
 });
 editor.addEventListener('error', (event) => {
   console.error(event.detail.phase, event.detail.message);
@@ -242,9 +244,28 @@ fetched. Set a text-content property to `null` to return to its URL, and set
 `config = undefined` to return to `configUrl` or `[]`. An explicit empty string
 is still supplied content and is validated, not replaced by a URL. URL getters
 reflect the attributes; content getters expose the original supplied/loaded
-sources, not live edits. Use `save` for edited XML.
+sources, not live edits. `getCurrentXML()` serializes the live model without
+emitting `save`; like `save()`, it throws before readiness.
 
-`save` is a bubbling, composed `CustomEvent<{ xml: string }>`. `error` is a
+`save` is a bubbling, composed `CustomEvent<{ xml: string, revision: number }>`.
+After the host successfully persists that exact snapshot, call
+`markSaved(revision)`. It returns `false` for unknown, already acknowledged,
+older or invalidated revisions. Acknowledging an older in-flight save never
+marks subsequent edits clean; if later content was already acknowledged, the
+older acknowledgement is ignored. The host must also ensure its persistence
+backend does not overwrite a newer save with an older one.
+
+`documentchange` bubbles and is composed with `{ xml, revision, dirty }` after
+accepted changes, including undo/redo; refused and no-op edits do not emit it.
+`dirtychange` bubbles and is composed with `{ dirty, revision }` only when
+the dirty state changes. `dirty` compares current serialized XML with the last
+acknowledged save (or the initially loaded model), so undoing back to that
+content becomes clean. `revision` advances for each distinct model change and
+is specific to this element. Reinitialization invalidates pending save
+revisions and starts a clean baseline; before readiness `dirty` is false.
+Reading XML or setting `saveStatus` does not acknowledge persistence.
+
+`error` is a
 bubbling, composed `CustomEvent<{ message: string, error: unknown, phase:
 'initialize' | 'render' | 'edit', resource?: 'xml' | 'schema' | 'stylesheet' |
 'config', status?: number }>`. Resource failures use phase `initialize`, identify

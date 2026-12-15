@@ -1,5 +1,63 @@
 import { expect, test } from '@playwright/test';
 
+test('reports live XML and dirty state without letting stale saves clear later edits', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  const code = page.locator('.jigsaw-content pre');
+  await expect(code).toHaveAttribute('contenteditable', 'true');
+  const editor = page.locator('jigsaw-xml');
+  await editor.evaluate(element => {
+    element.dataset.changes = '[]';
+    element.dataset.dirtyChanges = '[]';
+    element.dataset.saves = '[]';
+    for (const [name, key] of [['documentchange', 'changes'], ['dirtychange', 'dirtyChanges'], ['save', 'saves']] as const) {
+      element.addEventListener(name, event => {
+        const values = JSON.parse(element.dataset[key]!);
+        values.push((event as CustomEvent).detail);
+        element.dataset[key] = JSON.stringify(values);
+      });
+    }
+  });
+  const current = () => editor.evaluate(element => {
+    const component = element as HTMLElement & { getCurrentXML(): string; dirty: boolean };
+    return { xml: component.getCurrentXML(), dirty: component.dirty };
+  });
+  const original = await current();
+  await code.click();
+  await page.keyboard.type('X');
+  const edited = await current();
+  expect(edited.dirty).toBe(true);
+  expect(edited.xml).not.toBe(original.xml);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await current()).toEqual(original);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(await current()).toEqual(edited);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const first = await editor.evaluate(element => JSON.parse(element.dataset.saves!)[0].revision as number);
+  await code.click();
+  await page.keyboard.type('Y');
+  expect(await editor.evaluate((element, revision) =>
+    (element as HTMLElement & { markSaved(revision: number): boolean }).markSaved(revision), first)).toBe(true);
+  expect((await current()).dirty).toBe(true);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const saved = await editor.evaluate(element => JSON.parse(element.dataset.saves!) as Array<{ xml: string; revision: number }>);
+  expect(saved).toHaveLength(2);
+  expect(saved[1].xml).toBe((await current()).xml);
+  expect(await editor.evaluate((element, revision) =>
+    (element as HTMLElement & { markSaved(revision: number): boolean }).markSaved(revision), saved[1].revision)).toBe(true);
+  expect((await current()).dirty).toBe(false);
+  expect(await editor.evaluate((element, revision) =>
+    (element as HTMLElement & { markSaved(revision: number): boolean }).markSaved(revision), first)).toBe(false);
+  const events = await editor.evaluate(element => ({
+    changes: JSON.parse(element.dataset.changes!), dirty: JSON.parse(element.dataset.dirtyChanges!),
+    saves: JSON.parse(element.dataset.saves!),
+  }));
+  expect(events.changes).toHaveLength(4);
+  expect(events.dirty.map((event: { dirty: boolean }) => event.dirty)).toEqual([true, false, true, false]);
+  expect(events.saves).toHaveLength(2);
+});
+
 test('closes toolbar menus when clicking the editing view without stealing focus', async ({ page }) => {
   await page.route('https://via.placeholder.com/**', route =>
     route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
