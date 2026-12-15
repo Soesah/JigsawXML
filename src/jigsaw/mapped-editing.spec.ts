@@ -428,6 +428,96 @@ it('converts an allowed block to a mapped list and restores it on undo', () => {
   expect(editor.convertBlock('bulletList', title)).toBe(false);
 });
 
+it.each([
+  ['-', 'list'], ['1.', 'ordered-list'],
+] as const)('converts a typed %s marker to a list without losing its suffix', (marker, listName) => {
+  const editor = makeEditor(recipe(`<paragraph>${marker}tail <strong>bold</strong></paragraph>`));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, `${marker}tail <b>bold</b>`, marker.length, marker.length);
+  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  const event = new InputEvent('beforeinput', { inputType: 'insertText', data: ' ', cancelable: true });
+  element.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xml(editor)).toContain(`<${listName}><item>tail <strong>bold</strong></item></${listName}>`);
+  editor.undo();
+  expect(xml(editor)).toContain(`<paragraph>${marker}tail <strong>bold</strong></paragraph>`);
+  editor.redo();
+  expect(xml(editor)).toContain(`<${listName}><item>tail <strong>bold</strong></item></${listName}>`);
+});
+
+it('keeps list-like input literal outside the shortcut conditions', () => {
+  for (const [content, offset, inputType, composing, mappings] of [
+    ['x-', 2, 'insertText', false, config],
+    ['-', 1, 'insertFromPaste', false, config],
+    ['-', 1, 'insertText', true, config],
+    ['-', 1, 'insertText', false, { nodes: config.nodes.filter(node => !node.roles.includes('bulletList')) }],
+  ] as const) {
+    const editor = makeEditor(recipe(`<paragraph>${content}</paragraph>`), schema, mappings);
+    const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+    const element = select(paragraph, content, offset, offset);
+    element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+    const event = new InputEvent('beforeinput', { inputType, data: ' ', isComposing: composing, cancelable: true });
+    element.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(xml(editor)).toContain(`<paragraph>${content}</paragraph>`);
+    element.remove();
+  }
+});
+
+it('keeps a marker literal when a list is not permitted in the parent', () => {
+  const editor = makeEditor(recipe('<paragraph>Text</paragraph>').replace(
+    '<description><paragraph>Text</paragraph></description>',
+    '<description><paragraph>Text</paragraph></description><notes><note><paragraph>-</paragraph><author>Me</author></note></notes>'));
+  const note = editor.document.root.elementChildNodes.find(child => child.name === 'notes')!.firstElementChild;
+  const paragraph = note.firstElementChild;
+  const element = select(paragraph, '-', 1, 1);
+  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  const event = new InputEvent('beforeinput', { inputType: 'insertText', data: ' ', cancelable: true });
+  element.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(xml(editor)).toContain('<note><paragraph>-</paragraph><author>Me</author></note>');
+});
+
+it('does not convert a non-collapsed selection', () => {
+  const editor = makeEditor(recipe('<paragraph>-text</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, '-text', 1, 2);
+  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  const event = new InputEvent('beforeinput', { inputType: 'insertText', data: ' ', cancelable: true });
+  element.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+});
+
+it('accepts a complete typed marker before existing content', () => {
+  const editor = makeEditor(recipe('<paragraph>tail</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'tail', 0, 0);
+  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  const event = new InputEvent('beforeinput', { inputType: 'insertText', data: '- ', cancelable: true });
+  element.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xml(editor)).toContain('<list><item>tail</item></list>');
+});
+
+it('refuses a shortcut that would discard marker formatting', () => {
+  const editor = makeEditor(recipe('<paragraph><strong>-</strong>tail</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, '<b>-</b>tail', 0, 0);
+  const range = document.createRange();
+  range.setStart(element.querySelector('b')!.firstChild!, 1);
+  range.collapse(true);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  const error = jest.fn();
+  editor.on('editError', error);
+  element.addEventListener('beforeinput', editor.handleBeforeInput.bind(editor));
+  const event = new InputEvent('beforeinput', { inputType: 'insertText', data: ' ', cancelable: true });
+  element.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(xml(editor)).toContain('<paragraph><strong>-</strong>tail</paragraph>');
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.stringContaining('cannot preserve') }));
+});
+
 it('inserts a section with the mapped paragraph choice and focuses its heading', () => {
   const editor = makeEditor('<article><title>Example</title><section><heading>Existing</heading><paragraph>Text</paragraph></section></article>',
     articleSchema, articleConfig);

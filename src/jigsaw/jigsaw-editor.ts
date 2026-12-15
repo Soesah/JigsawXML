@@ -479,6 +479,8 @@ export class JigsawEditor extends EventEmitter {
       }
       element = target;
     }
+    if (evt.inputType === 'insertText' && evt.data && evt.cancelable && !evt.isComposing && !this.composing &&
+        selection?.rangeCount && selection.isCollapsed && this.tryListShortcut(evt, element, selection.getRangeAt(0))) return;
     if (evt.inputType === 'deleteContentBackward' && evt.cancelable && !evt.isComposing && !this.composing &&
         selection?.isCollapsed) {
       const id = element.getAttribute('data-editor-node-id');
@@ -806,7 +808,84 @@ export class JigsawEditor extends EventEmitter {
     return new ComplexNode(`${prefix}${mapping.name}`, parent, schema, source.index, mapping.namespaceURI);
   }
 
-  private blockPlan(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode): {
+  private tryListShortcut(evt: InputEvent, target: HTMLElement, range: Range): boolean {
+    const paragraphMapping = this.nodeConfig.getMapping('paragraph');
+    const itemMapping = this.nodeConfig.getMapping('listItem');
+    if (!paragraphMapping || !itemMapping) return false;
+    let element: HTMLElement | null = target;
+    let paragraph: ComplexNode | null = null;
+    while (element) {
+      const id = element.getAttribute('data-editor-node-id');
+      const node = id && this.document.root.getComplexNode(id);
+      if (node && node.schema.name === paragraphMapping.name && node.namespaceURI === paragraphMapping.namespaceURI) {
+        paragraph = node;
+        break;
+      }
+      element = element.parentElement?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]') ?? null;
+    }
+    if (!element || !paragraph?.parentNode || !element.contains(range.startContainer)) return false;
+    const prefixRange = range.cloneRange();
+    prefixRange.selectNodeContents(element);
+    prefixRange.setEnd(range.startContainer, range.startOffset);
+    const prefix = prefixRange.toString();
+    const marker = prefix + evt.data;
+    const role = marker === '- ' ? 'bulletList' : marker === '1. ' ? 'orderedList' : null;
+    const mapping = role && this.nodeConfig.getMapping(role);
+    if (!role || !mapping) return false;
+    const parent = paragraph.parentNode;
+    const list = this.mappedNode(mapping, parent, paragraph);
+    const item = list && this.mappedNode(itemMapping, list, paragraph);
+    if (!list || !item || !list.acceptsChildren([item])) return false;
+    const siblings = [...parent.childNodes];
+    siblings[paragraph.index] = list;
+    if (!parent.acceptsChildren(siblings)) return false;
+    const refuse = () => {
+      evt.preventDefault();
+      this.pendingInput = null;
+      this.emit('editError', 'This list shortcut cannot preserve the paragraph content or satisfy the schema.');
+      return true;
+    };
+    if (!this.matchesRenderedModel(paragraph, element) || paragraph.attributes.length) return refuse();
+    const children = [...paragraph.childNodes];
+    if (prefix.length) {
+      const first = children[0];
+      if (!isText(first) || first.cdata || !first.value.startsWith(prefix)) return refuse();
+      children.shift();
+      if (first.value.length > prefix.length) {
+        children.unshift(new ComplexText(first.value.slice(prefix.length), paragraph, 0));
+      }
+    }
+    const plan = this.blockPlan(role, paragraph, children);
+    if (!plan) return refuse();
+    const stage = (root: ComplexNode) => {
+      const stagedParent = root.getComplexNode(plan.parent.uuid)!;
+      const replacement = this.cloneNode(plan.replacement, stagedParent);
+      replacement.firstElementChild.uuid = plan.current.uuid;
+      const stagedSiblings = [...stagedParent.childNodes];
+      stagedSiblings[plan.current.index] = replacement;
+      stagedParent.setChildNodes(stagedSiblings);
+    };
+    const staged = this.cloneNode(this.document.root, null);
+    stage(staged);
+    if (!this.validStagedRoot(staged)) return refuse();
+    evt.preventDefault();
+    const derived = this.structuralChangeHooks(stage);
+    if (!derived) return true;
+    this.recordHistory(this.snapshot());
+    this.pendingInput = null;
+    plan.content.uuid = plan.current.uuid;
+    plan.content.setChildNodes(children);
+    plan.replacement.setChildNodes([plan.content]);
+    siblings[paragraph.index] = plan.replacement;
+    parent.setChildNodes(siblings);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedFocus', plan.content);
+    this.emit('changedDocument', { id: plan.content.uuid, offset: 0 });
+    return true;
+  }
+
+  private blockPlan(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode, children?: ComplexNodes[]): {
     parent: ComplexNode; current: ComplexNode; replacement: ComplexNode; content: ComplexNode;
   } | null {
     const mapping = this.nodeConfig.getMapping(role);
@@ -826,7 +905,7 @@ export class JigsawEditor extends EventEmitter {
       content = item;
     }
     if (!content.mixed && content.schema.valueType !== SchemaType.String) return null;
-    content.childNodes = [...current.childNodes];
+    content.childNodes = [...(children ?? current.childNodes)];
     if (!content.acceptsChildren(content.childNodes)) return null;
     const siblings = [...parent.childNodes];
     siblings[current.index] = replacement;

@@ -98,6 +98,21 @@ for (const processor of ['fallback', 'native'] as const) {
         'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     });
 
+    test('converts typed recipe list markers with undo and redo', async ({ localPage: page }) => {
+      await mount(page, { xml: recipe('Hello <strong>bold</strong>') });
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
+      await selectText(paragraph, 0, 0);
+      await page.keyboard.type('1. ');
+      const item = page.locator('.jigsaw-content ol > li').first();
+      await expect(item).toHaveText('Hello bold');
+      await expect(item).toBeFocused();
+      expect(await save(page)).toContain('<ordered-list><item>Hello <strong>bold</strong></item></ordered-list>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<paragraph>1.Hello <strong>bold</strong></paragraph>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<ordered-list><item>Hello <strong>bold</strong></item></ordered-list>');
+    });
+
     test('applies host-derived readonly attributes atomically with text edits', async ({ localPage: page }) => {
       await mount(page);
       await page.locator('jigsaw-xml').evaluate(element => {

@@ -1,6 +1,44 @@
 import { expect, test } from '@playwright/test';
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`converts typed article list markers using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const section = page.locator('.jigsaw-content .section').first();
+    for (const [marker, tag] of [['- ', 'ul'], ['1. ', 'ol']] as const) {
+      const paragraph = section.locator(':scope > p').first();
+      const original = await paragraph.textContent();
+      await paragraph.evaluate(element => {
+        element.focus();
+        const range = document.createRange();
+        range.setStart(element.firstChild!, 0); range.collapse(true);
+        document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      });
+      await page.keyboard.type(marker);
+      const item = section.locator(`:scope > ${tag}`).first().locator(':scope > li').first();
+      await expect(item).toHaveText(original!);
+      await expect(item).toBeFocused();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.locator('#saved-xml')).toHaveValue(new RegExp(`<${tag}><li>Gebruik`));
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(section.locator(':scope > p').first()).toHaveText(marker.trimEnd() + original);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(item).toHaveText(original!);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      for (let i = 0; i < marker.trimEnd().length; i++) await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    }
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
   test(`splits an ordinary article paragraph using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

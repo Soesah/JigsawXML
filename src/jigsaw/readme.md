@@ -318,6 +318,10 @@ selector option, and the selector is omitted when no other block roles exist.
 Enter in a final empty list item exits the list into a paragraph when the schema
 permits; other list items split normally. An unsafe exit is refused without
 discarding XML metadata or changing the document.
+Typing `- ` or `1. ` at the start of a mapped paragraph converts it to a
+bulleted or numbered list when the configured list and item roles and schema
+permit it. The marker is removed and the remaining content is retained.
+Paste and composition do not trigger this shortcut.
 Every operation rechecks current schema constraints and is undoable.
 
 ### Section commands

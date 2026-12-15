@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Typing `- ` or `1. ` at the start of a mapped paragraph creates a schema-checked bullet or ordered list.
 - Inline context removal and active toolbar controls unwrap formatting without discarding text or nested markup.
 - Added table picker, merge and directional split submenus, row/column breadcrumb actions, and schema-checked insertion across spans.
 - Fixed Enter in ordinary section paragraphs to split the paragraph rather than attempting to create a section; Enter in a final empty list item exits into a paragraph when valid.
