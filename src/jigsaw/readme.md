@@ -478,7 +478,10 @@ emits save. Shortcuts do not intercept IME composition or dialog/form fields;
 unconfigured commands and browser combinations with Alt remain untouched.
 The toolbar's insertion menu lists actions for the focused node and its
 ancestors. Each breadcrumb opens the same actions without changing the current
-selection. Delete is offered only where the schema permits it. Insertion is
+selection. New elements, images and tables use the nearest schema-valid sibling
+boundary to a collapsed caret within their parent; they do not split existing
+content. If no applicable caret is available, insertion uses the last valid
+position. Delete is offered only where the schema permits it. Insertion is
 limited to unambiguously constructible children of non-mixed elements; use
 mapped formatting controls for inline text.
 

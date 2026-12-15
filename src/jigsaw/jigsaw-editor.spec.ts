@@ -29,6 +29,45 @@ const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 const model = (xml: string) => new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd));
 
 describe('Jigsaw editor regressions', () => {
+  it.each([
+    [0, '<doc><p/><p>ab<b>cd</b>ef</p></doc>'],
+    [1, '<doc><p>ab<b>cd</b>ef</p><p/></doc>'],
+    [2, '<doc><p>ab<b>cd</b>ef</p><p/></doc>'],
+  ])('inserts near a nested caret at offset %i without splitting content', (offset, expected) => {
+    const original = '<doc><p>ab<b>cd</b>ef</p></doc>';
+    const doc = model(original);
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration([]) });
+    const bold = doc.root.firstElementChild.firstElementChild;
+    jest.spyOn(editor, 'captureSelection').mockReturnValue({ id: bold.uuid, offset });
+    expect(editor.insertChild(doc.root, 'p')).toBe(true);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(expected);
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(original);
+    editor.redo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(expected);
+  });
+
+  it('uses the closest schema-valid position and preserves non-element nodes', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="c" type="xs:string"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>`;
+    const original = '<doc><a>alpha</a><!--keep--><b>beta</b><c>gamma</c></doc>';
+    const doc = new ComplexDocument(parseXMLDocument(original), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration([]) });
+    jest.spyOn(editor, 'captureSelection').mockReturnValue({ id: doc.root.firstElementChild.uuid, offset: 0 });
+    expect(editor.insertChild(doc.root, 'b')).toBe(true);
+    expect(new XMLSerializer().serializeToString(doc.getXML()))
+      .toBe('<doc><a>alpha</a><b/><!--keep--><b>beta</b><c>gamma</c></doc>');
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(original);
+  });
+
   it('uses the parent declaration for same-named insertion templates and history', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="doc"><xs:complexType><xs:sequence>

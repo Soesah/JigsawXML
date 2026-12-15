@@ -295,7 +295,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.locator('[data-action="insert"] summary').click();
       await page.getByRole('button', { name: 'Ingredient (Ingredients)', exact: true }).click();
       await expect(ingredients).toHaveCount(5);
-      const insertedName = ingredients.last().locator('.name[contenteditable="true"]');
+      const insertedName = ingredients.first().locator('.name[contenteditable="true"]');
       await expect(insertedName).toBeFocused();
       await page.keyboard.insertText('Salt');
       expect(await save(page)).toContain('<ingredient><name>Salt</name><amount/></ingredient>');
@@ -346,7 +346,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await selectText(ingredients.first().locator('.name[contenteditable="true"]'), 0, 0);
       await page.locator('[data-action="insert"] summary').click();
       await page.getByRole('button', { name: 'Ingredient (Ingredients)', exact: true }).click();
-      const inserted = ingredients.last();
+      const inserted = ingredients.first();
       const name = inserted.locator('.name[contenteditable="true"]');
       const amount = inserted.locator('.amount[contenteditable="true"]');
       await expect(name).toHaveAttribute('data-jigsaw-placeholder-active', '');
@@ -365,7 +365,7 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('<ingredient><name>Zout</name><amount/></ingredient>');
       await page.keyboard.press('End');
       await page.keyboard.press('Enter');
-      const split = ingredients.last();
+      const split = ingredients.nth(1);
       await expect(split.locator('.name[contenteditable="true"]')).toHaveAttribute('data-jigsaw-placeholder-active', '');
       await expect(split.locator('.amount[contenteditable="true"]')).toHaveAttribute('data-jigsaw-placeholder-active', '');
     });

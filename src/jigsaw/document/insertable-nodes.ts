@@ -73,9 +73,12 @@ export function createInsertableNode(
   return node;
 }
 
-export function insertionIndex(parent: ComplexNode, child: ComplexNode): number | null {
+export function insertionIndex(parent: ComplexNode, child: ComplexNode, preferred?: number): number | null {
   if (!parent.schema.isComplexType || parent.mixed) return null;
-  for (let index = parent.childNodes.length; index >= 0; index--) {
+  const indexes = Array.from({ length: parent.childNodes.length + 1 }, (_, index) => index);
+  if (preferred === undefined) indexes.reverse();
+  else indexes.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || b - a);
+  for (const index of indexes) {
     const children = [...parent.childNodes];
     children.splice(index, 0, child);
     if (parent.acceptsChildren(children)) return index;

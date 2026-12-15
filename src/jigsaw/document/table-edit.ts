@@ -22,7 +22,8 @@ const matches = (node: ComplexNode, mapping: ElementMapping): boolean =>
 /** Plans table changes without mutating live nodes. */
 export function planTable(action: TableAction, context: ComplexNode, mapping: TableMapping,
   create: (parent: ComplexNode, mapping: ElementMapping) => ComplexNode | null,
-  rows = 3, columns = 3, config?: NodeConfiguration): TablePlan | TableFailure {
+  rows = 3, columns = 3, config?: NodeConfiguration,
+  preferredIndex?: (parent: ComplexNode) => number | undefined): TablePlan | TableFailure {
   if (action === 'insert') {
     if (!Number.isInteger(rows) || rows < 2 || rows > 12 ||
         !Number.isInteger(columns) || columns < 1 || columns > 12) return 'schema';
@@ -53,7 +54,7 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
       header.setChildNodes([headerRow]);
       body.setChildNodes(bodyRows as ComplexNode[]);
       table.setChildNodes([header, body]);
-      const index = insertionIndex(parent, table);
+      const index = insertionIndex(parent, table, preferredIndex?.(parent));
       if (index === null) continue;
       const children = [...parent.childNodes];
       children.splice(index, 0, table);

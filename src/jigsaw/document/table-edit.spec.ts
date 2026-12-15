@@ -19,6 +19,21 @@ const setup = (xml = fixture('article.xml')) => {
 };
 
 describe('table operations', () => {
+  it('inserts a table near a caret inside a section and restores it with history', () => {
+    const { editor, document } = setup('<article><title>A</title><section><heading>Title</heading><paragraph>Text</paragraph><paragraph>Next</paragraph></section></article>');
+    const section = document.root.elementChildNodes[1];
+    const paragraph = section.elementChildNodes[1];
+    jest.spyOn(editor, 'captureSelection').mockReturnValue({ id: paragraph.uuid, offset: 0 });
+    const original = serialize(document);
+    expect(editor.editTable('insert', paragraph, 2, 1)).toBeNull();
+    expect(section.elementChildNodes.map(node => node.name)).toEqual(['heading', 'table', 'paragraph', 'paragraph']);
+    const result = serialize(document);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(result);
+  });
+
   it('creates a configured table and applies row and column edits as separate undoable changes', () => {
     const { editor, document } = setup();
     const section = document.root.elementChildNodes.find(node => node.name === 'section')!;

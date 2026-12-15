@@ -502,6 +502,20 @@ it('inserts an image only with a valid source and restores it through history', 
   expect(editor.insertImage(plan, '/other.png', null)).toBeTruthy();
 });
 
+it('uses the saved caret when inserting an image from its dialog', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>B</heading><paragraph>Text</paragraph><paragraph>Next</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const section = editor.document.root.elementChildNodes[1];
+  const paragraph = section.elementChildNodes[1];
+  const plan = editor.prepareImageInsertion(section)!;
+  expect(editor.insertImage(plan, '/image.png', { id: paragraph.uuid, offset: 0 })).toBeNull();
+  expect(section.elementChildNodes.map(node => node.name)).toEqual(['heading', 'image', 'paragraph', 'paragraph']);
+  editor.undo();
+  expect(xml(editor)).not.toContain('<image');
+  editor.redo();
+  expect(xml(editor)).toContain('<image src="/image.png"/><paragraph>Text</paragraph>');
+});
+
 it('requires and validates additional mandatory image attributes atomically', () => {
   const withRequiredAlt = articleSchema.replace(
     '<xs:attribute name="src" type="xs:anyURI" use="required"/>',

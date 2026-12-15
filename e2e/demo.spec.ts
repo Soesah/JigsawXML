@@ -1,5 +1,46 @@
 import { expect, test } from '@playwright/test';
 
+test('inserts a paragraph near the caret without splitting existing content', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  await page.goto('/article/article-demo.html');
+  const paragraph = page.locator('.jigsaw-content .section > p').first();
+  await expect(paragraph).toHaveAttribute('contenteditable', 'true');
+  const names = () => page.locator('jigsaw-xml').evaluate(element => {
+    const component = element as HTMLElement & { getCurrentXML(): string };
+    const xml = new DOMParser().parseFromString(component.getCurrentXML(), 'application/xml');
+    return Array.from(xml.querySelector('section')!.children).map(child => child.localName);
+  });
+  const insert = page.locator('details[data-action="insert"]');
+  const setCaret = async (atEnd: boolean) => {
+    await paragraph.evaluate((element, end) => {
+      (element as HTMLElement).focus();
+      const range = document.createRange();
+      range.selectNodeContents(element); range.collapse(!end);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    }, atEnd);
+  };
+  await setCaret(false);
+  await insert.locator('summary').click();
+  await insert.getByRole('button', { name: 'Paragraph (Section)', exact: true }).click();
+  expect((await names()).slice(0, 4)).toEqual(['heading', 'paragraph', 'paragraph', 'codeblock']);
+  await expect(page.locator('.jigsaw-content .section > p').first()).toBeFocused();
+  await page.keyboard.insertText('Before');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect((await names()).slice(0, 3)).toEqual(['heading', 'paragraph', 'codeblock']);
+  await setCaret(true);
+  await insert.locator('summary').click();
+  await insert.getByRole('button', { name: 'Paragraph (Section)', exact: true }).click();
+  expect((await names()).slice(0, 4)).toEqual(['heading', 'paragraph', 'paragraph', 'codeblock']);
+  await expect(page.locator('.jigsaw-content .section > p').nth(1)).toBeFocused();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/inline link<\/link>\.<\/paragraph><paragraph\/>/);
+});
+
 for (const processor of ['fallback', 'native'] as const) {
 test(`uses host image and link pickers with schema-checked undoable dialogs using ${processor} XSLT`, async ({ page }) => {
   await page.addInitScript(forceFallback => {
@@ -46,7 +87,7 @@ test(`uses host image and link pickers with schema-checked undoable dialogs usin
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('#saved-xml')).not.toHaveValue(/search-result.png/);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await page.locator('.jigsaw-content .image-wrapper').last().click({ button: 'right' });
+  await page.locator('.jigsaw-content .image-wrapper').first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit image', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Edit image' });
   await expect(dialog.getByLabel('Image URL')).toHaveValue('/search-result.png');
@@ -564,7 +605,7 @@ for (const processor of ['fallback', 'native'] as const) {
     const insert = page.locator('details[data-action="insert"]');
     await insert.locator('summary').click();
     await insert.getByRole('button', { name: 'Section (Article)', exact: true }).click();
-    const top = page.locator('.jigsaw-content .article-container > .section').last();
+    const top = page.locator('.jigsaw-content .article-container > .section').first();
     await expect(top.locator(':scope > h2')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(top.locator(':scope > p')).toHaveCount(2);
@@ -574,7 +615,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.keyboard.insertText('Parent');
     await top.locator(':scope > p').click();
     await page.keyboard.press('Enter');
-    const sibling = page.locator('.jigsaw-content .article-container > .section').last();
+    const sibling = page.locator('.jigsaw-content .article-container > .section').nth(1);
     await expect(sibling.locator(':scope > h2')).toBeFocused();
     await page.keyboard.insertText('Child');
     const indent = page.getByRole('button', { name: 'Indent section', exact: true });
@@ -640,7 +681,7 @@ for (const processor of ['fallback', 'native'] as const) {
     const insert = page.locator('details[data-action="insert"]');
     await insert.locator('summary').click();
     await insert.getByRole('button', { name: 'Section (Article)', exact: true }).click();
-    const section = page.locator('.jigsaw-content .section').last();
+    const section = page.locator('.jigsaw-content .section').first();
     const heading = section.locator('h2');
     await expect(heading).toBeFocused();
     await page.keyboard.insertText('New section');
@@ -839,7 +880,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Enter');
-    const table = page.locator('.jigsaw-content table').last();
+    const table = page.locator('.jigsaw-content table').first();
     await expect(page.locator('.jigsaw-content table')).toHaveCount(2);
     await expect(table.locator('thead th')).toHaveCount(2);
     await expect(table.locator('tbody tr')).toHaveCount(1);
@@ -913,7 +954,7 @@ for (const processor of ['fallback', 'native'] as const) {
     const counts = await page.evaluate(source => {
       const doc = new DOMParser().parseFromString(source, 'application/xml');
       const tables = doc.querySelectorAll('table');
-      const inserted = tables[tables.length - 1];
+      const inserted = tables[0];
       return [tables.length, inserted.querySelectorAll('thead thcell').length,
         inserted.querySelectorAll('tbody row').length, inserted.querySelectorAll('tbody cell').length];
     }, xml);
@@ -936,7 +977,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await pointerChoice.hover();
     await expect(tableMenu.locator('.jigsaw-table-size')).toHaveText('Table size: 4 rows by 1 columns');
     await pointerChoice.click();
-    const pointerTable = page.locator('.jigsaw-content table').last();
+    const pointerTable = page.locator('.jigsaw-content table').first();
     await expect(page.locator('.jigsaw-content table')).toHaveCount(3);
     await expect(pointerTable.locator('tbody tr')).toHaveCount(3);
     await expect(pointerTable.locator('thead th')).toHaveCount(1);
@@ -1058,7 +1099,7 @@ test('displays both ingredient placeholders with the production demo styles', as
 
   await page.locator('[data-action="insert"] summary').click();
   await page.getByRole('button', { name: 'Ingredient (Ingredients)', exact: true }).click();
-  const item = items.last();
+  const item = items.first();
   const amount = item.locator('.amount[contenteditable="true"]');
   const name = item.locator('.name[contenteditable="true"]');
   for (const [field, text] of [[amount, 'e.g. 200 g'], [name, 'e.g. Flour']] as const) {

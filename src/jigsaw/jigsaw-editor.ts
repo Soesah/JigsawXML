@@ -1202,6 +1202,27 @@ export class JigsawEditor extends EventEmitter {
         this.nodeConfig?.getMapping('paragraph'));
   }
 
+  private preferredInsertionIndex(parent: ComplexNode, selection: EditorSelection | null): number | undefined {
+    if (!selection || selection.attribute || selection.selectionEnd !== undefined) return undefined;
+    const selected = this.document.root.getComplexNode(selection.id);
+    if (!selected || selected === parent || !selected.getPath().includes(parent)) return undefined;
+    let node: ComplexNode = selected;
+    let offset = selection.offset;
+    if (offset < 0 || offset > this.textValue(node).length) return undefined;
+    while (node.parentNode && node.parentNode !== parent) {
+      const owner: ComplexNode = node.parentNode;
+      const index = owner.childNodes.indexOf(node);
+      if (index < 0) return undefined;
+      offset += owner.childNodes.slice(0, index).reduce((sum, child) =>
+        sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
+      node = owner;
+    }
+    if (node.parentNode !== parent) return undefined;
+    const index = parent.childNodes.indexOf(node);
+    if (index < 0) return undefined;
+    return offset < this.textValue(node).length - offset ? index : index + 1;
+  }
+
   public insertChild(parent: ComplexNode, name: string): boolean {
     this.hookFailure = false;
     const current = this.liveNode(parent);
@@ -1210,7 +1231,7 @@ export class JigsawEditor extends EventEmitter {
     if (!this.getInsertableNames(parent).includes(name)) return false;
     const schema = this.document.schema.childElements(parent.schema).find((element) => element.name === name)!;
     const child = this.createInsertionNode(parent, name, schema.namespaceURI);
-    const index = child && insertionIndex(parent, child);
+    const index = child && insertionIndex(parent, child, this.preferredInsertionIndex(parent, this.captureSelection()));
     if (!child || index === null) return false;
     const children = [...parent.childNodes];
     children.splice(index, 0, child);
@@ -1440,8 +1461,10 @@ export class JigsawEditor extends EventEmitter {
     const roles = Object.values(mapping);
     if (new Set(roles.map(role => JSON.stringify([role.name, role.namespaceURI]))).size !== roles.length ||
         roles.some(role => this.nodeConfig.getInsertTemplate(role.name, role.namespaceURI) !== undefined)) return 'schema';
+    const selection = action === 'insert' ? this.captureSelection() : null;
     const result = planTable(action, context, mapping,
-      (parent, role) => this.createInsertionNode(parent, role.name, role.namespaceURI), rows, columns, this.nodeConfig);
+      (parent, role) => this.createInsertionNode(parent, role.name, role.namespaceURI), rows, columns, this.nodeConfig,
+      parent => this.preferredInsertionIndex(parent, selection));
     if (typeof result === 'string') return result;
     const root = this.cloneNode(this.document.root, null);
     this.stageTablePlan(root, result);
@@ -1544,7 +1567,7 @@ export class JigsawEditor extends EventEmitter {
     const result = buildAttributes(plan.image, values, this.nodeConfig);
     if ('error' in result) return result.error;
     plan.image.setAttributes(result.attributes);
-    const index = insertionIndex(plan.parent, plan.image);
+    const index = insertionIndex(plan.parent, plan.image, this.preferredInsertionIndex(plan.parent, selection));
     if (index === null) return 'This image is not allowed at this location.';
     const children = [...plan.parent.childNodes];
     children.splice(index, 0, plan.image);
