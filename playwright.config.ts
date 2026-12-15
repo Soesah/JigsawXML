@@ -20,7 +20,7 @@ export default defineConfig({
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
   webServer: {
-    command: 'npm run build:lib && node e2e/server.mjs',
+    command: 'npm run build:demo && npm run build:lib && node e2e/server.mjs',
     url: 'http://127.0.0.1:4187/e2e/fixture.html',
     reuseExistingServer: false,
     timeout: 120_000,
