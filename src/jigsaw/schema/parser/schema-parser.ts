@@ -49,9 +49,10 @@ export enum SchemaConstants {
 
 export class SchemaParser {
   private document: SchemaDocument;
-  private abstractElements: AbstractElement[] = [];
+  private abstractElements: Array<AbstractElement & { namespaceURI: string | null }> = [];
   private schema!: Document;
-  private targetNamespace: string | null = null;
+  private schemas = new Map<string | null, Document>();
+  private imports = new Map<string | null, Set<string | null>>();
   private parsedElements = new Map<Element, SchemaElement>();
   private parsedTypes = new Map<Element, {
     content: SchemaComplexType; attributes: SchemaAttribute[]; consumers: SchemaElement[];
@@ -61,15 +62,27 @@ export class SchemaParser {
   private qname(el: Element, value: string): { name: string; namespaceURI: string | null } {
     const parts = value.split(':');
     if (parts.length > 2 || parts.some((part) => !part)) throw new Error(`Invalid schema QName '${value}'`);
-    const namespaceURI = el.lookupNamespaceURI(parts.length === 2 ? parts[0] : null);
+    const namespaceURI = el.lookupNamespaceURI(parts.length === 2 ? parts[0] : null) || null;
     if (parts.length === 2 && !namespaceURI) throw new Error(`Unbound schema prefix in '${value}'`);
     return { name: parts[parts.length - 1], namespaceURI };
   }
 
   private declarationNamespace(el: Element, kind: 'element' | 'attribute'): string | null {
-    if (el.parentElement === this.schema.documentElement) return this.targetNamespace;
-    const form = el.getAttribute('form') || this.schema.documentElement.getAttribute(`${kind}FormDefault`);
-    return form === 'qualified' ? this.targetNamespace : null;
+    const root = el.ownerDocument.documentElement;
+    const namespace = root.getAttribute('targetNamespace') || null;
+    if (el.parentElement === root) return namespace;
+    const form = el.getAttribute('form') || root.getAttribute(`${kind}FormDefault`);
+    return form === 'qualified' ? namespace : null;
+  }
+
+  private global(context: Element, namespace: string | null, kind: string, name: string): Element | undefined {
+    const own = context.ownerDocument.documentElement.getAttribute('targetNamespace') || null;
+    if (namespace !== own && !this.imports.get(own)?.has(namespace)) {
+      throw new Error('Schema reference uses a namespace that was not imported.');
+    }
+    const document = this.schemas.get(namespace);
+    if (!document) throw new Error('Imported schema namespace is unavailable.');
+    return this.getChildElements(document.documentElement, kind).find(child => child.getAttribute('name') === name);
   }
 
   private schemaTag(el: Element): string {
@@ -94,19 +107,25 @@ export class SchemaParser {
     this.document = new SchemaDocument();
   }
 
-  public parse(schema: Document): SchemaDocument {
+  public parse(schema: Document, external: Document[] = [], imports = new Map<string | null, Set<string | null>>()): SchemaDocument {
     this.document = new SchemaDocument();
     this.abstractElements = [];
     this.parsedElements.clear();
     this.parsedTypes.clear();
     this.schema = schema;
-    this.targetNamespace = schema.documentElement.getAttribute('targetNamespace') || null;
-    if (this.schemaTag(schema.documentElement) !== 'xs:schema') throw new Error('Expected an XML Schema document');
-    this.getChildElements(schema.documentElement).forEach((child) => {
-      if (!['xs:annotation', 'xs:element', 'xs:attribute', 'xs:attributeGroup', 'xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child))) {
-        this.document.validationIssues.push(`Unsupported schema declaration '${child.nodeName}'`);
-      }
-    });
+    this.schemas = new Map();
+    this.imports = imports;
+    for (const document of [schema, ...external]) {
+      if (this.schemaTag(document.documentElement) !== 'xs:schema') throw new Error('Expected an XML Schema document');
+      const namespace = document.documentElement.getAttribute('targetNamespace') || null;
+      if (this.schemas.has(namespace)) throw new Error('Duplicate schema namespace.');
+      this.schemas.set(namespace, document);
+      this.getChildElements(document.documentElement).forEach((child) => {
+        if (!['xs:annotation', 'xs:element', 'xs:attribute', 'xs:attributeGroup', 'xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child))) {
+          this.document.validationIssues.push(`Unsupported schema declaration '${child.nodeName}'`);
+        }
+      });
+    }
     const unsupported = new Set(['include', 'import', 'redefine', 'override', 'key', 'keyref', 'unique',
       'any', 'anyAttribute', 'group', 'all', 'list', 'union', 'pattern',
       'whiteSpace', 'totalDigits', 'fractionDigits', 'assert', 'assertion', 'alternative', 'openContent']);
@@ -125,21 +144,23 @@ export class SchemaParser {
       }
       this.getChildElements(node).forEach(inspect);
     };
-    inspect(schema.documentElement);
-    const groups = this.getChildElements(schema.documentElement).filter(child => this.schemaTag(child) === 'xs:attributeGroup');
+    for (const document of this.schemas.values()) inspect(document.documentElement);
+    const groups = [...this.schemas.values()].flatMap(document =>
+      this.getChildElements(document.documentElement).filter(child => this.schemaTag(child) === 'xs:attributeGroup'));
     const names = new Set<string>();
     for (const group of groups) {
       const name = group.getAttribute('name');
-      if (!name || group.hasAttribute('ref') || names.has(name) ||
+      const key = `${group.ownerDocument.documentElement.getAttribute('targetNamespace') ?? ''}|${name ?? ''}`;
+      if (!name || group.hasAttribute('ref') || names.has(key) ||
           [...group.attributes].some(attribute => attribute.namespaceURI === null && !['name', 'id'].includes(attribute.name))) {
         throw new Error('Invalid or duplicate attributeGroup declaration');
       }
-      names.add(name);
+      names.add(key);
       this.parseAttributes(group, [group]);
     }
     // collect abstract elements from substitution grouped elements
     this.abstractElements = this.parseAbstractElements();
-    this.parseElements(true);
+    for (const document of this.schemas.values()) this.parseElements(document, document === schema);
     this.abstractElements.forEach((group) =>
       group.elements.forEach((element) => this.document.addElement(element)),
     );
@@ -147,10 +168,10 @@ export class SchemaParser {
     return this.document;
   }
 
-  private parseElements(root: boolean = false) {
+  private parseElements(document: Document, root: boolean = false) {
     // get the possible root elements
     const elements = this.getChildElements(
-      this.schema.documentElement,
+      document.documentElement,
       SchemaElements.Element,
     ).filter(
       (el) =>
@@ -217,8 +238,8 @@ export class SchemaParser {
       const base = action.getAttribute('base');
       if (!base) throw new Error('simpleContent requires a base type');
       const resolved = this.qname(action, base);
-      const namedComplex = resolved.namespaceURI === this.targetNamespace
-        ? this.findNamedType('xs:complexType', resolved.name) : undefined;
+      const namedComplex = resolved.namespaceURI === SCHEMA_NAMESPACE_URI
+        ? undefined : this.findNamedType(action, 'xs:complexType', resolved.name, resolved.namespaceURI);
       const inherited = namedComplex ? this.parseTypeDefinition(namedComplex, [...ancestors, type]) : undefined;
       if (inherited && !inherited.simpleType) throw new Error('simpleContent base must have simple content');
       const baseSimple = inherited?.simpleType ?? this.resolveSimpleType(action, base, [...ancestors, type]);
@@ -255,10 +276,10 @@ export class SchemaParser {
       const base = extension.getAttribute('base');
       if (!base) throw new Error('Complex content extension requires a base type');
       const baseName = this.qname(extension, base);
-      if (baseName.namespaceURI !== this.targetNamespace) {
+      if (baseName.namespaceURI === SCHEMA_NAMESPACE_URI) {
         throw new Error(`External or built-in complex content base '${base}' is not supported`);
       }
-      const baseType = this.getNamedComplexType('extension', baseName.name);
+      const baseType = this.getNamedComplexType(extension, 'extension', baseName.name, baseName.namespaceURI);
       const inherited = this.parseTypeDefinition(baseType, [...ancestors, type]);
       if (inherited.simpleType) throw new Error('complexContent extension of simple content is not supported');
       const parts = this.getChildElements(extension).filter((child) => this.schemaTag(child) !== 'xs:annotation');
@@ -337,14 +358,13 @@ export class SchemaParser {
           case SchemaElements.Element:
             const def = this.parseElementDefinition(child);
             const abstractContent = this.abstractElements.find(
-              (abs) => abs.name === def.name && def.namespaceURI === this.targetNamespace,
+              (abs) => abs.name === def.name && def.namespaceURI === abs.namespaceURI,
             );
             if (abstractContent && abstractContent.elements.length) {
               const alternatives = abstractContent.elements.map((abs) => {
                 const particle = { name: abs.name, min: 1, max: 1,
                   ...(abs.namespaceURI ? { namespaceURI: abs.namespaceURI } : {}) };
-                const declaration = this.getChildElements(this.schema.documentElement, SchemaElements.Element)
-                  .find(candidate => candidate.getAttribute('name') === abs.name);
+                const declaration = this.global(child, abs.namespaceURI, SchemaElements.Element, abs.name);
                 if (!declaration) throw new Error(`Schema element reference '${abs.name}' not found`);
                 Object.defineProperty(particle, 'definition', { value: this.parseElement(declaration) });
                 return particle;
@@ -362,11 +382,10 @@ export class SchemaParser {
               }
             } else {
               const declaration = def.isRef
-                ? this.getChildElements(this.schema.documentElement, SchemaElements.Element)
-                  .find(candidate => candidate.getAttribute('name') === def.name)
+                ? this.global(child, def.namespaceURI, SchemaElements.Element, def.name)
                 : child;
               if (!declaration) throw new Error(`Schema element reference '${def.name}' not found`);
-              const definition = this.parseElement(declaration, def.isRef && !declaration.hasAttribute(SchemaAttributes.SubstitutionGroup));
+              const definition = this.parseElement(declaration);
               const particle = {
                 name: def.name, min: def.minOccurs, max: def.maxOccurs,
                 ...(def.namespaceURI ? { namespaceURI: def.namespaceURI } : {}),
@@ -407,9 +426,7 @@ export class SchemaParser {
           throw new Error('Attribute group references require only a ref');
         }
         const resolved = this.qname(el, ref);
-        if (resolved.namespaceURI !== this.targetNamespace) throw new Error(`External attribute group '${ref}' is not supported`);
-        const group = this.getChildElements(this.schema.documentElement).find(child =>
-          this.schemaTag(child) === 'xs:attributeGroup' && child.getAttribute('name') === resolved.name);
+        const group = this.global(el, resolved.namespaceURI, 'xs:attributeGroup', resolved.name);
         if (!group) throw new Error(`Attribute group '${ref}' not found`);
         if (ancestors.includes(group)) throw new Error('Circular attribute group reference is not supported');
         attributes.push(...this.parseAttributes(group, [...ancestors, group]));
@@ -444,13 +461,7 @@ export class SchemaParser {
 
     const resolvedName = ref ? this.qname(el, ref) :
       { name: name || '', namespaceURI: this.declarationNamespace(el, 'element') };
-    if (ref && resolvedName.namespaceURI !== this.targetNamespace) {
-      throw new Error(`External schema element reference '${ref}' is not supported`);
-    }
-    if (resolvedType && resolvedType.namespaceURI !== SCHEMA_NAMESPACE_URI &&
-        resolvedType.namespaceURI !== this.targetNamespace) {
-      throw new Error(`External schema type '${type}' is not supported`);
-    }
+    if (ref) this.global(el, resolvedName.namespaceURI, SchemaElements.Element, resolvedName.name);
 
     const def: SchemaElementDefinition = {
       name: resolvedName.name,
@@ -462,8 +473,8 @@ export class SchemaParser {
       maxOccurs,
     };
 
-    const namedSimple = resolvedType?.namespaceURI === this.targetNamespace && resolvedType
-      ? this.findNamedType('xs:simpleType', resolvedType.name) : undefined;
+    const namedSimple = resolvedType && resolvedType.namespaceURI !== SCHEMA_NAMESPACE_URI
+      ? this.findNamedType(el, 'xs:simpleType', resolvedType.name, resolvedType.namespaceURI) : undefined;
     if (inline && this.schemaTag(inline) === 'xs:simpleType') {
       def.simpleType = this.parseSimpleType(inline, []);
       def.type = def.simpleType.type;
@@ -480,14 +491,14 @@ export class SchemaParser {
       !abstract
     ) {
       // find the complex type in the document as long this is not a reference element
-      def.complexNode = this.getNamedComplexType(def.name, def.typeName);
+      def.complexNode = this.getNamedComplexType(el, def.name, def.typeName, resolvedType?.namespaceURI ?? null);
     }
 
     return def;
   }
 
-  private getNamedComplexType(name: string, type: string): Element {
-    const el = this.findNamedType(SchemaElements.ComplexType, type);
+  private getNamedComplexType(context: Element, name: string, type: string, namespace: string | null): Element {
+    const el = this.findNamedType(context, SchemaElements.ComplexType, type, namespace);
 
     if (!el) {
       throw new Error(
@@ -498,8 +509,8 @@ export class SchemaParser {
     return el;
   }
 
-  private findNamedType(kind: string, name: string): Element | undefined {
-    return this.getChildElements(this.schema.documentElement, kind).find((child) => child.getAttribute('name') === name);
+  private findNamedType(context: Element, kind: string, name: string, namespace: string | null): Element | undefined {
+    return this.global(context, namespace, kind, name);
   }
 
   private resolveSimpleType(context: Element, value: string, ancestors: Element[], allowBoolean = false): SchemaSimpleType {
@@ -520,8 +531,7 @@ export class SchemaParser {
       }
       throw new Error(`Unsupported simple type '${value}'`);
     }
-    if (name.namespaceURI !== this.targetNamespace) throw new Error(`External simple type '${value}' is not supported`);
-    const type = this.findNamedType('xs:simpleType', name.name);
+    const type = this.findNamedType(context, 'xs:simpleType', name.name, name.namespaceURI);
     if (!type) throw new Error(`Simple type '${value}' not found`);
     return this.parseSimpleType(type, ancestors, allowBoolean);
   }
@@ -588,14 +598,9 @@ export class SchemaParser {
 
     const resolvedName = ref ? this.qname(el, ref) :
       { name: name || '', namespaceURI: this.declarationNamespace(el, 'attribute') };
-    if (ref && resolvedName.namespaceURI !== this.targetNamespace &&
-        resolvedName.namespaceURI !== 'http://www.w3.org/XML/1998/namespace') {
-      throw new Error(`External schema attribute reference '${ref}' is not supported`);
-    }
     let typeContext = el;
-    if (ref && resolvedName.namespaceURI === this.targetNamespace) {
-      const declaration = this.getChildElements(this.schema.documentElement, SchemaElements.Attribute)
-        .find((child) => child.getAttribute('name') === resolvedName.name);
+    if (ref && resolvedName.namespaceURI !== 'http://www.w3.org/XML/1998/namespace') {
+      const declaration = this.global(el, resolvedName.namespaceURI, SchemaElements.Attribute, resolvedName.name);
       if (!declaration) throw new Error(`Schema attribute reference '${ref}' not found`);
       type = declaration.getAttribute(SchemaAttributes.Type);
       typeContext = declaration;
@@ -613,7 +618,8 @@ export class SchemaParser {
     if (inline) simpleType = this.parseSimpleType(inline, [], true);
     else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI &&
       ['string', 'integer', 'positiveInteger', 'anyURI', 'boolean', 'decimal', 'float', 'duration', 'dateTime', 'time', 'date'].includes(resolvedType.name) ||
-      resolvedType?.namespaceURI === this.targetNamespace && this.findNamedType('xs:simpleType', resolvedType.name))) {
+      resolvedType?.namespaceURI !== SCHEMA_NAMESPACE_URI && resolvedType &&
+        this.findNamedType(typeContext, 'xs:simpleType', resolvedType.name, resolvedType.namespaceURI))) {
       simpleType = this.resolveSimpleType(typeContext, type, [], true);
     } else if (!type) simpleType = { type: SchemaType.String, restrictions: [] };
     if (simpleType) parsedType = simpleType.type;
@@ -637,14 +643,16 @@ export class SchemaParser {
     };
   }
 
-  private parseAbstractElements(): AbstractElement[] {
-    const rootElements = this.getChildElements(this.schema.documentElement, SchemaElements.Element);
+  private parseAbstractElements(): Array<AbstractElement & { namespaceURI: string | null }> {
+    const rootElements = [...this.schemas.values()].flatMap(document =>
+      this.getChildElements(document.documentElement, SchemaElements.Element));
     const groups = rootElements
       .filter(
         (el) =>
           ['true', '1'].includes(el.getAttribute(SchemaAttributes.Abstract) ?? ''),
       )
-      .map((el) => ({ name: el.getAttribute('name') || '', elements: [] as SchemaElement[] }));
+      .map((el) => ({ name: el.getAttribute('name') || '',
+        namespaceURI: el.ownerDocument.documentElement.getAttribute('targetNamespace') || null, elements: [] as SchemaElement[] }));
     this.abstractElements = groups;
     // Populate names before resolving the content models of substitution members.
     groups.forEach((group) => {
@@ -652,16 +660,17 @@ export class SchemaParser {
         .filter((child) => {
           const value = child.getAttribute(SchemaAttributes.SubstitutionGroup);
           const ref = value && this.qname(child, value);
-          return ref && ref.name === group.name && ref.namespaceURI === this.targetNamespace;
+          return ref && ref.name === group.name && ref.namespaceURI === group.namespaceURI;
         })
-        .map((child) => new SchemaElement(child.getAttribute('name') || '', SchemaType.Complex, this.targetNamespace));
+        .map((child) => new SchemaElement(child.getAttribute('name') || '', SchemaType.Complex,
+          child.ownerDocument.documentElement.getAttribute('targetNamespace') || null));
     });
     groups.forEach((group) => {
       group.elements = rootElements
         .filter((child) => {
           const value = child.getAttribute(SchemaAttributes.SubstitutionGroup);
           const ref = value && this.qname(child, value);
-          return ref && ref.name === group.name && ref.namespaceURI === this.targetNamespace;
+          return ref && ref.name === group.name && ref.namespaceURI === group.namespaceURI;
         })
         .map((child) => this.parseElement(child));
     });

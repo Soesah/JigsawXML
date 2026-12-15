@@ -5,7 +5,7 @@ export class HTTPError extends Error {
 }
 
 export class HTTPService {
-  public async getText(filename: string, options: { headers?: HeadersInit; signal?: AbortSignal } = {}): Promise<string> {
+  public async getText(filename: string, options: RequestInit = {}): Promise<string> {
     const response = await fetch(filename, options);
     if (!response.ok) throw new HTTPError(response.status);
     return response.text();

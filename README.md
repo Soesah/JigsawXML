@@ -228,9 +228,8 @@ The equivalent properties are `xmlUrl`, `schemaUrl`, `stylesheetUrl` and
 `configUrl`. The fourth, optional JSON file is **editor config**: the existing
 node labels, value choices, roles and splitting configuration, not a new
 format or fifth resource. Omitting it uses `[]`. Relative URLs resolve against
-the element's document base URI; ordinary browser fetching is assumed to work.
-No custom CORS/credentials modes, external XSD/XSL includes/imports, or XSLT
-`document()` loading are added.
+the element's document base URI. External XSL includes/imports and XSLT
+`document()` loading are not supported.
 
 Assign shared HTTP headers with the `requestHeaders` property before supplying
 URLs (or in the same JavaScript turn):
@@ -246,7 +245,10 @@ editor.configUrl = './config.json';
 `requestHeaders` accepts `HeadersInit`; assignment copies the headers, and its
 getter returns a copy. Reassign to apply changes, or assign `undefined` to clear.
 Do not put credential headers into markup, committed demo config or logs.
-Headers apply to these four fetches only, not the bundled/lazy XSLT runtime.
+Headers apply only to same-origin resource and XSD dependency requests, not the
+bundled/lazy XSLT runtime. Cross-origin requests omit these headers and browser
+credentials and require the remote server to allow CORS. All editor resource
+requests reject redirects rather than forwarding credentials to a new location.
 
 Explicit `xml`, `schema`, `stylesheet` and `config` contents take precedence over
 their corresponding URLs, even when both are supplied. No overridden URL is
@@ -257,12 +259,15 @@ reflect the attributes; content getters expose the original supplied/loaded
 sources, not live edits. `getCurrentXML()` serializes the live model without
 emitting `save`; like `save()`, it throws before readiness.
 
-For XSD `xs:include`, optionally set `schemaIncludes` to an object mapping each
-literal `schemaLocation` to its XML text, including nested includes. No include
-is fetched by the editor. Included schemas must have the same target namespace
-and element/attribute form defaults as the main schema; chameleon includes,
-imports, cycles and more than 100 includes are not supported. Missing resources
-and duplicate declarations fail initialization. The property is copied;
+The editor automatically loads XSD `xs:include` and `xs:import` resources.
+Locations resolve against the referring schema URL, or the document base URI
+when the main schema is supplied directly. The optional `schemaIncludes`
+property maps literal `schemaLocation` strings to XML text and overrides the
+corresponding fetch, including for imports. Includes must have the same target
+namespace; imports must declare a different matching namespace. Schemas in the
+same namespace must have matching form defaults. Chameleon includes, `xml:base`,
+cycles, missing locations, duplicate declarations and more than 100 referenced
+schemas are rejected. The property is copied;
 replace it to change includes or set it to `undefined` to clear it. Changing it
 reinitializes the editor and invalidates pending saves.
 
@@ -450,7 +455,7 @@ types are checked for XML Schema 1.0 lexical validity without converting their
 text; facets and configured choices for these types are not supported.
 Supported value facets include enumeration, string length limits and integer
 bounds; local named attribute groups, `simpleContent` extensions and limited restrictions are supported. Other
-unsupported types, facets, DTDs and external schema imports are explicitly rejected. XML
+unsupported types, facets and DTDs are explicitly rejected. XML
 comments, processing instructions and CDATA are retained on save and in history.
 Ambiguous DOM edits or formatting that could discard these nodes are protected;
 single-section CDATA text can be edited. Document types and entity declarations

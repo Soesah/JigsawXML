@@ -6,9 +6,9 @@ type Harness = {
   errors: { message: string; phase: string; resource?: string; status?: number }[];
   readyCount: number;
   mount(overrides?: { xml?: string; schema?: string; stylesheet?: string; config?: unknown;
-    schemaIncludes?: Record<string, string> }): Promise<'ready' | 'error'>;
+    schemaIncludes?: Record<string, string>; requestHeaders?: Record<string, string> }): Promise<'ready' | 'error'>;
   mountURLs(overrides?: { xmlUrl?: string; schemaUrl?: string; stylesheetUrl?: string; configUrl?: string;
-    requestHeaders?: Record<string, string>; xml?: string; config?: unknown }): Promise<'ready' | 'error'>;
+    requestHeaders?: Record<string, string>; xml?: string; stylesheet?: string; config?: unknown }): Promise<'ready' | 'error'>;
 };
 
 declare global {
@@ -1755,14 +1755,99 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toBe('<value code="new">text</value>');
     });
 
-    test('reports missing host-supplied includes without exposing their locations', async ({ localPage: page }) => {
+    test('automatically loads nested includes and imports without leaking host headers', async ({ localPage: page }) => {
+      const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+      await page.route('**/schema-graph/*.xsd', async route => {
+        requests.push({ url: route.request().url(), headers: route.request().headers() });
+        await route.fulfill({ contentType: 'application/xml', body: `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:simpleType name="Text"><xs:restriction base="xs:string"><xs:maxLength value="4"/></xs:restriction></xs:simpleType>
+        </xs:schema>` });
+      });
+      await page.route('https://unrelated.example/schema.xsd', async route => {
+        requests.push({ url: route.request().url(), headers: route.request().headers() });
+        await route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/xml',
+          body: `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:other">
+            <xs:element name="item" type="xs:string"/>
+          </xs:schema>` });
+      });
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:o="urn:other">
+        <xs:include schemaLocation="/schema-graph/common.xsd"/>
+        <xs:import namespace="urn:other" schemaLocation="https://unrelated.example/schema.xsd"/>
+        <xs:element name="doc"><xs:complexType><xs:sequence>
+          <xs:element name="title" type="Text"/><xs:element ref="o:item"/>
+        </xs:sequence></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+        xmlns:o="urn:other" version="1.0"><xsl:template match="doc"><div>
+        <xsl:apply-templates/></div></xsl:template><xsl:template match="title|o:item">
+        <span><xsl:value-of select="."/></span></xsl:template></xsl:stylesheet>`;
+      await mount(page, { xml: '<doc xmlns:o="urn:other"><title>One</title><o:item>Two</o:item></doc>',
+        schema, stylesheet, config: [], requestHeaders: { Authorization: 'secret', 'X-CMS-Key': 'private' } });
+      expect(requests).toHaveLength(2);
+      expect(requests[0].headers.authorization).toBe('secret');
+      expect(requests[0].headers['x-cms-key']).toBe('private');
+      expect(requests[1].headers.authorization).toBeUndefined();
+      expect(requests[1].headers['x-cms-key']).toBeUndefined();
+      expect(requests[1].headers.cookie).toBeUndefined();
+      const title = page.locator('.jigsaw-content span[contenteditable="true"]').first();
+      await selectText(title, 0, 3);
+      await page.keyboard.insertText('New');
+      expect(await save(page)).toContain('<title>New</title>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<title>One</title>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<title>New</title>');
+    });
+
+    test('resolves nested locations relative to the loaded schema URL', async ({ localPage: page }) => {
+      const requested: string[] = [];
+      await page.route('**/schema-relative/**/*.xsd', async route => {
+        const path = new URL(route.request().url()).pathname;
+        requested.push(path);
+        const bodies: Record<string, string> = {
+          '/schema-relative/main.xsd': '<xs:include schemaLocation="sub/part.xsd"/><xs:element name="doc" type="Text"/>',
+          '/schema-relative/sub/part.xsd': '<xs:include schemaLocation="../types.xsd"/>',
+          '/schema-relative/types.xsd': '<xs:simpleType name="Text"><xs:restriction base="xs:string"/></xs:simpleType>',
+        };
+        await route.fulfill({ contentType: 'application/xml',
+          body: `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">${bodies[path]}</xs:schema>` });
+      });
+      const stylesheet = '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">' +
+        '<xsl:template match="doc"><span><xsl:value-of select="."/></span></xsl:template></xsl:stylesheet>';
+      expect(await page.evaluate(async stylesheet => window.harness.mountURLs({
+        schemaUrl: '/schema-relative/main.xsd', xml: '<doc>ok</doc>', stylesheet, config: [],
+      }), stylesheet)).toBe('ready');
+      expect(requested).toEqual(['/schema-relative/main.xsd', '/schema-relative/sub/part.xsd', '/schema-relative/types.xsd']);
+      expect(await save(page)).toBe('<doc>ok</doc>');
+    });
+
+    test('refuses redirects before forwarding authorization to another origin', async ({ localPage: page }) => {
+      let followed = false;
+      await page.route('http://localhost:4187/e2e/schema-redirect-target.xsd', route => {
+        followed = true;
+        return route.abort();
+      });
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
-        <xs:include schemaLocation="https://external.invalid/common.xsd?token=secret"/>
+        <xs:include schemaLocation="/e2e/schema-redirect.xsd"/><xs:element name="doc" type="xs:string"/>
+      </xs:schema>`;
+      expect(await page.evaluate(schema => window.harness.mount({
+        xml: '<doc/>', schema, config: [], requestHeaders: { Authorization: 'secret' },
+      }), schema)).toBe('error');
+      expect(followed).toBe(false);
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([
+        expect.objectContaining({ phase: 'initialize', resource: 'schema' }),
+      ]);
+    });
+
+    test('reports failed automatic includes without exposing their locations', async ({ localPage: page }) => {
+      await page.route('**/missing-schema-include.xsd?*', route => route.fulfill({ status: 404, body: 'private' }));
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:include schemaLocation="/missing-schema-include.xsd?token=secret"/>
         <xs:element name="value" type="xs:string"/>
       </xs:schema>`;
       expect(await page.evaluate(schema => window.harness.mount({ xml: '<value/>', schema, config: [] }), schema)).toBe('error');
       const errors = await page.evaluate(() => window.harness.errors);
-      expect(errors).toEqual([expect.objectContaining({ phase: 'initialize', message: expect.stringMatching(/not supplied/i) })]);
+      expect(errors).toEqual([expect.objectContaining({ phase: 'initialize', resource: 'schema', status: 404 })]);
       expect(JSON.stringify(errors)).not.toContain('secret');
     });
 

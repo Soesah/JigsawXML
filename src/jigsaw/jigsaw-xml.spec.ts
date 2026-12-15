@@ -131,7 +131,7 @@ it('copies and validates host-supplied schema includes', async () => {
   element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
   document.body.append(element);
   await ready;
-  expect(Editor).toHaveBeenCalledWith(expect.objectContaining({ schemaIncludes: { 'common.xsd': '<schema/>' } }));
+  expect(Editor).toHaveBeenCalledWith(expect.objectContaining({ schema: '<schema/>' }));
   const reloaded = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
   element.schemaIncludes = undefined;
   await reloaded;
@@ -325,11 +325,11 @@ it('ignores a stale initialization when inputs are replaced', async () => {
   element.xml = '<first/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
   document.body.append(element);
   await Promise.resolve();
+  await Promise.resolve();
   const ready = jest.fn();
   element.addEventListener('ready', ready);
   element.xml = '<second/>';
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
   finish();
   await Promise.resolve();
   expect(Editor).toHaveBeenCalledTimes(2);
@@ -347,6 +347,7 @@ it('does not mount an editor after the element is disconnected', async () => {
   const ready = jest.fn();
   element.addEventListener('ready', ready);
   document.body.append(element);
+  await Promise.resolve();
   await Promise.resolve();
   element.remove();
   finish();

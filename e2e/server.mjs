@@ -15,6 +15,10 @@ const types = {
 
 const server = createServer(async (request, response) => {
   let path = new URL(request.url, 'http://127.0.0.1:4187').pathname;
+  if (path === '/e2e/schema-redirect.xsd') {
+    response.writeHead(302, { Location: 'http://localhost:4187/e2e/schema-redirect-target.xsd' }).end();
+    return;
+  }
   if (path === '/') path = '/index.html';
   const relative = demoFiles.has(path) || path.startsWith('/assets/') ? `dist/demo${path}` :
     path === '/e2e/fixture.html' || path.startsWith('/dist/lib/') ? path.slice(1) : null;

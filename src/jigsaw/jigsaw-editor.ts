@@ -32,6 +32,7 @@ import { SchemaElement } from './schema/definition/schema-element';
 import { AttributeField, AttributeValue, attributeFields, attributeSignature, buildAttributes } from './document/attribute-edit';
 import { parseXMLDocument } from './util/dom.util';
 import { resolveSchemaIncludes } from './schema/schema-includes';
+import type { ResolvedSchemas } from './schema/schema-resources';
 import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
 import { validateDocument } from './schema/schema-validation';
 import { validateSimpleValue } from './schema/definition/schema-simple-type';
@@ -42,6 +43,7 @@ export interface JigsawDocuments {
   stylesheet: string;
   schema: string;
   schemaIncludes?: Readonly<Record<string, string>>;
+  resolvedSchemas?: ResolvedSchemas;
   config: unknown;
 }
 
@@ -3049,13 +3051,14 @@ export class JigsawEditor extends EventEmitter {
   private async loadDocuments(documents: JigsawDocuments) {
     const xml = parseXMLDocument(documents.xml);
     const xsl = parseXMLDocument(documents.stylesheet);
-    const xsd = resolveSchemaIncludes(parseXMLDocument(documents.schema), documents.schemaIncludes);
-    await this.initialize(xml, xsl, xsd, documents.config);
+    const xsd = documents.resolvedSchemas?.documents[0] ??
+      resolveSchemaIncludes(parseXMLDocument(documents.schema), documents.schemaIncludes);
+    await this.initialize(xml, xsl, xsd, documents.config, documents.resolvedSchemas);
   }
 
-  private async initialize(xml: Document, xsl: Document, xsd: Document, config: unknown) {
+  private async initialize(xml: Document, xsl: Document, xsd: Document, config: unknown, schemas?: ResolvedSchemas) {
     // create a complex document representation of the xml
-    this.document = new ComplexDocument(xml, xsd);
+    this.document = new ComplexDocument(xml, xsd, schemas);
     validateDocument(xml, this.document.schema);
     await ensureXsltProcessor();
     this.nodeConfig = new NodeConfiguration(config);

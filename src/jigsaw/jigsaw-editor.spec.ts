@@ -660,14 +660,14 @@ describe('Jigsaw editor regressions', () => {
       .toThrow("Attribute 'id' not declared");
   });
 
-  it('rejects references to unsupported external schema namespaces', () => {
+  it('rejects references to namespaces that were not imported', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:ext="urn:external">
       <xs:element name="doc"><xs:complexType><xs:sequence>
         <xs:element ref="ext:item"/>
       </xs:sequence></xs:complexType></xs:element>
     </xs:schema>`;
     expect(() => new ComplexDocument(parseXMLDocument('<doc/>'), parseXMLDocument(schema)))
-      .toThrow("External schema element reference 'ext:item' is not supported");
+      .toThrow('namespace that was not imported');
   });
 
   it('retains locally declared prefixes and namespace URIs when splitting a block', () => {

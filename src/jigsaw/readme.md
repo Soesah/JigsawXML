@@ -682,12 +682,16 @@ The fallback script is loaded only when needed and is approximately 1.46 MB
 editor. Reload the page after correcting a failed polyfill initialization.
 The host can supply XML, XSD, XSL and editor configuration contents or their
 resource URLs. URL loading assumes the resources can be fetched normally;
-External XSD imports, XSL imports/includes and XSLT `document()` are not implemented.
-For XSD includes, the host may set `schemaIncludes` to a map of exact
-`schemaLocation` strings to XSD text. The editor never fetches these resources.
-Nested includes are supported up to 100 distinct resources; cycles, missing
-resources, duplicate declarations, chameleon schemas and differing target
-namespaces or element/attribute form defaults are rejected. Set a new object to
+XSL imports/includes and XSLT `document()` are not implemented.
+XSD includes/imports are loaded automatically, resolving locations against the
+referring schema URL (or the document base URI for direct schema contents).
+The host may override individual resources using `schemaIncludes`, a map of
+literal `schemaLocation` strings to XSD text. Same-origin requests receive
+`requestHeaders`; cross-origin requests omit headers and credentials and need
+CORS permission. Resource redirects are rejected. Up to 100 referenced schemas
+are supported; cycles, missing locations/resources, duplicate declarations,
+chameleon schemas, `xml:base`, mismatched import/include namespaces and differing
+form defaults within a namespace are rejected. Set a new override object to
 reinitialize, or `undefined` to clear the map. This does not change the four
 primary XML, schema, stylesheet and config inputs.
 The enrichment stylesheet is bundled with the component and needs no
@@ -716,11 +720,11 @@ particles. `simpleContent/extension` supports string/integer bases and inherited
 attributes; `simpleContent/restriction` supports attribute-free complex bases.
 Named `attributeGroup` declarations and nested references within the same schema
 are supported, including on complex and simple content extensions. References
-must resolve within the schema's target namespace; duplicate or cyclic groups
+must resolve within the schema's target namespace or an imported namespace; duplicate or cyclic groups
 are rejected.
 `complexContent/restriction`, model groups, wildcards, pattern and whitespace
 facets, other built-in types, identity constraints, fixed/default values,
-nillability and cyclic or external base types are not supported. Unsupported
+nillability and cyclic or unimported base types are not supported. Unsupported
 constraints fail initialization explicitly, rather than passing as unconstrained
 values. This is not full XSD validation.
 Elements are matched by namespace URI and local name, including qualified or unqualified

@@ -10,6 +10,7 @@ import { Localization, TranslationCatalog } from './i18n';
 import { ChangeHook, normalizeChangeHooks } from './change-hook';
 import { installEditableNavigation } from './ui/editable-navigation';
 import { JigsawPickerCapabilities, JigsawPickerSearchDetail } from './picker';
+import { resolveSchemaResources } from './schema/schema-resources';
 
 let nextPlaceholderId = 0;
 
@@ -298,7 +299,8 @@ export class JigsawXML extends HTMLElement {
       const pending = resources.filter(resource => !this.supplied.has(resource) && urls[resource].trim());
       if (pending.length) {
         await Promise.all(pending.map(async resource => {
-          const text = await loadResource(resource, urls[resource], this.baseURI, this.headers, controller.signal);
+          const text = await loadResource(resource, urls[resource], this.baseURI, this.headers, controller.signal,
+            this.ownerDocument.location?.origin ?? 'null');
           if (resource === 'config') documents.config = parseResourceConfig(text);
           else documents[resource] = text;
         }));
@@ -308,8 +310,11 @@ export class JigsawXML extends HTMLElement {
           typeof documents.stylesheet !== 'string') {
         throw new TypeError('XML, schema and stylesheet must be strings.');
       }
-      const editor = new JigsawEditor(Object.keys(this.includedSchemas).length
-        ? { ...documents, schemaIncludes: this.includedSchemas } : documents);
+      const schemaBase = this.supplied.has('schema') ? this.baseURI : new URL(urls.schema, this.baseURI).href;
+      const resolvedSchemas = await resolveSchemaResources(documents.schema, schemaBase,
+        this.ownerDocument.location?.origin ?? 'null', this.headers, controller.signal, this.includedSchemas);
+      if (controller.signal.aborted || !this.isConnected || generation !== this.generation) return;
+      const editor = new JigsawEditor(resolvedSchemas ? { ...documents, resolvedSchemas } : documents);
       await editor.ready;
       if (!this.isConnected || generation !== this.generation) return;
       editor.changeHooks = this.hooks;

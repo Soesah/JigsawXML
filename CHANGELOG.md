@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Automatically load XSD includes and imports with same-origin-only shared headers and redirect rejection.
 - Added explicitly host-supplied same-namespace XSD includes without external fetching.
 - Added same-schema named and nested XSD attribute groups, with schema-checked attribute editing.
 - Added revision-scoped host publication errors with accessible navigation to mapped XML elements.

@@ -10,6 +10,7 @@ import { SchemaAttribute } from '../schema/definition/schema-attribute';
 import { SchemaElement } from '../schema/definition/schema-element';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
 import { EDITOR_NAMESPACE } from '../core/info';
+import type { ResolvedSchemas } from '../schema/schema-resources';
 
 const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/';
@@ -21,7 +22,7 @@ export class ComplexDocument {
   private readonly beforeRoot: Array<ComplexComment | ComplexProcessingInstruction>;
   private readonly afterRoot: Array<ComplexComment | ComplexProcessingInstruction>;
 
-  constructor(document: Document, xsd: Document) {
+  constructor(document: Document, xsd: Document, schemas?: ResolvedSchemas) {
     const inspect = (node: Node) => {
       if (node.nodeType === Node.DOCUMENT_TYPE_NODE) {
         throw new Error('XML document types are not supported by the editor.');
@@ -45,7 +46,7 @@ export class ComplexDocument {
     this.afterRoot = metadata(siblings.slice(rootIndex + 1));
     const parser = new SchemaParser();
 
-    this.schema = parser.parse(xsd);
+    this.schema = parser.parse(xsd, schemas?.documents.slice(1), schemas?.imports);
     this.root = this.parseComplexNode(document.documentElement, null, 0);
   }
 
