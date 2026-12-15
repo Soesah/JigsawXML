@@ -116,7 +116,9 @@ for (const processor of ['fallback', 'native'] as const) {
       selection.removeAllRanges(); selection.addRange(range);
       const data = new DataTransfer();
       data.setData('text/plain', 'New heading\nBody bold\nFirst\nSecond');
-      data.setData('text/html', '<h2>New heading</h2><p>Body <strong>bold</strong></p><ul><li>First</li><li>Second</li></ul>');
+      data.setData('text/html', '<div class="WordSection1"><h2 class="MsoHeading">New heading</h2>' +
+        '<p class="MsoNormal" style="margin:0">Body <strong style="color:red" onclick="throw 1">bold</strong></p>' +
+        '<ul class="MsoList"><li><p style="margin:0">First</p></li><li>Second</li></ul></div>');
       const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'clipboardData', { value: data });
       element.dispatchEvent(event);
@@ -161,6 +163,32 @@ test('refuses unsupported rich content without fetching resources or changing XM
   expect(result.after).toBe(result.before);
   expect(result.detail?.phase).toBe('edit');
   expect(result.detail?.message).toContain('unsupported element <img>');
+  expect(requests).toBe(0);
+});
+
+test('ignores clipboard metadata without loading resources or executing attributes', async ({ page }) => {
+  let requests = 0;
+  await page.route('https://invalid.example/**', route => { requests++; return route.abort(); });
+  await page.goto('/article/article-demo.html');
+  const paragraph = page.locator('.jigsaw-content .section > p').first();
+  await paragraph.click();
+  const result = await paragraph.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element); range.collapse(false);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges(); selection.addRange(range);
+    const data = new DataTransfer();
+    data.setData('text/plain', 'New bold');
+    data.setData('text/html', '<link rel="stylesheet" href="https://invalid.example/clipboard.css">' +
+      '<style>p { background-image: url(https://invalid.example/clipboard.png) }</style>' +
+      '<span onclick="window.clipboardExecuted=true" style="font-weight:bold;background:url(https://invalid.example/x)">New bold</span>');
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    element.dispatchEvent(event);
+    return (window as Window & { clipboardExecuted?: boolean }).clipboardExecuted;
+  });
+  await expect(paragraph.locator('strong').last()).toHaveText('New bold');
+  expect(result).toBeUndefined();
   expect(requests).toBe(0);
 });
 

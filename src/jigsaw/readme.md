@@ -488,11 +488,15 @@ change. Existing text around the selection is retained when it can be placed
 without losing XML metadata or violating the schema.
 
 Supported inline HTML includes `b`/`strong`, `i`/`em`, `u`, `s`/`strike`/`del`,
-`code`, `sup`, `sub`, `a`, `span` and `br`. Inline bold, italic, underline,
-strikethrough, superscript and subscript styles are also recognized. Other
-attributes, styles or elements, including images and nested lists, are refused
-with an edit error; the editor does not fetch clipboard resources. This means
-some word-processor clipboard HTML requires pasting as plain text instead.
+`code`, `sup`, `sub`, `a`, `span`, `font`, `o:p` and `br`. Bold, italic,
+underline, strikethrough, superscript and subscript styles are also recognized.
+Unmapped attributes and styles are ignored, including word-processor metadata;
+clipboard stylesheet and document metadata are not applied;
+formatting and links without an applicable role are reduced to their text.
+Unsupported structures and elements, including images and nested lists, are
+refused with an edit error; the editor does not fetch clipboard resources.
+Some word-processor clipboard HTML therefore still requires plain-text paste.
+Clipboard links with unsafe URL schemes are refused.
 Unsupported HTML is never silently replaced by its plain-text representation.
 When HTML is unavailable, plain-text paste retains its existing behavior.
 Direct attribute values always accept plain text only.

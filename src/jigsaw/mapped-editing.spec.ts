@@ -157,17 +157,51 @@ it('refuses rich paste at a UTF-16 surrogate boundary', () => {
   }) }));
 });
 
-it('rejects unknown clipboard styling rather than silently dropping it', () => {
+it('ignores unmapped word-processor attributes and styles while preserving supported formatting', () => {
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<span class="MsoNormal" lang="en" onclick="evil()" ' +
+    'style="font-weight:700;color:red;mso-list:l0">Text</span><font face="Arial"> more</font><o:p>!</o:p>');
+  expect(xml(editor)).toContain('<paragraph>Before<strong>Text</strong> more!</paragraph>');
+  editor.undo();
+  expect(xml(editor)).toContain('<paragraph>Before</paragraph>');
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>Before<strong>Text</strong> more!</paragraph>');
+});
+
+it('preserves word-processor headings, paragraph styling and list item wrappers', () => {
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<meta charset="utf-8"><style>.MsoNormal { color: red }</style>' +
+    '<link rel="stylesheet" href="https://invalid.example/style.css">' +
+    '<div class="WordSection1"><p class="MsoNormal" style="font-weight:bold;margin:0">' +
+    'Word text</p><ul style="margin:0"><li class="MsoListParagraph"><p style="font-style:italic">' +
+    'First</p></li><li data-extra="ignored">Second</li></ul></div>');
+  expect(xml(editor)).toContain('<paragraph>Before</paragraph><paragraph><strong>Word text</strong></paragraph>' +
+    '<list><item><emphasis>First</emphasis></item><item>Second</item></list>');
+});
+
+it('preserves text when inline roles or link mappings are unavailable', () => {
+  const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
+  const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
+  const element = select(paragraph, 'Before', 6, 6);
+  pasteHTML(editor, element, '<span style="color:red"><s>struck</s> <a href="https://example.com">link</a></span>');
+  expect(xml(editor)).toContain('<paragraph>Beforestruck link</paragraph>');
+});
+
+it('rejects unsafe clipboard link destinations without changing XML', () => {
   const editor = makeEditor(recipe('<paragraph>Before</paragraph>'));
   const paragraph = editor.document.root.elementChildNodes[1].firstElementChild;
   const element = select(paragraph, 'Before', 6, 6);
   const error = jest.fn();
   editor.on('editError', error);
-  pasteHTML(editor, element, '<span style="font-weight:bold;mso-list:l0">Text</span>');
+  pasteHTML(editor, element, '<a href="javascript:alert(1)">Text</a>');
   expect(xml(editor)).toContain('<paragraph>Before</paragraph>');
   expect(editor.canUndo).toBe(false);
   expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
-    message: expect.stringContaining("unsupported style 'mso-list'"),
+    message: expect.stringContaining('unsafe destination'),
   }) }));
 });
 

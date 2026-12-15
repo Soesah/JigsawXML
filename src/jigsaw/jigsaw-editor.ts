@@ -720,22 +720,22 @@ export class JigsawEditor extends EventEmitter {
       }
       return this.mappedNode(mapping, parent, current) ?? fail(`'${role}' is not allowed in this location.`);
     };
-    const makeInline = (parent: ComplexNode, parts: RichInline[]): ComplexNodes[] => parts.map(part => {
+    const makeInline = (parent: ComplexNode, parts: RichInline[]): ComplexNodes[] => parts.flatMap(part => {
       if (typeof part === 'string') {
         if (/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(part)) {
           return fail('text contains invalid XML characters.');
         }
-        return new ComplexText(part, parent, 0);
+        return [new ComplexText(part, parent, 0)];
       }
       let child: ComplexNode;
       if (part.role === 'link') {
         const mapping = this.nodeConfig.getMapping('link');
         const attribute = this.nodeConfig.getLinkAttribute();
-        if (!mapping || !attribute) return fail("the 'link' role is not configured.");
+        if (!mapping || !attribute) return makeInline(parent, part.children);
         const definitions = this.document.schema.childElements(parent.schema).filter(schema =>
           schema.name === mapping.name && schema.namespaceURI === mapping.namespaceURI);
         if (definitions.length !== 1 || this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined) {
-          return fail('a link is not allowed in this location.');
+          return makeInline(parent, part.children);
         }
         const prefix = mapping.namespaceURI && parent.namespaceURI === mapping.namespaceURI && parent.name.includes(':')
           ? `${parent.name.split(':')[0]}:` : '';
@@ -743,7 +743,7 @@ export class JigsawEditor extends EventEmitter {
         const fields = attributeFields(child, this.nodeConfig);
         const url = fields.find(field => field.name === attribute.name && field.namespaceURI === attribute.namespaceURI);
         if (!url?.editable || fields.some(field => field.required && field !== url)) {
-          return fail('the link destination cannot be set safely.');
+          return makeInline(parent, part.children);
         }
         const result = buildAttributes(child, fields.filter(field => field.editable).map(field => ({
           name: field.name, namespaceURI: field.namespaceURI, present: field === url || field.present,
@@ -751,13 +751,19 @@ export class JigsawEditor extends EventEmitter {
         })), this.nodeConfig);
         if ('error' in result) return fail(result.error);
         child.setAttributes(result.attributes);
-      } else child = mapped(part.role, parent);
+      } else {
+        const mapping = this.nodeConfig.getMapping(part.role);
+        const candidate = mapping && this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) === undefined
+          ? this.mappedNode(mapping, parent, current) : null;
+        if (!candidate) return makeInline(parent, part.children);
+        child = candidate;
+      }
       const children = makeInline(child, part.children);
       if ((!child.mixed && child.schema.valueType !== SchemaType.String) || !child.acceptsChildren(children)) {
         return fail(`'${part.role}' cannot contain the pasted content.`);
       }
       child.setChildNodes(children);
-      return child;
+      return [child];
     });
 
     const paragraph = this.nodeConfig.getMapping('paragraph');
