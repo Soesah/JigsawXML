@@ -238,6 +238,15 @@ operation rechecks current schema constraints and is undoable.
 
 ## Editing
 
+In the editing view, unmodified Left/Right move between visible editable
+fields at their boundaries, including directly mapped attribute values.
+Up/Down use the nearest horizontal caret position on the adjacent visual line,
+falling back to the previous/next editable field in display order. Native
+movement inside a multiline field, Shift selections, modified shortcuts and
+composition remain unchanged. Restricted-choice controls keep their Up/Down
+menu behavior; read-only and hidden targets are skipped. The Attributes panel
+retains its own keyboard controls.
+
 Mapped XSD string and mixed-content elements support text editing and
 plain-text paste. Enter splits a compatible mixed-content block; Backspace and
 Delete merge adjacent compatible blocks at their boundaries when the schema

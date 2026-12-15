@@ -20,6 +20,9 @@ breadcrumb and right-click deletion actions respect required nodes and minimum
 occurrences, and are checked again when invoked.
 Backspace can also remove an otherwise empty item when schema and content
 checks permit, returning the caret to the preceding item's last mapped field.
+In the editing view, Left/Right cross editable-field boundaries and Up/Down
+follow the nearest visual line, including across structured items. Native
+in-field movement, selections and modified shortcuts remain available.
 The toolbar's Attributes button toggles a panel over the right side of the
 document inside the editor. Valid edits are applied immediately; invalid values
 remain in the panel until corrected and do not change the XML.

@@ -110,6 +110,7 @@ export class DOMRenderer {
           }
           const edit = () => handlers.editAttribute(target, field);
           element.setAttribute('role', 'button');
+          element.setAttribute('data-jigsaw-attribute-action', '');
           element.setAttribute('tabindex', '0');
           element.setAttribute('contenteditable', 'false');
           element.setAttribute('aria-label', handlers.attributeLabel(target, field));

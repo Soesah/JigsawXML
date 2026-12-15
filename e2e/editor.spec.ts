@@ -230,6 +230,114 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(ingredients).toHaveCount(4);
     });
 
+    test('navigates editable values and structured items with unmodified cursor keys', async ({ localPage: page }) => {
+      await mount(page);
+      const before = await save(page);
+      const title = page.locator('.jigsaw-content h2');
+      const servings = page.getByRole('textbox', { name: 'Edit Servings', exact: true }).first();
+      await selectText(title, 'Tomato soup'.length, 'Tomato soup'.length);
+      await page.keyboard.press('ArrowRight');
+      await expect(servings).toBeFocused();
+      expect(await servings.evaluate(element => {
+        const range = document.getSelection()!.getRangeAt(0);
+        const prefix = range.cloneRange(); prefix.selectNodeContents(element); prefix.setEnd(range.startContainer, range.startOffset);
+        return prefix.toString();
+      })).toBe('');
+      await page.keyboard.press('ArrowLeft');
+      await expect(title).toBeFocused();
+
+      const ingredients = page.locator('.jigsaw-content li.ingredient');
+      const firstName = ingredients.nth(0).locator('.name[contenteditable="true"]');
+      const secondAmount = ingredients.nth(1).locator('.amount[contenteditable="true"]');
+      const secondName = ingredients.nth(1).locator('.name[contenteditable="true"]');
+      await selectText(firstName, (await firstName.innerText()).length, (await firstName.innerText()).length);
+      await page.keyboard.press('ArrowRight');
+      await expect(secondAmount).toBeFocused();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expect(secondName).toBeFocused();
+      await page.keyboard.press('ArrowLeft');
+      await expect(secondAmount).toBeFocused();
+      await selectText(secondName, 1, 1);
+      await page.keyboard.press('ArrowRight');
+      await expect(secondName).toBeFocused();
+      expect(await secondName.evaluate(() => document.getSelection()!.anchorOffset)).toBe(2);
+      await selectText(secondName, 0, 0);
+      await page.keyboard.press('Shift+ArrowLeft');
+      await expect(secondName).toBeFocused();
+      expect(await save(page)).toBe(before);
+    });
+
+    test('uses the nearest horizontal position on the adjacent visual line', async ({ localPage: page }) => {
+      await mount(page);
+      await page.addStyleTag({ content: `
+        .jigsaw-content li.ingredient { display: flex; align-items: baseline; margin-block: 12px; }
+        .jigsaw-content li.ingredient .amount { display: inline-block; width: 120px; }
+        .jigsaw-content li.ingredient .name { display: inline-block; }
+      ` });
+      const items = page.locator('.jigsaw-content li.ingredient');
+      const firstName = items.nth(0).locator('.name[contenteditable="true"]');
+      const secondName = items.nth(1).locator('.name[contenteditable="true"]');
+      await selectText(firstName, 2, 2);
+      await page.keyboard.press('ArrowDown');
+      await expect(secondName).toBeFocused();
+      expect(await secondName.evaluate(() => document.getSelection()!.anchorOffset)).toBeGreaterThan(0);
+      await page.keyboard.press('ArrowUp');
+      await expect(firstName).toBeFocused();
+    });
+
+    test('preserves native movement within wrapped content and during composition', async ({ localPage: page }) => {
+      await mount(page);
+      await page.addStyleTag({ content: '.jigsaw-content p[contenteditable="true"] { width: 90px; }' });
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
+      const secondLine = await paragraph.evaluate(element => {
+        const text = element.firstChild!;
+        const range = document.createRange();
+        range.setStart(text, 0); range.collapse(true);
+        const firstTop = range.getBoundingClientRect().top;
+        for (let offset = 1; offset <= (text.textContent ?? '').length; offset++) {
+          range.setStart(text, offset); range.collapse(true);
+          if (range.getBoundingClientRect().top > firstTop + 1) return offset;
+        }
+        throw new Error('Expected wrapped text');
+      });
+      await selectText(paragraph, secondLine, secondLine);
+      await page.keyboard.press('ArrowUp');
+      await expect(paragraph).toBeFocused();
+      const lineAfter = await paragraph.evaluate(() => document.getSelection()!.getRangeAt(0).getBoundingClientRect().top);
+      const firstLine = await paragraph.evaluate(element => {
+        const range = document.createRange(); range.setStart(element.firstChild!, 0); range.collapse(true);
+        return range.getBoundingClientRect().top;
+      });
+      expect(Math.abs(lineAfter - firstLine)).toBeLessThan(2);
+      const name = page.locator('.jigsaw-content li.ingredient .name[contenteditable="true"]').first();
+      await selectText(name, 0, 0);
+      await name.dispatchEvent('compositionstart');
+      await page.keyboard.press('ArrowLeft');
+      await expect(name).toBeFocused();
+      await name.dispatchEvent('compositionend', { data: '' });
+    });
+
+    test('falls back to document order when there is no target on another visual line', async ({ localPage: page }) => {
+      await mount(page);
+      const names = page.locator('.jigsaw-content li.ingredient .name[contenteditable="true"]');
+      await page.locator('.jigsaw-content').evaluate(content => {
+        const keep = Array.from(content.querySelectorAll<HTMLElement>('li.ingredient .name[contenteditable="true"]')).slice(0, 2);
+        content.querySelectorAll<HTMLElement>('[data-editor-node-id][contenteditable="true"], [data-jigsaw-attribute-owner], [data-jigsaw-attribute-action]')
+          .forEach(element => { if (!keep.includes(element)) element.style.display = 'none'; });
+        keep.forEach((element, index) => {
+          element.style.position = 'fixed'; element.style.top = '250px'; element.style.left = `${100 + index * 200}px`;
+        });
+      });
+      await selectText(names.nth(0), 2, 2);
+      await page.keyboard.press('ArrowDown');
+      await expect(names.nth(1)).toBeFocused();
+      expect(await names.nth(1).evaluate(() => document.getSelection()!.anchorOffset)).toBe(0);
+      await page.keyboard.press('ArrowUp');
+      await expect(names.nth(0)).toBeFocused();
+      expect(await names.nth(0).evaluate(element => document.getSelection()!.anchorOffset === element.textContent!.length)).toBe(true);
+    });
+
     test('defers host-derived updates until synthetic composition completes', async ({ localPage: page }) => {
       await mount(page);
       await page.locator('jigsaw-xml').evaluate(element => {

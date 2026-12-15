@@ -8,6 +8,7 @@ import { loadResource, parseResourceConfig, ResourceKind, ResourceLoadError } fr
 import { restoreTextSelection } from './util/text-selection';
 import { Localization, TranslationCatalog } from './i18n';
 import { ChangeHook, normalizeChangeHooks } from './change-hook';
+import { installEditableNavigation } from './ui/editable-navigation';
 
 export interface JigsawSaveDetail { xml: string }
 export interface JigsawErrorDetail {
@@ -236,6 +237,7 @@ export class JigsawXML extends HTMLElement {
       controls.setProjectUrl(this.url);
       const content = document.createElement('div');
       content.className = 'jigsaw-content';
+      installEditableNavigation(content);
       this.content = content;
       this.append(controls.element, content, controls.breadcrumbs, controls.dialogs);
       controls.connect(content);
