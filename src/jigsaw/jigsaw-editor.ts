@@ -21,6 +21,7 @@ import { isProcessingInstruction, isElement, isText } from './document/elements/
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
+import { planTable, TableAction, TableFailure, TablePlan } from './document/table-edit';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { markBuiltinAttributeDispatch } from './util/xslt-attribute-dispatch';
 import { markAttributeCopyOutputs } from './util/xslt-attribute-copy';
@@ -880,6 +881,43 @@ export class JigsawEditor extends EventEmitter {
     this.emit('changedDocument', { id: focus.uuid, offset: 0 });
     this.emit('changedFocus', focus);
     return true;
+  }
+
+  private tablePlan(action: TableAction, context: ComplexNode, rows?: number, columns?: number): TablePlan | TableFailure {
+    const mapping = this.nodeConfig.getTableMapping();
+    if (!mapping || !this.liveNode(context) || this.composing || this.runningHooks) return 'context';
+    const roles = Object.values(mapping);
+    if (new Set(roles.map(role => JSON.stringify([role.name, role.namespaceURI]))).size !== roles.length ||
+        roles.some(role => this.nodeConfig.getInsertTemplate(role.name, role.namespaceURI) !== undefined)) return 'schema';
+    const result = planTable(action, context, mapping,
+      (parent, role) => this.createInsertionNode(parent, role.name, role.namespaceURI), rows, columns);
+    if (typeof result === 'string') return result;
+    const valid = (node: ComplexNode): boolean => node.acceptsChildren(node.childNodes) &&
+      !this.nodeValueError(node, this.textValue(node)) && node.elementChildNodes.every(valid);
+    return result.changes.some(change => change.children.some(child => isElement(child) &&
+      !this.document.root.getComplexNode(child.uuid) && !valid(child))) ? 'schema' : result;
+  }
+
+  public tableFailure(action: TableAction, context: ComplexNode, rows?: number, columns?: number): TableFailure | null {
+    const plan = this.tablePlan(action, context, rows, columns);
+    return typeof plan === 'string' ? plan : null;
+  }
+
+  public editTable(action: TableAction, context: ComplexNode, rows?: number, columns?: number): TableFailure | null {
+    this.hookFailure = false;
+    const plan = this.tablePlan(action, context, rows, columns);
+    if (typeof plan === 'string') return plan;
+    const derived = this.structuralChangeHooks(root => {
+      for (const change of plan.changes) this.stageChildren(root.getComplexNode(change.parent.uuid)!, change.children);
+    });
+    if (!derived) return null;
+    this.recordHistory(this.snapshot());
+    for (const change of plan.changes) change.parent.setChildNodes(change.children);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedDocument', { id: plan.focus.uuid, offset: 0 });
+    this.emit('changedFocus', plan.focus);
+    return null;
   }
 
   public canRemoveNode(node: ComplexNode): boolean {

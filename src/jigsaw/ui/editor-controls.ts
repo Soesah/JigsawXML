@@ -7,7 +7,7 @@ import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
 import { button, createIcon, helpToggle, node, positionMenu } from './control-dom';
 import './editor-toolbar';
-import { ToolbarAction } from './editor-toolbar';
+import { ToolbarAction, tableFailureKey } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
 import logo from '../assets/front-crafter.svg';
 import { valueControl } from './value-control';
@@ -154,6 +154,11 @@ export class EditorControls {
       case 'save': this.editor.save(); break;
       case 'inline': this.editor.applyInline(action.role); break;
       case 'block': this.editor.convertBlock(action.role, context); break;
+      case 'table': {
+        const failure = this.editor.editTable(action.action, context, action.rows, action.columns);
+        if (failure) this.editor.emit('editError', this.label(tableFailureKey[failure]));
+        break;
+      }
       case 'insert': this.performContextAction(action); break;
       case 'delete': this.performContextAction(action); break;
     }

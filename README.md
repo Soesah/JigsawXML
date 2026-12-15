@@ -13,6 +13,9 @@ The interface includes schema-aware insertion and deletion, an attribute
 side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls and structured item splitting require
 explicit mappings to elements in the host schema.
+Configured tables also offer a size picker and schema-checked row and column
+insertion and deletion. Tables with spanning cells are protected from these
+commands; alignment and cell merging or splitting are not provided.
 The toolbar's Insert menu lists schema-valid additions for the current element
 and its ancestors, and is hidden when none are available.
 The Delete menu lists only removable elements in that same context. Toolbar,
@@ -69,7 +72,7 @@ Open <http://127.0.0.1:8484/> to choose the recipe or article demo, or visit
 `/recipe/recipe-demo.html` and `/article/article-demo.html` directly. The recipe
 is synthetic and does not require the original recipe server. Save displays XML
 on the page; it does not persist data. The article demo includes node labels,
-placeholders, attribute help and formatting mappings, and references an external sample image.
+placeholders, attribute help, formatting and table mappings, and references an external sample image.
 Its preformatted block is read-only because the stylesheet inserts an extra
 wrapper that cannot be mapped safely. Each demo's source and fixtures are grouped
 under `demo/recipe/` and `demo/article/`; the editor library remains under

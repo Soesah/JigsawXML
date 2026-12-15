@@ -1,4 +1,12 @@
 {
+  "table": {
+    "table": { "name": "table" },
+    "header": { "name": "thead" },
+    "body": { "name": "tbody" },
+    "row": { "name": "row" },
+    "headerCell": { "name": "thcell" },
+    "cell": { "name": "cell" }
+  },
   "mappings": {
     "bold": { "name": "bold" },
     "italic": { "name": "italic" },

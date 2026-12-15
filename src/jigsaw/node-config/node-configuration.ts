@@ -50,10 +50,19 @@ export interface SplitItemMapping {
 }
 
 type InputMapping = { name: string; namespaceURI?: string | null };
+export interface TableMapping {
+  table: ElementMapping;
+  header: ElementMapping;
+  body: ElementMapping;
+  row: ElementMapping;
+  headerCell: ElementMapping;
+  cell: ElementMapping;
+}
 export interface EditorConfiguration {
   nodes: NodeConfig[];
   mappings?: Partial<Record<TextEditorRole, InputMapping>>;
   splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping }>;
+  table?: Record<keyof TableMapping, InputMapping>;
 }
 
 export function matchingChoice(options: ResolvedValues, value: string, type: SchemaType): number {
@@ -78,6 +87,7 @@ export class NodeConfiguration {
   private config: NodeConfig[];
   private mappings: Partial<Record<TextEditorRole, ElementMapping>> = {};
   private splitItems: SplitItemMapping[] = [];
+  private table?: TableMapping;
 
   constructor(config: unknown) {
     const object = !Array.isArray(config) && config !== null && typeof config === 'object'
@@ -164,6 +174,30 @@ export class NodeConfiguration {
         return { container: element(mapping.container), item: element(mapping.item), content: element(mapping.content) };
       });
     }
+    if (object?.table !== undefined) {
+      if (!object.table || typeof object.table !== 'object' || Array.isArray(object.table)) {
+        throw new Error('Editor table must contain table, header, body, row, headerCell and cell mappings.');
+      }
+      const input = object.table as Record<string, unknown>;
+      const roles = ['table', 'header', 'body', 'row', 'headerCell', 'cell'] as const;
+      if (Object.keys(input).some(key => !roles.includes(key as typeof roles[number]))) {
+        throw new Error('Editor table contains an unknown mapping.');
+      }
+      const read = (role: typeof roles[number]): ElementMapping => {
+        const value = input[role];
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          throw new Error(`Editor table mapping '${role}' must specify an element name.`);
+        }
+        const { name, namespaceURI } = value as Record<string, unknown>;
+        if (typeof name !== 'string' || !name || name.includes(':') ||
+            (namespaceURI !== undefined && namespaceURI !== null && typeof namespaceURI !== 'string')) {
+          throw new Error(`Editor table mapping '${role}' must specify a local element name and optional namespaceURI.`);
+        }
+        return { name, namespaceURI: namespaceURI || null };
+      };
+      this.table = { table: read('table'), header: read('header'), body: read('body'),
+        row: read('row'), headerCell: read('headerCell'), cell: read('cell') };
+    }
     if (!object || object.mappings === undefined) return;
     if (!object.mappings || typeof object.mappings !== 'object' || Array.isArray(object.mappings)) {
       throw new Error('Editor mappings must be an object.');
@@ -183,6 +217,8 @@ export class NodeConfiguration {
   }
 
   public getMapping(role: TextEditorRole): ElementMapping | undefined { return this.mappings[role]; }
+
+  public getTableMapping(): TableMapping | undefined { return this.table; }
 
   public getMappedRoles(): TextEditorRole[] { return Object.keys(this.mappings) as TextEditorRole[]; }
 

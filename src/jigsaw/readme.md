@@ -73,7 +73,7 @@ Find and replace operates on XML text rather than rendered HTML. Matches are
 literal and limited to individual mixed-content or string-typed XML text nodes;
 it does not search attributes, numeric values or across element boundaries. Replacements preserve XML structure and
 form one undo action. The editor does not validate XSD text facets or all
-datatype constraints. Link, image, table and source-editing controls from JigsawMD are not offered:
+datatype constraints. Link, image and source-editing controls from JigsawMD are not offered:
 XML schemas and XSL transformations do not define a general mapping for those
 actions, and the editor cannot safely invent that mapping. No image upload
 integration is supplied.
@@ -246,6 +246,36 @@ roles appear. Unknown roles, malformed mappings and element names absent from
 the XSD fail initialization. The XSL stylesheet must render each mapped XML
 element to a uniquely mapped HTML element with unchanged text and children.
 `demo/recipe/config.json` and `demo/recipe/recipe.xsd` provide a working example.
+
+### Table commands
+
+The optional `table` configuration enables a table picker and row/column
+commands for schemas with separate header and body sections:
+
+```json
+{
+  "nodes": [],
+  "table": {
+    "table": { "name": "table" },
+    "header": { "name": "thead" },
+    "body": { "name": "tbody" },
+    "row": { "name": "row" },
+    "headerCell": { "name": "thcell" },
+    "cell": { "name": "cell" }
+  }
+}
+```
+
+Each mapping accepts a local name and optional `namespaceURI`, as above. The
+picker creates 2–12 rows (including one header row) and 1–12 columns; the
+default is 3 by 3. Commands are checked against the live schema and each is
+one undoable edit. They require a rectangular table with one body section,
+at most one header section and at least one row and cell per section. Tables
+with spanning cells, unrecognized structural attributes, insertion templates
+on table elements, or unsupported structure are refused rather than changed.
+Deletion also refuses XML comments, processing instructions and CDATA in the
+removed row or cells. Alignment and merge/split commands are not implemented.
+The article demo provides a complete example.
 
 Inline controls wrap nonempty selections across text and inline XML nodes within
 one uniquely mapped editable block, or unwrap selected portions of existing

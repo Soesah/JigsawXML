@@ -49,6 +49,7 @@ export function createIcon(name: string): SVGSVGElement {
     attributes: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
     add: 'M12 5v14M5 12h14',
     delete: 'M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7',
+    table: 'M4 4h16v16H4zM4 9h16M4 14h16M10 4v16M15 4v16',
     search: 'm14 14 6 6M7 10h6',
     settings: 'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4',
     help: 'M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 4m0 3h.01',

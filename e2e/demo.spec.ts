@@ -1,6 +1,97 @@
 import { expect, test } from '@playwright/test';
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`inserts and edits tables using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const tableMenu = page.locator('details[data-action="table"]');
+    const summary = tableMenu.locator('summary');
+    const oldCell = page.locator('.jigsaw-content tbody td').first();
+    await oldCell.click();
+    await summary.click();
+    await expect(tableMenu.getByText('Row and column commands are unavailable for tables with spanning cells.')).toBeVisible();
+    await expect(tableMenu.getByRole('button', { name: 'Delete row' })).toBeDisabled();
+    await summary.click();
+    await page.locator('.jigsaw-content h2').first().click();
+    await summary.click();
+    const selected = tableMenu.getByRole('gridcell', { name: 'Table size: 3 rows by 3 columns' });
+    await selected.focus();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    const table = page.locator('.jigsaw-content table').last();
+    await expect(page.locator('.jigsaw-content table')).toHaveCount(2);
+    await expect(table.locator('thead th')).toHaveCount(2);
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table.locator('tbody td')).toHaveCount(2);
+    await table.locator('tbody td').first().click();
+    await page.keyboard.insertText('Value');
+    await expect(table.locator('tbody td').first()).toHaveText('Value');
+    await summary.click();
+    await tableMenu.getByRole('button', { name: 'Add row after' }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+    await summary.click();
+    await tableMenu.getByRole('button', { name: 'Add column after' }).click();
+    await expect(table.locator('thead th')).toHaveCount(3);
+    await expect(table.locator('tbody td')).toHaveCount(6);
+    await summary.click();
+    await tableMenu.getByRole('button', { name: 'Delete column' }).click();
+    await expect(table.locator('thead th')).toHaveCount(2);
+    await summary.click();
+    await tableMenu.getByRole('button', { name: 'Delete row' }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const xml = await page.locator('#saved-xml').inputValue();
+    const counts = await page.evaluate(source => {
+      const doc = new DOMParser().parseFromString(source, 'application/xml');
+      const tables = doc.querySelectorAll('table');
+      const inserted = tables[tables.length - 1];
+      return [tables.length, inserted.querySelectorAll('thead thcell').length,
+        inserted.querySelectorAll('tbody row').length, inserted.querySelectorAll('tbody cell').length];
+    }, xml);
+    expect(counts).toEqual([2, 2, 1, 2]);
+    expect(xml).toContain('<cell>Value</cell>');
+    expect(xml).not.toContain('editor:node-id');
+    const heading = page.locator('.jigsaw-content h2').first();
+    await heading.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 4);
+      range.collapse(true);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await summary.click();
+    const pointerChoice = tableMenu.getByRole('gridcell', { name: 'Table size: 4 rows by 1 columns' });
+    await pointerChoice.hover();
+    await expect(tableMenu.locator('.jigsaw-table-size')).toHaveText('Table size: 4 rows by 1 columns');
+    await pointerChoice.click();
+    const pointerTable = page.locator('.jigsaw-content table').last();
+    await expect(page.locator('.jigsaw-content table')).toHaveCount(3);
+    await expect(pointerTable.locator('tbody tr')).toHaveCount(3);
+    await expect(pointerTable.locator('thead th')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.locator('.jigsaw-content table')).toHaveCount(2);
+    expect(await heading.evaluate(element => {
+      const selection = document.getSelection();
+      return selection?.anchorNode === element.firstChild && selection.anchorOffset === 4;
+    })).toBe(true);
+  });
+}
+
+for (const processor of ['fallback', 'native'] as const) {
   test(`edits the article demo using ${processor} XSLT`, async ({ page, baseURL }) => {
     const unexpected: string[] = [];
     const errors: string[] = [];

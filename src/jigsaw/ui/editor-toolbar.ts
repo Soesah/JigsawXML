@@ -6,6 +6,7 @@ import { attributePanelTargets } from './attribute-targets';
 import { button, createIcon, node, positionMenu } from './control-dom';
 import logo from '../assets/front-crafter.svg';
 import { Localization, TranslationKey } from '../i18n';
+import { TableAction, TableFailure } from '../document/table-edit';
 
 type Locale = 'en' | 'nl';
 export type ToolbarAction =
@@ -13,7 +14,13 @@ export type ToolbarAction =
   | { type: 'inline'; role: InlineRole }
   | { type: 'insert'; target: ComplexNode; name: string }
   | { type: 'delete'; target: ComplexNode }
+  | { type: 'table'; action: TableAction; rows?: number; columns?: number }
   | { type: 'block'; role: BlockRole | 'bulletList' | 'orderedList' };
+
+export const tableFailureKey: Record<TableFailure, TranslationKey> = {
+  context: 'tableContext', spans: 'tableSpans', structure: 'tableStructure',
+  schema: 'tableSchema', metadata: 'tableMetadata',
+};
 
 export class EditorToolbar extends HTMLElement {
   private readonly toolbar = node('nav', undefined, 'jigsaw-toolbar');
@@ -98,6 +105,7 @@ export class EditorToolbar extends HTMLElement {
     const tools = node('div', undefined, 'jigsaw-toolbar-group');
     tools.append(this.contextMenu('insert', this.label("insert")),
       this.contextMenu('delete', this.label("delete")));
+    if (editor.nodeConfig.getTableMapping()) tools.append(this.tableMenu());
     const attributes = button(this.label("attributes"), () => this.action({ type: 'attributes' }), true, 'attributes');
     attributes.dataset.action = 'attributes';
     attributes.setAttribute('aria-expanded', 'false');
@@ -136,6 +144,82 @@ export class EditorToolbar extends HTMLElement {
     return menu;
   }
 
+  private tableMenu(): HTMLDetailsElement {
+    const menu = node('details', undefined, 'jigsaw-menu jigsaw-command-menu');
+    menu.dataset.action = 'table';
+    const summary = node('summary');
+    summary.append(createIcon('table'), node('span', this.label('table')));
+    summary.setAttribute('aria-label', this.label('table'));
+    summary.addEventListener('mousedown', event => event.preventDefault());
+    const actions = node('div', undefined, 'jigsaw-menu-actions');
+    const send = (action: TableAction, rows?: number, columns?: number) => {
+      menu.open = false;
+      this.action({ type: 'table', action, rows, columns });
+    };
+    const insert = button(this.label('insertTable'), () => send('insert', 3, 3), true);
+    insert.dataset.tableAction = 'insert';
+    actions.append(insert);
+    const size = node('p', undefined, 'jigsaw-table-size');
+    size.setAttribute('aria-live', 'polite');
+    const grid = node('div', undefined, 'jigsaw-table-grid');
+    grid.setAttribute('role', 'grid');
+    grid.setAttribute('aria-label', this.label('insertTable'));
+    const cells: HTMLButtonElement[][] = [];
+    const updateSize = (row: number, column: number) => {
+      size.textContent = this.label('tableSize').replace('{rows}', String(row)).replace('{columns}', String(column));
+      cells.forEach((line, r) => line.forEach((control, c) => {
+        control.dataset.selected = String(r + 2 <= row && c + 1 <= column);
+        control.tabIndex = r + 2 === row && c + 1 === column ? 0 : -1;
+        control.setAttribute('aria-selected', String(control.tabIndex === 0));
+      }));
+    };
+    for (let row = 2; row <= 12; row++) {
+      const line = node('div', undefined, 'jigsaw-table-grid-row');
+      line.setAttribute('role', 'row');
+      const controls: HTMLButtonElement[] = [];
+      cells.push(controls);
+      for (let column = 1; column <= 12; column++) {
+        const label = this.label('tableSize').replace('{rows}', String(row)).replace('{columns}', String(column));
+        const control = button(label, () => send('insert', row, column), true);
+        control.setAttribute('role', 'gridcell');
+        control.setAttribute('aria-label', label);
+        control.textContent = '';
+        control.addEventListener('pointerenter', () => updateSize(row, column));
+        control.addEventListener('focus', () => updateSize(row, column));
+        control.addEventListener('keydown', event => {
+          const direction = getComputedStyle(grid).direction === 'rtl' ? -1 : 1;
+          const nextRow = Math.max(2, Math.min(12, row + (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0)));
+          const nextColumn = Math.max(1, Math.min(12, column + (event.key === 'ArrowRight' ? direction : event.key === 'ArrowLeft' ? -direction : 0)));
+          if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+          event.preventDefault();
+          cells[nextRow - 2][nextColumn - 1].focus();
+        });
+        controls.push(control); line.append(control);
+      }
+      grid.append(line);
+    }
+    updateSize(3, 3);
+    actions.append(size, grid);
+    for (const action of ['addRowBefore', 'addRowAfter', 'deleteRow',
+      'addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const) {
+      const control = button(this.label(action), () => send(action), true);
+      control.dataset.tableAction = action;
+      actions.append(control);
+    }
+    const notice = node('p', undefined, 'jigsaw-table-notice');
+    notice.setAttribute('role', 'status');
+    actions.append(notice);
+    menu.append(summary, actions);
+    menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault(); event.stopPropagation();
+        menu.open = false; summary.focus();
+      }
+    });
+    return menu;
+  }
+
   setAttributesOpen(open: boolean): void {
     const control = this.toolbar.querySelector<HTMLButtonElement>('[data-action="attributes"]');
     if (control) {
@@ -145,6 +229,23 @@ export class EditorToolbar extends HTMLElement {
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {
+    const table = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="table"]');
+    if (table) {
+      const failures: TableFailure[] = [];
+      table.querySelectorAll<HTMLButtonElement>('[data-table-action]').forEach(control => {
+        const action = control.dataset.tableAction as TableAction;
+        const failure = editor.tableFailure(action, context);
+        control.disabled = !!failure;
+        control.title = failure ? this.label(tableFailureKey[failure]) : control.textContent ?? '';
+        if (failure && action !== 'insert') failures.push(failure);
+      });
+      const notice = table.querySelector<HTMLElement>('.jigsaw-table-notice');
+      if (notice) {
+        const failure = failures.find(item => item === 'spans' || item === 'structure' || item === 'context') ??
+          failures.find(item => item === 'metadata' || item === 'schema');
+        notice.textContent = failure ? this.label(tableFailureKey[failure]) : '';
+      }
+    }
     const targets = context.getPath().reverse();
     const insert = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="insert"]');
     const insertActions = insert?.querySelector<HTMLElement>('.jigsaw-menu-actions');

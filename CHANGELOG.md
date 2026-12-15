@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added an opt-in table picker and schema-checked row/column commands; spanning cells and unsupported structures are protected.
 - Added article table node labels and span-attribute help without dedicated table manipulation commands.
 - Added an article demo configuration for labels, placeholders, attributes and formatting.
 - Consolidated the recipe demo's styles in `demo/recipe/recipe.css`, without demo LESS imports.
