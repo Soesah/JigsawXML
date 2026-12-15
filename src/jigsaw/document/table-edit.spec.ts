@@ -67,14 +67,79 @@ describe('table operations', () => {
     expect(editor.editTable('addRowAfter', cell)).toBe('context');
   });
 
-  it('refuses deletion from spanned tables without altering the XML', () => {
-    const { editor, document } = setup();
-    const section = document.root.elementChildNodes.find(node => node.name === 'section')!;
-    const table = section.elementChildNodes.find(node => node.name === 'table')!;
-    const cell = table.elementChildNodes[1].firstElementChild.firstElementChild;
+  it('moves a surviving row-spanning cell and preserves its content, identity and metadata', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell><thcell>C</thcell></row></thead>
+      <tbody><row><cell colspan="2" rowspan="2"><bold>Keep</bold><!--note--></cell><cell>Remove</cell></row>
+      <row><cell>Other</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const body = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!.elementChildNodes[1];
+    const cell = body.firstElementChild.firstElementChild;
     const original = serialize(document);
-    expect(editor.editTable('deleteRow', cell)).toBe('spans');
-    expect(editor.editTable('deleteColumn', cell)).toBe('spans');
+    expect(editor.editTable('deleteRow', cell)).toBeNull();
+    expect(body.firstElementChild.firstElementChild).toBe(cell);
+    expect(serialize(document)).toContain('<cell colspan="2"><bold>Keep</bold><!--note--></cell>');
+    validateDocument(document.getXML(), document.schema);
+    const result = serialize(document);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(result);
+  });
+
+  it('shrinks crossing row and column spans without losing surviving cells', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell><thcell>C</thcell></row></thead>
+      <tbody><row><cell colspan="2" rowspan="3">Keep</cell><cell>One</cell></row>
+      <row><cell>Two</cell></row><row><cell>Three</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const table = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!;
+    const body = table.elementChildNodes[1];
+    const merged = body.firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('deleteRow', body.elementChildNodes[1].firstElementChild)).toBeNull();
+    expect(merged.attributes.find(attribute => attribute.name === 'rowspan')?.value).toBe('2');
+    expect(editor.editTable('deleteColumn', table.firstElementChild.firstElementChild.firstElementChild)).toBeNull();
+    expect(merged.attributes.some(attribute => attribute.name === 'colspan')).toBe(false);
+    expect(serialize(document)).toContain('>Keep</cell>');
+    validateDocument(document.getXML(), document.schema);
+    const result = serialize(document);
+    editor.undo();
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    editor.redo();
+    expect(serialize(document)).toBe(result);
+  });
+
+  it('refuses span deletion when the span attribute is read-only', () => {
+    const { editor, document } = setup();
+    const config = JSON.parse(fixture('config.json'));
+    config.nodes.find((entry: { node: string }) => entry.node === 'cell').attributes
+      .find((entry: { attribute: string }) => entry.attribute === 'rowspan').readOnly = true;
+    editor.nodeConfig = new NodeConfiguration(config);
+    const body = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!.elementChildNodes[1];
+    const cell = body.firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('deleteRow', cell)).toBe('schema');
+    expect(serialize(document)).toBe(original);
+    expect(editor.canUndo).toBe(false);
+  });
+
+  it('refuses to delete an unspanned cell containing metadata in a spanned table', () => {
+    const xml = fixture('article.xml').replace(/<table>[\s\S]*?<\/table>/, `<table>
+      <thead><row><thcell>A</thcell><thcell>B</thcell><thcell>C</thcell></row></thead>
+      <tbody><row><cell colspan="2">Keep</cell><cell><!--note-->Remove</cell></row>
+      <row><cell>One</cell><cell>Two</cell><cell>Three</cell></row></tbody></table>`);
+    const { editor, document } = setup(xml);
+    const body = document.root.elementChildNodes.find(node => node.name === 'section')!
+      .elementChildNodes.find(node => node.name === 'table')!.elementChildNodes[1];
+    const original = serialize(document);
+    expect(editor.editTable('deleteColumn', body.firstElementChild.elementChildNodes[1])).toBe('metadata');
+    expect(editor.editTable('deleteRow', body.firstElementChild.firstElementChild)).toBe('metadata');
     expect(serialize(document)).toBe(original);
     expect(editor.canUndo).toBe(false);
   });

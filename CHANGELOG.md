@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added schema-checked row and column deletion that adjusts spanning cells and preserves surviving cell content.
 - Added schema-checked replacement and inline formatting across adjacent paragraph selections, with undo and redo.
 - Rich paste falls back to paragraphs for headings that cannot safely form sections at the cursor.
 - Updated warning and error notifications with stronger backgrounds and white text.

@@ -1,4 +1,5 @@
 import { ComplexNode, ComplexNodes } from './elements/complex-node';
+import { isElement, isText } from './elements/complex-node-base';
 import { attributeFields, buildAttributes } from './attribute-edit';
 import { ElementMapping, NodeConfiguration, TableMapping } from '../node-config/node-configuration';
 import type { TableAction, TableFailure, TablePlan } from './table-edit';
@@ -92,6 +93,61 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
         ['colspan', 'rowspan'].includes(attribute.name))) return null;
     return added;
   };
+  if (action === 'deleteRow') {
+    const index = currentGrid.rows.indexOf(row);
+    if (currentGrid.rows.length <= 1) return 'schema';
+    const anchored = currentGrid.anchors.filter(anchor => anchor.row === index);
+    if (row.childNodes.some(child => !isElement(child) && (!isText(child) || child.cdata)) ||
+        anchored.some(anchor => anchor.height === 1 && anchor.cell.hasXMLMetadata)) return 'metadata';
+    const affected = currentGrid.anchors.filter(anchor => anchor.row <= index && anchor.row + anchor.height > index);
+    const attributes: NonNullable<TablePlan['attributes']> = [];
+    for (const anchor of affected.filter(item => item.height > 1)) {
+      const updated = spanAttributes(anchor.cell, anchor.width, anchor.height - 1);
+      if (!updated) return 'schema';
+      attributes.push({ node: anchor.cell, attributes: updated });
+    }
+    const siblings = section.childNodes.filter(child => child !== row);
+    if (!section.acceptsChildren(siblings)) return 'schema';
+    const changes: TablePlan['changes'] = [{ parent: section, children: siblings }];
+    const moving = anchored.filter(anchor => anchor.height > 1);
+    if (moving.length) {
+      const target = currentGrid.rows[index + 1];
+      const children = [...target.childNodes];
+      for (const anchor of moving) {
+        const next = currentGrid.anchors.find(item => item.row === index + 1 && item.column > anchor.column);
+        children.splice(next ? children.indexOf(next.cell) : children.length, 0, anchor.cell);
+      }
+      if (!target.acceptsChildren(children)) return 'schema';
+      changes.push({ parent: target, children });
+    }
+    const neighbor = index + 1 < currentGrid.rows.length ? index + 1 : index - 1;
+    return { changes, attributes, focus: currentGrid.slots[neighbor][current.column].cell };
+  }
+  if (action === 'deleteColumn') {
+    const column = current.column;
+    const width = currentGrid.slots[0].length;
+    if (width <= 1) return 'schema';
+    const changes: TablePlan['changes'] = [];
+    const attributes: NonNullable<TablePlan['attributes']> = [];
+    for (const grid of grids) {
+      const affected = grid.anchors.filter(anchor => anchor.column <= column && anchor.column + anchor.width > column);
+      for (const anchor of affected) {
+        if (anchor.width > 1) {
+          const updated = spanAttributes(anchor.cell, anchor.width - 1, anchor.height);
+          if (!updated) return 'schema';
+          attributes.push({ node: anchor.cell, attributes: updated });
+        } else {
+          if (anchor.cell.hasXMLMetadata) return 'metadata';
+          const parent = grid.rows[anchor.row];
+          const children = parent.childNodes.filter(child => child !== anchor.cell);
+          if (!parent.acceptsChildren(children)) return 'schema';
+          changes.push({ parent, children });
+        }
+      }
+    }
+    const neighbor = column + 1 < width ? column + 1 : column - 1;
+    return { changes, attributes, focus: currentGrid.slots[current.row][neighbor].cell };
+  }
   if (action === 'addRowBefore' || action === 'addRowAfter') {
     if (currentGrid.rows.length >= 100) return 'size';
     const index = currentGrid.rows.indexOf(row) + (action === 'addRowAfter' ? 1 : 0);

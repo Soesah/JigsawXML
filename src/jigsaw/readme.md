@@ -387,11 +387,13 @@ Commands are checked against the live schema and each is one undoable edit.
 They require a rectangular table with one body section, at most one header
 section and at least one row and cell per section. Inserting a row or column
 extends spans crossing the insertion boundary and creates unspanned cells for
-uncovered positions. Deleting rows or columns in a table with spans is refused.
+uncovered positions. Deletion shrinks spans crossing the removed row or column;
+when a removed row anchors a surviving span, its cell moves to the next row.
+The removed row's other cells or the removed column's unspanned cells are deleted.
 Unrecognized structural attributes, insertion templates on table elements, or
 unsupported structure also prevent these operations.
-Deletion also refuses XML comments, processing instructions and CDATA in the
-removed row or cells.
+Deletion also refuses to discard XML comments, processing instructions and CDATA;
+metadata inside a surviving spanning cell moves with it.
 Generic insertion and deletion of mapped table sections, rows and cells are
 withheld; use the table row/column commands to avoid an irregular grid.
 

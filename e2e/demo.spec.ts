@@ -343,10 +343,10 @@ test.describe('context menu help on touch screens', () => {
     await page.route('https://via.placeholder.com/**', route =>
       route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
     await page.goto('/article/article-demo.html');
-    await page.locator('.jigsaw-content tbody td').first().click({ button: 'right' });
+    await page.locator('.jigsaw-content thead th').first().click({ button: 'right' });
     const menu = page.getByRole('menu', { name: 'Document actions' });
     const help = menu.getByRole('menuitem', { name: 'Help for Delete row' });
-    const explanation = help.locator('..').getByText('Deleting rows or columns is unavailable for tables with spanning cells.', { exact: true });
+    const explanation = help.locator('..').getByText('This operation is not allowed by the schema or table configuration.', { exact: true });
     await expect(explanation).toBeHidden();
     await help.tap();
     await expect(explanation).toBeVisible();
@@ -1098,6 +1098,44 @@ for (const processor of ['fallback', 'native'] as const) {
 }
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`deletes rows and columns through spans using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.route('https://via.placeholder.com/**', route =>
+      route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const table = page.locator('.jigsaw-content table').first();
+    const breadcrumbs = page.getByRole('navigation', { name: 'Document context' });
+    await table.locator('tbody td').first().click();
+    const rowMenu = breadcrumbs.locator('details').filter({ has: page.locator('summary', { hasText: /^Table Row$/ }) });
+    await rowMenu.locator('summary').click();
+    await rowMenu.getByRole('button', { name: 'Delete row' }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(1);
+    await expect(table.locator('tbody td').first()).toHaveText('Hoge cel');
+    await expect(table.locator('tbody td').first()).not.toHaveAttribute('rowspan');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(table.locator('tbody td').first()).toHaveAttribute('rowspan', '2');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(table.locator('tbody td').first()).toHaveText('Hoge cel');
+    await table.locator('thead th').nth(1).click();
+    const cellMenu = breadcrumbs.locator('details').filter({ has: page.locator('summary', { hasText: /^Header Cell$/ }) });
+    await cellMenu.locator('summary').click();
+    await cellMenu.getByRole('button', { name: 'Delete column' }).click();
+    await expect(table.locator('thead th').nth(1)).toHaveText('Samengevoegde Header');
+    await expect(table.locator('thead th').nth(1)).not.toHaveAttribute('colspan');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(/<cell>Hoge cel<\/cell>/);
+    await expect(page.locator('#saved-xml')).toHaveValue(/<thcell>Samengevoegde Header<\/thcell>/);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(table.locator('thead th').nth(1)).toHaveAttribute('colspan', '2');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(table.locator('thead th').nth(1)).not.toHaveAttribute('colspan');
+  });
+
   test(`inserts across spans from table breadcrumbs using ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
@@ -1114,11 +1152,7 @@ for (const processor of ['fallback', 'native'] as const) {
     const breadcrumbs = page.getByRole('navigation', { name: 'Document context' });
     const rowMenu = breadcrumbs.locator('details').filter({ has: page.locator('summary', { hasText: /^Table Row$/ }) });
     await rowMenu.locator('summary').click();
-    const rowHelp = rowMenu.getByRole('button', { name: 'Help for Delete row' });
-    const rowReason = rowHelp.locator('..').getByText('Deleting rows or columns is unavailable', { exact: false });
-    await expect(rowReason).toBeHidden();
-    await rowHelp.click();
-    await expect(rowReason).toBeVisible();
+    await expect(rowMenu.getByRole('button', { name: 'Delete row' })).toBeEnabled();
     await expect(rowMenu.getByRole('button', { name: 'Add column after' })).toHaveCount(0);
     await rowMenu.getByRole('button', { name: 'Add row after' }).click();
     await expect(body.locator('tr')).toHaveCount(3);
@@ -1266,11 +1300,11 @@ for (const processor of ['fallback', 'native'] as const) {
       'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     const tableMenu = page.locator('details[data-action="table"]');
     const summary = tableMenu.locator('summary');
-    const oldCell = page.locator('.jigsaw-content tbody td').first();
+    const oldCell = page.locator('.jigsaw-content thead th').first();
     await oldCell.click();
     await summary.click();
     const rowHelp = tableMenu.getByRole('button', { name: 'Help for Delete row' });
-    const rowReason = rowHelp.locator('..').getByText('Deleting rows or columns is unavailable for tables with spanning cells.');
+    const rowReason = rowHelp.locator('..').getByText('This operation is not allowed by the schema or table configuration.');
     await expect(rowReason).toBeHidden();
     await expect(tableMenu.getByRole('button', { name: 'Delete row', exact: true })).toBeDisabled();
     await rowHelp.click();

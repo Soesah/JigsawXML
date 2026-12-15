@@ -1,5 +1,5 @@
 import { ComplexNode, ComplexNodes } from './elements/complex-node';
-import { isElement, isText } from './elements/complex-node-base';
+import { isText } from './elements/complex-node-base';
 import { ElementMapping, TableMapping } from '../node-config/node-configuration';
 import { insertionIndex } from './insertable-nodes';
 import { ComplexAttribute } from './elements/complex-attribute';
@@ -92,36 +92,9 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
     allCells.some(current => current.attributes.some(attribute => attribute.namespaceURI !== xmlns &&
       !(attribute.namespaceURI === null && ['rowspan', 'colspan', 'align'].includes(attribute.name))))) return 'structure';
   if (action.startsWith('merge') || action.startsWith('split') ||
-      action.startsWith('addRow') || action.startsWith('addColumn')) {
+      action.startsWith('addRow') || action.startsWith('addColumn') ||
+      action === 'deleteRow' || action === 'deleteColumn') {
     return planCells(action, sections, section, row, cell, mapping, create, config);
   }
-  if (allCells.some(current => current.attributes.some(attribute => attribute.namespaceURI === null &&
-      ['rowspan', 'colspan'].includes(attribute.name) && !/^[+]?0*1$/.test(attribute.value.trim())))) return 'spans';
-  if (allRows.some(current => current.elementChildNodes.length !== row.elementChildNodes.length)) return 'structure';
-  const index = row.elementChildNodes.indexOf(cell);
-  if (index < 0) return 'context';
-  const changes: TablePlan['changes'] = [];
-  let focus: ComplexNode = cell;
-  if (action === 'deleteRow') {
-    if (row.hasXMLMetadata) return 'metadata';
-    const siblings = section.elementChildNodes;
-    if (siblings.length <= 1) return 'schema';
-    const target = siblings[siblings.indexOf(row) + 1] ?? siblings[siblings.indexOf(row) - 1];
-    focus = target.elementChildNodes[index];
-    changes.push({ parent: section, children: section.childNodes.filter(child => child !== row) });
-  } else {
-    if (action !== 'deleteColumn') return 'context';
-    if (row.elementChildNodes.length <= 1) return 'schema';
-    for (const current of allRows) {
-      const original = current.elementChildNodes[index];
-      if (original.hasXMLMetadata) return 'metadata';
-      const children = [...current.childNodes];
-      children.splice(children.indexOf(original), 1);
-      if (current === row) focus = current.elementChildNodes[index + 1] ?? current.elementChildNodes[index - 1];
-      changes.push({ parent: current, children });
-    }
-  }
-  if (changes.some(change => !change.parent.acceptsChildren(change.children) ||
-      change.children.some(child => !isElement(child) && isText(child) && child.value.trim() !== ''))) return 'schema';
-  return { changes, focus };
+  return 'context';
 }
