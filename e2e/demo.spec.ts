@@ -1,5 +1,64 @@
 import { expect, test } from '@playwright/test';
 
+test('keeps warning and error notifications readable in each theme', async ({ page, browserName }) => {
+  await page.goto('/article/article-demo.html');
+  await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');
+  await page.locator('jigsaw-xml').evaluate(async element => {
+    const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+    (element as HTMLElement & { xml: string }).xml =
+      '<article><title>Test</title><section><heading>Title</heading><paragraph>Hello</paragraph></section></article>';
+    await ready;
+  });
+  const paragraph = page.locator('.jigsaw-content .section > p');
+  const toast = page.locator('.jigsaw-edit-notification');
+  for (const theme of ['light', 'dark', ...(browserName === 'chromium' ? ['forced'] : [])]) {
+    await page.emulateMedia({ colorScheme: theme === 'dark' ? 'dark' : 'light',
+      forcedColors: theme === 'forced' ? 'active' : 'none' });
+    await expect(page.locator('jigsaw-xml')).toHaveAttribute('data-color-scheme', theme === 'dark' ? 'dark' : 'light');
+    await paragraph.focus();
+    await expect(paragraph).toHaveCSS('outline-style', 'dashed');
+    await expect(paragraph).toHaveCSS('outline-width', theme === 'forced' ? '2px' : '1px');
+    for (const severity of ['warning', 'error'] as const) {
+      await paragraph.evaluate((element, currentSeverity) => {
+        const range = document.createRange();
+        if (currentSeverity === 'warning') {
+          range.setStart(element.parentElement!.querySelector('h2')!.firstChild!, 0);
+          range.setEnd(element.firstChild!, element.firstChild!.textContent!.length);
+        } else {
+          range.selectNodeContents(element);
+          range.collapse(false);
+        }
+        const selection = document.getSelection()!;
+        selection.removeAllRanges(); selection.addRange(range);
+        const data = new DataTransfer();
+        data.setData('text/plain', 'Example');
+        if (currentSeverity === 'error') data.setData('text/html', '<img src="https://invalid.example/example.png">');
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: data });
+        element.dispatchEvent(event);
+      }, severity);
+      await expect(toast).toHaveAttribute('data-severity', severity);
+      await expect(toast).toHaveAttribute('role', severity === 'error' ? 'alert' : 'status');
+      const appearance = await toast.evaluate(element => {
+        const style = getComputedStyle(element);
+        const luminance = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number)
+          .map(channel => channel / 255)
+          .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+          .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+        const foreground = luminance(style.color);
+        const background = luminance(style.backgroundColor);
+        return { color: style.color, border: style.borderTopWidth,
+          contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05) };
+      });
+      expect(appearance.contrast).toBeGreaterThanOrEqual(4.5);
+      if (theme !== 'forced') {
+        expect(appearance.color).toBe('rgb(255, 255, 255)');
+        expect(appearance.border).toBe('0px');
+      }
+    }
+  }
+});
+
 test('replaces a fully selected block through the insertion menu', async ({ page }) => {
   await page.goto('/article/article-demo.html');
   const editor = page.locator('jigsaw-xml');
