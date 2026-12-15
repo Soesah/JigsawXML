@@ -439,7 +439,7 @@ and these additional typed elements remain unsupported. The additional attribute
 types are checked for XML Schema 1.0 lexical validity without converting their
 text; facets and configured choices for these types are not supported.
 Supported value facets include enumeration, string length limits and integer
-bounds; `simpleContent` extensions and limited restrictions are supported. Other
+bounds; local named attribute groups, `simpleContent` extensions and limited restrictions are supported. Other
 unsupported types, facets, DTDs and external schema resources are explicitly rejected. XML
 comments, processing instructions and CDATA are retained on save and in history.
 Ambiguous DOM edits or formatting that could discard these nodes are protected;

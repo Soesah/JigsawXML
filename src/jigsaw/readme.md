@@ -707,7 +707,11 @@ may extend a named complex type via `complexContent/extension`, inheriting its
 mixed content, particles and attributes; extension particles follow the base
 particles. `simpleContent/extension` supports string/integer bases and inherited
 attributes; `simpleContent/restriction` supports attribute-free complex bases.
-`complexContent/restriction`, attribute groups, wildcards, pattern and whitespace
+Named `attributeGroup` declarations and nested references within the same schema
+are supported, including on complex and simple content extensions. References
+must resolve within the schema's target namespace; duplicate or cyclic groups
+are rejected.
+`complexContent/restriction`, model groups, wildcards, pattern and whitespace
 facets, other built-in types, identity constraints, fixed/default values,
 nillability and cyclic or external base types are not supported. Unsupported
 constraints fail initialization explicitly, rather than passing as unconstrained

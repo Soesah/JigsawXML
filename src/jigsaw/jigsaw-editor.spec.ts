@@ -558,7 +558,7 @@ describe('Jigsaw editor regressions', () => {
     expect(() => load(make('<xs:restriction base="base"/>'))).toThrow('restriction is not supported');
     expect(() => load(make('<xs:extension base="derived"/>'))).toThrow('Circular complex type extension');
     expect(() => load(make('<xs:extension base="base"><xs:attributeGroup ref="x"/></xs:extension>')))
-      .toThrow("Unsupported extension content 'xs:attributeGroup'");
+      .toThrow("Attribute group 'x' not found");
     expect(() => load(make('<xs:extension base="base"><xs:sequence><xs:any/></xs:sequence></xs:extension>')))
       .toThrow("Unsupported schema particle 'xs:any'");
     expect(() => load(make('<xs:extension base="base"><xs:attribute ref="missing"/></xs:extension>')))

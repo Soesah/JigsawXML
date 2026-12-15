@@ -1732,6 +1732,33 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toBe('<value code="B2">best</value>');
     });
 
+    test('edits attributes declared by nested schema groups with undo and validation', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:attributeGroup name="common"><xs:attribute name="code" use="required">
+          <xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="2"/></xs:restriction></xs:simpleType>
+        </xs:attribute></xs:attributeGroup>
+        <xs:attributeGroup name="nested"><xs:attributeGroup ref="common"/></xs:attributeGroup>
+        <xs:element name="value"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+          <xs:attributeGroup ref="nested"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">' +
+        '<xsl:template match="value"><span><xsl:value-of select="."/></span></xsl:template></xsl:stylesheet>';
+      const original = '<value code="ok">text</value>';
+      await mount(page, { xml: original, schema, stylesheet, config: [] });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const code = panel.locator('input[type="text"]');
+      await code.fill('invalid');
+      await expect(panel.getByRole('alert')).toContainText('length at most 2');
+      expect(await save(page)).toBe(original);
+      await code.fill('B2');
+      expect(await save(page)).toBe('<value code="B2">text</value>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(original);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toBe('<value code="B2">text</value>');
+    });
+
     test('offers eligible ancestor attributes in document, breadcrumb, choice menus and toolbar', async ({ localPage: page }) => {
       await page.setViewportSize({ width: 320, height: 600 });
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">

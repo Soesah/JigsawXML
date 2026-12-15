@@ -59,6 +59,40 @@ describe('document schema validation', () => {
     expect(() => check(xsd, '<p><bold><unknown/></bold></p>')).toThrow(/child/i);
   });
 
+  it('resolves nested attribute groups in complex and simple content with their original namespaces', () => {
+    const xsd = schema(`
+      <xs:attributeGroup name="common"><xs:attribute name="id" type="xs:positiveInteger" use="required"/></xs:attributeGroup>
+      <xs:attributeGroup name="extra"><xs:attributeGroup ref="t:common"/><xs:attribute name="label" type="xs:string"/></xs:attributeGroup>
+      <xs:complexType name="Base"><xs:attributeGroup ref="t:common"/></xs:complexType>
+      <xs:complexType name="Extended"><xs:complexContent><xs:extension base="t:Base">
+        <xs:attribute name="label" type="xs:string"/></xs:extension></xs:complexContent></xs:complexType>
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="item"><xs:complexType><xs:attributeGroup ref="t:extra"/></xs:complexType></xs:element>
+        <xs:element name="value"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
+          <xs:attributeGroup ref="t:common"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>
+        <xs:element name="extended" type="t:Extended"/>
+      </xs:sequence></xs:complexType></xs:element>`,
+    'targetNamespace="urn:test" xmlns:t="urn:test" elementFormDefault="qualified"');
+    const valid = '<t:doc xmlns:t="urn:test"><t:item id="1" label="ok"/><t:value id="2">Text</t:value><t:extended id="3"/></t:doc>';
+    expect(() => check(xsd, valid)).not.toThrow();
+    expect(() => check(xsd, valid.replace(' id="1"', ''))).toThrow(/id/i);
+    expect(() => check(xsd, valid.replace('id="2"', 'id="0"'))).toThrow(/at least 1/i);
+    expect(() => check(xsd, valid.replace('label="ok"', 'unknown="x"'))).toThrow(/attribute/i);
+  });
+
+  it.each([
+    '<xs:attributeGroup name="A"><xs:attributeGroup ref="A"/></xs:attributeGroup>',
+    '<xs:attributeGroup name="A"><xs:attributeGroup ref="B"/></xs:attributeGroup><xs:attributeGroup name="B"><xs:attributeGroup ref="A"/></xs:attributeGroup>',
+    '<xs:attributeGroup name="A"><xs:attributeGroup ref="missing"/></xs:attributeGroup>',
+    '<xs:attributeGroup name="A"><xs:attribute name="a"/><xs:attribute name="a"/></xs:attributeGroup>',
+    '<xs:attributeGroup name="A"><xs:anyAttribute/></xs:attributeGroup>',
+    '<xs:attributeGroup name="A"/><xs:attributeGroup name="A"/>',
+    '<xs:attributeGroup name="A"><xs:attributeGroup ref="A" minOccurs="0"/></xs:attributeGroup>',
+    '<xs:attributeGroup name="A"><xs:attributeGroup ref="x:B" xmlns:x="urn:external"/></xs:attributeGroup>',
+  ])('rejects invalid or unsupported attribute group declarations: %s', body => {
+    expect(() => check(schema(`${body}<xs:element name="doc" type="xs:string"/>`), '<doc/>')).toThrow();
+  });
+
   const documentSchema = schema(`
     <xs:element name="doc">
       <xs:complexType>

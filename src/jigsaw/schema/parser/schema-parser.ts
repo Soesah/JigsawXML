@@ -103,12 +103,12 @@ export class SchemaParser {
     this.targetNamespace = schema.documentElement.getAttribute('targetNamespace') || null;
     if (this.schemaTag(schema.documentElement) !== 'xs:schema') throw new Error('Expected an XML Schema document');
     this.getChildElements(schema.documentElement).forEach((child) => {
-      if (!['xs:annotation', 'xs:element', 'xs:attribute', 'xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child))) {
+      if (!['xs:annotation', 'xs:element', 'xs:attribute', 'xs:attributeGroup', 'xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child))) {
         this.document.validationIssues.push(`Unsupported schema declaration '${child.nodeName}'`);
       }
     });
     const unsupported = new Set(['include', 'import', 'redefine', 'override', 'key', 'keyref', 'unique',
-      'any', 'anyAttribute', 'group', 'attributeGroup', 'all', 'list', 'union', 'pattern',
+      'any', 'anyAttribute', 'group', 'all', 'list', 'union', 'pattern',
       'whiteSpace', 'totalDigits', 'fractionDigits', 'assert', 'assertion', 'alternative', 'openContent']);
     const unsupportedAttributes = ['block', 'blockDefault', 'final', 'finalDefault', 'defaultAttributes',
       'defaultAttributesApply', 'xpathDefaultNamespace', 'inheritable'];
@@ -126,6 +126,17 @@ export class SchemaParser {
       this.getChildElements(node).forEach(inspect);
     };
     inspect(schema.documentElement);
+    const groups = this.getChildElements(schema.documentElement).filter(child => this.schemaTag(child) === 'xs:attributeGroup');
+    const names = new Set<string>();
+    for (const group of groups) {
+      const name = group.getAttribute('name');
+      if (!name || group.hasAttribute('ref') || names.has(name) ||
+          [...group.attributes].some(attribute => attribute.namespaceURI === null && !['name', 'id'].includes(attribute.name))) {
+        throw new Error('Invalid or duplicate attributeGroup declaration');
+      }
+      names.add(name);
+      this.parseAttributes(group, [group]);
+    }
     // collect abstract elements from substitution grouped elements
     this.abstractElements = this.parseAbstractElements();
     this.parseElements(true);
@@ -219,10 +230,11 @@ export class SchemaParser {
       const parts = this.getChildElements(action).filter((child) => this.schemaTag(child) !== 'xs:annotation');
       const facetNames = ['xs:enumeration', 'xs:length', 'xs:minLength', 'xs:maxLength',
         'xs:minInclusive', 'xs:maxInclusive', 'xs:minExclusive', 'xs:maxExclusive'];
-      const unsupported = parts.find((child) => this.schemaTag(child) !== 'xs:attribute' &&
+      const unsupported = parts.find((child) => !['xs:attribute', 'xs:attributeGroup'].includes(this.schemaTag(child)) &&
         !(restriction && facetNames.includes(this.schemaTag(child))));
       if (unsupported) throw new Error(`Unsupported simpleContent content '${unsupported.nodeName}'`);
-      const simpleType = restriction ? this.restrictSimpleType(baseSimple, parts.filter((p) => this.schemaTag(p) !== 'xs:attribute')) : baseSimple;
+      const simpleType = restriction ? this.restrictSimpleType(baseSimple, parts.filter((p) =>
+        !['xs:attribute', 'xs:attributeGroup'].includes(this.schemaTag(p)))) : baseSimple;
       const attributes = [...(inherited?.attributes ?? []), ...this.parseAttributes(action)];
       const keys = new Set<string>();
       attributes.forEach((attribute) => {
@@ -251,7 +263,7 @@ export class SchemaParser {
       if (inherited.simpleType) throw new Error('complexContent extension of simple content is not supported');
       const parts = this.getChildElements(extension).filter((child) => this.schemaTag(child) !== 'xs:annotation');
       const unsupported = parts.find((child) =>
-        !['xs:sequence', 'xs:choice', 'xs:attribute'].includes(this.schemaTag(child)));
+        !['xs:sequence', 'xs:choice', 'xs:attribute', 'xs:attributeGroup'].includes(this.schemaTag(child)));
       if (unsupported) throw new Error(`Unsupported extension content '${unsupported.nodeName}'`);
       const particles = parts.filter((child) => ['xs:sequence', 'xs:choice'].includes(this.schemaTag(child)));
       if (particles.length > 1) throw new Error('Multiple extension content particles are not supported');
@@ -277,7 +289,7 @@ export class SchemaParser {
       };
     }
 
-    const unsupported = children.find((child) => !['xs:sequence', 'xs:choice', 'xs:attribute'].includes(this.schemaTag(child)));
+    const unsupported = children.find((child) => !['xs:sequence', 'xs:choice', 'xs:attribute', 'xs:attributeGroup'].includes(this.schemaTag(child)));
     if (unsupported) throw new Error(`Unsupported complex type content '${unsupported.nodeName}'`);
     const particles = children.filter((child) => ['xs:sequence', 'xs:choice'].includes(this.schemaTag(child)));
     if (particles.length > 1) throw new Error('Multiple complex type content particles are not supported');
@@ -379,18 +391,39 @@ export class SchemaParser {
     );
   }
 
-  private parseAttributes(parent: Element): SchemaAttribute[] {
-    const attributeEls = this.getChildElements(
-      parent,
-      SchemaElements.Attribute,
-    );
-
-    return attributeEls.map((el) => {
-      const def = this.parseAttributeDefinition(el);
-      const attribute = new SchemaAttribute(def.name, def.type, def.use, def.namespaceURI, def.unsupportedReason);
-      attribute.simpleType = def.simpleType;
-      return attribute;
-    });
+  private parseAttributes(parent: Element, ancestors: Element[] = []): SchemaAttribute[] {
+    const attributes: SchemaAttribute[] = [];
+    for (const el of this.getChildElements(parent)) {
+      const tag = this.schemaTag(el);
+      if (tag === SchemaElements.Attribute) {
+        const def = this.parseAttributeDefinition(el);
+        const attribute = new SchemaAttribute(def.name, def.type, def.use, def.namespaceURI, def.unsupportedReason);
+        attribute.simpleType = def.simpleType;
+        attributes.push(attribute);
+      } else if (tag === 'xs:attributeGroup') {
+        const ref = el.getAttribute('ref');
+        if (!ref || [...el.attributes].some(attribute => attribute.namespaceURI === null && !['ref', 'id'].includes(attribute.name)) ||
+            this.getChildElements(el).some(child => this.schemaTag(child) !== 'xs:annotation')) {
+          throw new Error('Attribute group references require only a ref');
+        }
+        const resolved = this.qname(el, ref);
+        if (resolved.namespaceURI !== this.targetNamespace) throw new Error(`External attribute group '${ref}' is not supported`);
+        const group = this.getChildElements(this.schema.documentElement).find(child =>
+          this.schemaTag(child) === 'xs:attributeGroup' && child.getAttribute('name') === resolved.name);
+        if (!group) throw new Error(`Attribute group '${ref}' not found`);
+        if (ancestors.includes(group)) throw new Error('Circular attribute group reference is not supported');
+        attributes.push(...this.parseAttributes(group, [...ancestors, group]));
+      } else if (this.schemaTag(parent) === 'xs:attributeGroup' && tag !== 'xs:annotation') {
+        throw new Error(`Unsupported attribute group content '${el.nodeName}'`);
+      }
+    }
+    const seen = new Set<string>();
+    for (const attribute of attributes) {
+      const key = `${attribute.namespaceURI ?? ''}|${attribute.name}`;
+      if (seen.has(key)) throw new Error(`Duplicate attribute '${attribute.name}'`);
+      seen.add(key);
+    }
+    return attributes;
   }
 
   // parse definitions
