@@ -14,7 +14,7 @@ editor.addEventListener('error', event => {
   if (event.detail.phase !== 'edit') error.textContent = event.detail.message;
 });
 editor.addEventListener('ready', () => { error.textContent = ''; });
-editor.config = [];
+editor.configUrl = './config.json';
 editor.xmlUrl = './article.xml';
 editor.schemaUrl = './article.xsd';
 editor.stylesheetUrl = './article.xsl';

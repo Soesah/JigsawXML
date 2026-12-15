@@ -126,6 +126,116 @@ test('displays both ingredient placeholders with the production demo styles', as
   await expect(page.locator('.jigsaw-content .recipe .summary').first()).toHaveCSS('float', 'none');
 });
 
+test('loads article configuration and applies its labels, placeholders and formatting', async ({ page }) => {
+  await page.route('https://via.placeholder.com/600x200', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  const configResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/article/config.json');
+  await page.goto('/article/article-demo.html');
+  expect((await configResponse).status()).toBe(200);
+  const title = page.locator('.jigsaw-content h1');
+  await expect(title).toHaveAttribute('contenteditable', 'true');
+  await expect(page.locator('#demo-error')).toBeEmpty();
+  await title.evaluate(element => {
+    element.focus();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.keyboard.press('Backspace');
+  await expect(title).toHaveAttribute('data-jigsaw-placeholder-active', '');
+  await expect(title).toHaveAttribute('data-jigsaw-placeholder', 'Article title');
+  await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
+  await expect(title).toHaveAttribute('data-jigsaw-placeholder', 'Titel van het artikel');
+  await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'en'));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(title).toHaveText('Article demo');
+
+  const paragraph = page.locator('.jigsaw-content .section > p').first();
+  const selectWord = () => paragraph.evaluate(element => {
+    const text = element.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 7);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  for (const [label, tag] of [['Italic', 'em'], ['Underline', 'u']] as const) {
+    await selectWord();
+    const button = page.getByRole('button', { name: label, exact: true });
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect(paragraph.locator(tag).first()).toHaveText('Gebruik');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  }
+  await selectWord();
+  const bold = page.getByRole('button', { name: 'Bold', exact: true });
+  await expect(bold).toBeEnabled();
+  await bold.click();
+  await expect(paragraph.locator('strong').first()).toHaveText('Gebruik');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraph.locator('strong').first()).toHaveText('vetgedrukte');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(paragraph.locator('strong').first()).toHaveText('Gebruik');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<bold>Gebruik<\/bold>/);
+
+  await paragraph.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  const bulletedList = page.getByRole('button', { name: 'Bulleted list', exact: true });
+  await expect(bulletedList).toBeEnabled();
+  await bulletedList.click();
+  await expect(page.locator('.jigsaw-content .section > ul').first().locator('li').first()).toContainText('Gebruik');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraph).toContainText('Gebruik');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<ul><li><bold>Gebruik<\/bold>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await paragraph.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  const numberedList = page.getByRole('button', { name: 'Numbered list', exact: true });
+  await expect(numberedList).toBeEnabled();
+  await numberedList.click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<ol><li><bold>Gebruik<\/bold>/);
+
+  const link = page.locator('.jigsaw-content a').first();
+  await link.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Attributes' }).getByLabel('Destination URL', { exact: true }))
+    .toHaveValue('https://example.com');
+  await page.locator('.jigsaw-content .image-wrapper').click({ button: 'right' });
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Attributes', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Attributes' }).getByLabel('Image URL', { exact: true }))
+    .toHaveValue('https://via.placeholder.com/600x200');
+});
+
 test('does not serve removed root-level demo URLs', async ({ request }) => {
   for (const path of [
     '/jigsaw-demo.html', '/article.html', '/jigsaw-demo-recipe.xml',

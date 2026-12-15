@@ -68,8 +68,8 @@ npm run serve
 Open <http://127.0.0.1:8484/> to choose the recipe or article demo, or visit
 `/recipe/recipe-demo.html` and `/article/article-demo.html` directly. The recipe
 is synthetic and does not require the original recipe server. Save displays XML
-on the page; it does not persist data. The article demo uses an empty node
-configuration and references an external sample image.
+on the page; it does not persist data. The article demo includes node labels,
+placeholders, attribute help and formatting mappings, and references an external sample image.
 Its preformatted block is read-only because the stylesheet inserts an extra
 wrapper that cannot be mapped safely. Each demo's source and fixtures are grouped
 under `demo/recipe/` and `demo/article/`; the editor library remains under

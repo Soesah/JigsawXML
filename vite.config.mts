@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const demoAssets = [
   'recipe/recipe.xml', 'recipe/recipe.xsd', 'recipe/recipe.xsl',
   'recipe/config.json', 'recipe/recipe.css',
-  'article/article.xml', 'article/article.xsd', 'article/article.xsl', 'article/article.css',
+  'article/article.xml', 'article/article.xsd', 'article/article.xsl', 'article/article.css', 'article/config.json',
 ];
 
 export default defineConfig({

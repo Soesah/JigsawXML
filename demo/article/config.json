@@ -1,0 +1,44 @@
+{
+  "mappings": {
+    "bold": { "name": "bold" },
+    "italic": { "name": "italic" },
+    "underline": { "name": "underline" },
+    "paragraph": { "name": "paragraph" },
+    "bulletList": { "name": "ul" },
+    "orderedList": { "name": "ol" },
+    "listItem": { "name": "li" }
+  },
+  "nodes": [
+    { "node": "article", "name": "Article" },
+    {
+      "node": "title",
+      "name": "Title",
+      "placeholder": { "en": "Article title", "nl": "Titel van het artikel" }
+    },
+    {
+      "node": "intro",
+      "name": "Introduction",
+      "help": "Introduce the article briefly.",
+      "placeholder": { "en": "Write an introduction", "nl": "Schrijf een inleiding" }
+    },
+    {
+      "node": "heading",
+      "name": "Heading",
+      "placeholder": { "en": "Heading", "nl": "Kop" }
+    },
+    { "node": "paragraph", "name": "Paragraph", "help": "Write text and use inline formatting where appropriate." },
+    { "node": "ul", "name": "Bulleted list" },
+    { "node": "ol", "name": "Numbered list" },
+    { "node": "li", "name": "List item" },
+    {
+      "node": "link",
+      "name": "Link",
+      "attributes": [{ "attribute": "href", "name": "Destination URL", "help": "Enter the link destination." }]
+    },
+    {
+      "node": "image",
+      "name": "Image",
+      "attributes": [{ "attribute": "src", "name": "Image URL", "help": "Enter the image source." }]
+    }
+  ]
+}

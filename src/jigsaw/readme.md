@@ -37,8 +37,8 @@ It does not require the Go server or login.
 The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
-The article page (`/article/article-demo.html`) uses the supplied files grouped under `demo/article/` and an
-empty node configuration. Its sample image points to an external
+The article page (`/article/article-demo.html`) uses the supplied files grouped under `demo/article/` and a
+configuration with labels, placeholders, attribute help and formatting mappings. Its sample image points to an external
 URL. The preformatted block is read-only because its stylesheet adds an
 unmapped wrapper; no table or section commands are configured.
 
