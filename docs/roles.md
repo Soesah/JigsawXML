@@ -1,0 +1,68 @@
+# Semantic role reference
+
+## Semantic node roles
+
+The `config` property can contain an array of node entries or an object with a
+`nodes` array. Assign semantic roles to the matching entries:
+
+```json
+{
+  "nodes": [
+    { "node": "paragraph", "name": "Paragraph", "roles": ["paragraph"] },
+    { "node": "strong", "name": "Strong", "roles": ["bold"] },
+    { "node": "emphasis", "name": "Emphasis", "roles": ["italic"] },
+    { "node": "link", "name": "Link", "roles": ["link"] },
+    { "node": "list", "name": "List", "roles": ["bulletList"] },
+    { "node": "ordered-list", "name": "Ordered list", "roles": ["orderedList"] },
+    { "node": "item", "name": "Item", "roles": ["listItem"] }
+  ]
+}
+```
+
+Use the element's local name in `node` and an optional `namespaceURI` (omit or
+use `null` for no namespace). A node can have multiple roles, but each role may
+be assigned only once. The removed top-level `mappings` and `table` properties
+are rejected: migrate their entries to node `roles` before upgrading.
+Unknown or duplicate roles, malformed entries and role mappings to elements
+absent from the XSD fail initialization. Controls are shown only for configured
+roles and operations are checked against the live model and schema. An editable XSL
+result must map uniquely to the XML element with matching text and child
+structure. The [recipe](https://github.com/Soesah/JigsawXML/blob/develop/demo/recipe/config.json) and
+[article](https://github.com/Soesah/JigsawXML/blob/develop/demo/article/config.json) configurations show examples.
+
+| Role | Purpose and constraints |
+| --- | --- |
+| `bold` | Inline bold formatting; wraps or unwraps compatible content. |
+| `italic` | Inline italic formatting. |
+| `underline` | Inline underline formatting. |
+| `strikethrough` | Inline strikethrough formatting. |
+| `code` | Inline code formatting, distinct from `codeBlock`. |
+| `superscript` | Inline superscript formatting. |
+| `subscript` | Inline subscript formatting. |
+| `paragraph` | Basic body block; selects a unique preferred required-choice branch and supports list removal and section/list Enter behavior. |
+| `heading1` | Designates a level-one heading block. |
+| `heading2` | Designates a level-two heading block; not automatically a section heading. |
+| `heading3` | Designates a level-three heading block. |
+| `heading4` | Designates a level-four heading block. |
+| `heading5` | Designates a level-five heading block. |
+| `heading6` | Designates a level-six heading block. |
+| `blockquote` | Designates a block quote. |
+| `codeBlock` | Preformatted block; Enter inserts a newline for a string-valued mapped block. Its XSL/CSS must preserve whitespace. |
+| `bulletList` | Bulleted-list conversion and `- ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
+| `orderedList` | Numbered-list conversion and `1. ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
+| `listItem` | Content element within configured lists; supports item splitting and, with `paragraph`, exiting a list from its final empty item. |
+| `link` | Link insertion, editing and content-preserving removal; requires a declared destination attribute. See [Links](editing.md#links). |
+| `image` | Image insertion and editing; requires a declared source attribute. See [Images and CMS pickers](editing.md#images-and-cms-pickers). |
+| `section` | Structural section for indent/outdent and section Enter behavior; must be configured with `sectionHeading`. See [Section commands](editing.md#section-commands). |
+| `sectionHeading` | Direct section heading; configured with `section`. Heading-to-paragraph splitting also needs `paragraph`. |
+| `table` | Table container and size picker; requires all six table roles. See [Table commands](editing.md#table-commands). |
+| `tableHeader` | Header section of the mapped table; requires the complete table role set. |
+| `tableBody` | Body section of the mapped table; requires the complete table role set. |
+| `tableRow` | Row inside a mapped header or body; requires the complete table role set. |
+| `tableHeaderCell` | Header cell inside a mapped row; requires the complete table role set. |
+| `tableCell` | Body cell inside a mapped row; requires the complete table role set. |
+
+Configuration rejects an incomplete table role set or an unpaired `section` and
+`sectionHeading`. Those two roles must identify distinct elements; when
+`paragraph` is configured, it must differ from both. Incomplete list role sets
+are accepted, but their dependent commands are unavailable.

@@ -1,0 +1,153 @@
+# Editor configuration
+
+The optional fourth input accepts either a node-entry array or an object with a
+`nodes` array and optional `splitItems`. It supplies editor metadata; it does
+not replace or relax the schema. See [semantic roles](roles.md) for mappings.
+
+## Mapping text-editor controls
+
+Each node entry can include an optional plain-text `help` string, for example
+`{ "node": "step", "name": "Step", "help": "Describe one preparation step." }`.
+The logo menu's Document info dialog lists configured node instructions above
+the word count. Editor help lists keyboard shortcuts and the supported XSD
+validation limitation. This works
+with both the original array and the `nodes` array in the object form.
+The same menu provides Document info, Settings and an About dialog.
+It shows the Jigsaw package version and, when the host passes an HTTP(S) URL
+using the `projectUrl` property, a project link.
+
+Node entries may also specify attribute labels:
+`{ "node": "recipe", "name": "Recipe", "attributes": [{ "attribute": "id", "name": "Recipe ID" }] }`.
+An attribute may also specify a plain-text `help` string, such as
+`{ "attribute": "servings", "name": "Servings", "help": "Enter the number of people served." }`.
+An icon beside the field label expands that help below the full-width input.
+Configured element help appears in the element's context and breadcrumb menus;
+configured attribute help appears in its choice menu or its right-click/Shift+F10
+context menu. Menu help expands in place, without changing the XML. Empty or
+unconfigured help is not shown. Help text is displayed as text, not HTML.
+Use an attribute's local name and optional `namespaceURI` to distinguish
+namespaced attributes, and optionally set the node's `namespaceURI` to target
+a namespaced element. Unconfigured attributes retain their XML names.
+Configured attributes appear in declaration order in the `attributes` array,
+followed by unconfigured fields in their original schema/metadata order.
+Ordering distinguishes attribute namespaces and is display-only: it never
+reorders or changes XML attributes. Explicit node namespaces take precedence over
+legacy wildcard entries, as with labels and values.
+Set `hidden: true` to omit an attribute from the panel, or `readOnly: true` to
+show it without editing or presence controls. Both prevent direct editing and
+leave the XML untouched. These are editor controls, not security or privacy
+boundaries: hidden values remain in XML and may appear in stylesheet output.
+The recipe demo hides `id` and makes `slug` read-only.
+
+### Labeled values and restrictions
+
+Node and attribute entries accept `values: [{ name, value }]`. `name` is a
+human-readable label; `value` is an XML string or a safe JavaScript integer:
+
+```json
+{
+  "nodes": [{
+    "node": "recipe",
+    "name": "Recipe",
+    "attributes": [{
+      "attribute": "category_id",
+      "name": "Category",
+      "values": [
+        { "name": "Soup", "value": 1 },
+        { "name": "Main course", "value": 2 }
+      ]
+    }]
+  }]
+}
+```
+
+Supplying `values` restricts edits to these choices by default and renders a
+select for string/integer attributes in the attribute panel. `restrictValues: false` instead offers labeled
+suggestions in a text field while permitting other schema-valid values.
+The same options on a simple-text node add a **Value** picker to its Attributes
+panel and constrain text editing, replacement and structural editing too.
+Values are not labels in the saved XML.
+
+All choices must satisfy the supported XSD type/facets. XML integer values are
+compared numerically (`+01` and `1` denote the same choice); strings match exactly.
+Boolean attributes compare `true` with `1` and `false` with `0`.
+Existing lexical spellings are preserved until intentionally edited. Use strings
+for integers outside JavaScript's safe integer range. Choices must be nonempty,
+uniquely valued, named, single-line XML values; malformed, duplicate, undeclared
+or schema-conflicting choices fail initialization explicitly. Value policies
+require supported simple string/integer content or a boolean attribute, not mixed or complex markup.
+Replacing ambiguous metadata-bearing content remains protected.
+
+Existing schema-valid XML values outside a restricted list are **preserved** and
+shown as a disabled current option with a notice. Opening the panel or editing
+another field does not replace them. They can be removed if the attribute is
+optional, or explicitly changed to a configured choice; undo restores them.
+Optional presence and XSD-required attributes still behave normally. Adding an
+absent boolean attribute uses `false`, or `true` when only true is configured.
+Configuration cannot override XSD constraints.
+Fixed declarations remain unsupported. Optional attribute defaults are checked
+but not synthesized in the model or saved XML.
+
+Use local names and `namespaceURI` to identify values. Omitted node namespace
+retains legacy wildcard label behavior; an explicit URI or `null` scopes it
+exactly and takes precedence over a wildcard entry. Attribute namespaces default
+to `null`, independently of the element namespace. Conflicting value policies
+at the same specificity are rejected. Legacy label arrays still work.
+TypeScript exports `EditorConfiguration`, `NodeConfig`, `AttributeConfig`,
+`ValueChoice` and `ValueConfiguration` from the package.
+
+### Insertion templates
+
+A node entry may provide `insertTemplate` as one XML string or an array of
+strings concatenated without separators:
+
+```json
+{ "node": "ingredient", "name": "Ingredient",
+  "insertTemplate": ["<ingredient>", "<name/><amount/></ingredient>"] }
+```
+
+The fragment must have exactly one root matching the inserted element's local
+name and namespace URI. Declare namespaces on the root when needed; prefixes
+need not match the document. XML document types, entity declarations and reserved
+editor IDs are rejected. The supported XSD rules and configured value choices
+are checked; missing required children are created as in normal insertion,
+including the unique paragraph-role choice where applicable. Unsupported, ambiguous or invalid templates produce a console
+configuration warning and fall back to ordinary insertion. Completion is
+bounded and does not synthesize required attributes or choose between alternatives
+without a unique paragraph-role branch.
+
+Templates apply to newly created elements, including required descendants and
+configured `splitItems`, not to existing, moved, wrapped or pasted content.
+For a split item, the template must have exactly one matching direct content
+child; split text is appended to that child's defaults. If it cannot be
+combined safely, the split is refused. Insertion and its defaults are one
+undoable change. Focus moves to the first text-editable template element.
+The demo creates an empty `amount` alongside `name` for new ingredients.
+
+### Placeholders
+
+A node entry can specify a visual hint for an empty mapped text-editable element:
+
+```json
+{ "node": "name", "name": "Name",
+  "placeholder": { "en": "e.g. Flour", "nl": "bijv. Bloem" } }
+```
+
+Use a nonempty string for every language or a nonempty object of BCP 47 locale
+tags and nonempty strings. Lookup tries the exact locale, its base language,
+then English; if none exists, no hint is shown. Namespace-specific entries take
+precedence over wildcard node entries. Locale changes update hints immediately.
+
+Hints appear for safely mapped empty elements, including existing and newly
+inserted elements. They disappear during composition and when text is entered,
+and return when emptied. They are visual and exposed as accessible descriptions,
+not editable or selectable XML content, and never enter saved XML or history.
+
+## Structured item splitting
+
+For structured repeating items, `splitItems` can map `container`, `item` and
+direct `content` child element names (each with an optional `namespaceURI`).
+Enter in the mapped child splits it into a new sibling item if both items meet
+the schema. Other children remain on the original item; items or content with
+non-namespace attributes, or schemas requiring additional children on the new
+item, cannot be split this way.
