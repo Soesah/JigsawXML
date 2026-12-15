@@ -488,12 +488,16 @@ or unavailable destinations prevent automatic cleanup; ordinary text deletion
 still applies when valid.
 Undo and redo cover accepted text and structural edits, including keyboard
 shortcuts.
-Mouse drags can select across adjacent mapped paragraphs in the same parent or
-editable list items in the same list. Typing, deletion, plain-text and rich-text
-paste, and inline formatting apply as one undoable
-edit when the result preserves XML metadata and satisfies the schema. Selections
-across other structures are refused; direct attribute editing remains separate.
-Native IME behavior across blocks is not yet supported.
+Mouse drags can select across adjacent compatible mapped editable blocks in the
+same parent, including paragraphs, list items and recipe steps. Blocks must
+share a schema definition and namespace; blocks without paragraph or list-item
+roles also require block-level editing surfaces and an element-only parent. Formatting whitespace between
+blocks is preserved. Typing, deletion, plain-text and rich-text paste, and
+inline formatting apply as one undoable edit when the result preserves XML
+metadata and satisfies the schema. Formatting can retain attributes on each
+block, but a merge is refused if it would discard attributes or other metadata.
+Selections across incompatible structures are refused; direct attribute editing
+remains separate. Native IME behavior across blocks is not yet supported.
 
 ### Rich-text paste
 
@@ -502,7 +506,7 @@ headings, nested lists, tables, preformatted blocks, block quotes, links and inl
 to configured node roles. A heading can create a section and its required
 heading and body when the schema requires that structure. Pasted content is
 validated against the live schema and configured values, and is one undoable
-change, including when replacing a selection across adjacent paragraphs.
+change, including when replacing a selection across compatible adjacent blocks.
 Existing text around the selection is retained when it can be placed
 without losing XML metadata or violating the schema. If a heading cannot be
 placed as a heading or section without moving existing content, it is pasted

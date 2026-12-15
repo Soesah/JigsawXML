@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Extended adjacent-block drag selection and editing to compatible mapped text blocks such as recipe steps, preserving separator whitespace.
 - Mouse drags can select adjacent paragraphs and editable list items for schema-checked editing.
 - Rich paste can replace selections across adjacent paragraphs as one undoable edit.
 - Rich paste preserves schema-compatible nested lists and simplifies unsupported nesting without dropping text.

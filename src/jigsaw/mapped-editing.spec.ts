@@ -157,6 +157,103 @@ it('refuses list-item replacement when it would discard attributes', () => {
   expect(editor.canUndo).toBe(false);
 });
 
+it('edits compatible unmapped steps while preserving formatting whitespace and first-step attributes', () => {
+  const source = recipe('<paragraph>Intro</paragraph>').replace('</recipe>',
+    '<preparation>\n  <step duration="5">First</step>\n  <step>Last</step>\n</preparation></recipe>');
+  const editor = makeEditor(source);
+  const steps = editor.document.root.elementChildNodes.at(-1)!;
+  const [first] = selectParagraphs(editor, 2, 2, steps.elementChildNodes);
+  const before = xml(editor);
+  const selection = { id: steps.elementChildNodes[0].uuid, offset: 2,
+    endId: steps.elementChildNodes[1].uuid, selectionEnd: 2 };
+  const changed = jest.fn();
+  editor.on('changedDocument', changed);
+  pasteHTML(editor, first, '<p><b>X</b></p>');
+  expect(xml(editor)).toContain('<preparation>\n  <step duration="5">Fi<strong>X</strong>st</step>\n  \n</preparation>');
+  validateDocument(editor.document.getXML(), editor.document.schema);
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: selection }));
+  editor.redo();
+  expect(xml(editor)).toContain('<step duration="5">Fi<strong>X</strong>st</step>');
+});
+
+it('formats unmapped steps with attributes without moving or discarding them', () => {
+  const source = recipe('<paragraph>Intro</paragraph>').replace('</recipe>',
+    '<preparation><step duration="5">First</step>\n<step duration="9">Last</step></preparation></recipe>');
+  const editor = makeEditor(source);
+  const steps = editor.document.root.elementChildNodes.at(-1)!;
+  selectParagraphs(editor, 2, 2, steps.elementChildNodes);
+  const before = xml(editor);
+  expect(editor.applyInline('bold')).toBe(true);
+  expect(xml(editor)).toContain('<step duration="5">Fi<strong>rst</strong></step>\n' +
+    '<step duration="9"><strong>La</strong>st</step>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  editor.redo();
+  expect(xml(editor)).toContain('<step duration="9"><strong>La</strong>st</step>');
+});
+
+it('refuses to merge steps when an affected step or separator has protected metadata', () => {
+  for (const preparation of [
+    '<step>First</step>\n<step duration="9">Last</step>',
+    '<step>First</step><!-- keep --><step>Last</step>',
+    '<step>First</step><![CDATA[\n]]><step>Last</step>',
+  ]) {
+    const source = recipe('<paragraph>Intro</paragraph>').replace('</recipe>', `<preparation>${preparation}</preparation></recipe>`);
+    const editor = makeEditor(source);
+    const steps = editor.document.root.elementChildNodes.at(-1)!;
+    const [first] = selectParagraphs(editor, 2, 2, steps.elementChildNodes);
+    const before = xml(editor);
+    const range = document.getSelection()!.getRangeAt(0);
+    expect(editor.canSelectAcrossBlocks(range)).toBe(true);
+    const error = jest.fn();
+    editor.on('editError', error);
+    pasteHTML(editor, first, '<b>X</b>');
+    expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.anything() }));
+    expect(xml(editor)).toBe(before);
+    expect(editor.canUndo).toBe(false);
+    document.body.replaceChildren();
+  }
+});
+
+it('does not treat different mapped block types or inline hosts as compatible steps', () => {
+  const article = makeEditor('<article><title>A</title><section><heading>First</heading><paragraph>Last</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const section = article.document.root.elementChildNodes[1];
+  selectParagraphs(article, 2, 2, section.elementChildNodes);
+  expect(article.canSelectAcrossBlocks(document.getSelection()!.getRangeAt(0))).toBe(false);
+  document.body.replaceChildren();
+
+  const source = recipe('<paragraph>Intro</paragraph>').replace('</recipe>',
+    '<preparation><step>First</step><step>Last</step></preparation></recipe>');
+  const editor = makeEditor(source);
+  const steps = editor.document.root.elementChildNodes.at(-1)!;
+  const [first, last] = selectParagraphs(editor, 2, 2, steps.elementChildNodes);
+  first.style.display = 'inline';
+  last.style.display = 'inline';
+  expect(editor.canSelectAcrossBlocks(document.getSelection()!.getRangeAt(0))).toBe(false);
+});
+
+it('refuses a step merge when the parent requires both steps', () => {
+  const source = recipe('<paragraph>Intro</paragraph>').replace('</recipe>',
+    '<preparation><step>First</step>\n<step>Last</step></preparation></recipe>');
+  const requiredSteps = schema.replace('<xs:element ref="step" maxOccurs="unbounded"/>',
+    '<xs:element ref="step" minOccurs="2" maxOccurs="unbounded"/>');
+  const editor = makeEditor(source, requiredSteps);
+  const steps = editor.document.root.elementChildNodes.at(-1)!;
+  const [first] = selectParagraphs(editor, 2, 2, steps.elementChildNodes);
+  const before = xml(editor);
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, first, '<b>X</b>');
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.any(Error) }));
+  expect(xml(editor)).toBe(before);
+  expect(editor.canUndo).toBe(false);
+  expect(editor.applyInline('bold')).toBe(true);
+  expect(xml(editor)).toContain('<step>Fi<strong>rst</strong></step>\n<step><strong>La</strong>st</step>');
+});
+
 it('refuses cross-paragraph replacement that would discard attributes', () => {
   const editor = makeEditor(recipe('<paragraph>First</paragraph><paragraph xml:lang="en">Last</paragraph>'));
   const [first] = selectParagraphs(editor, 2, 2);
@@ -200,6 +297,19 @@ it('pastes structured content across paragraphs without losing surrounding text'
   expect(xml(editor)).toBe(before);
   editor.redo();
   expect(xml(editor)).toContain(result);
+});
+
+it('retains parent whitespace when structured paste replaces several paragraphs', () => {
+  const editor = makeEditor(recipe('<paragraph>First</paragraph>\n  <paragraph>Middle</paragraph>\n  <paragraph>Last</paragraph>'));
+  const [first] = selectParagraphs(editor, 2, 2);
+  const before = xml(editor);
+  pasteHTML(editor, first, '<p>One</p><p>Two</p>');
+  expect(xml(editor)).toContain('<description><paragraph>Fi</paragraph><paragraph>One</paragraph>' +
+    '<paragraph>Two</paragraph><paragraph>st</paragraph>\n  \n  </description>');
+  editor.undo();
+  expect(xml(editor)).toBe(before);
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>Two</paragraph><paragraph>st</paragraph>');
 });
 
 it('preserves unselected formatted content on both sides of a rich paste', () => {

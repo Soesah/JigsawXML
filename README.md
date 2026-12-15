@@ -38,8 +38,9 @@ tables, inline formatting and headings in required section wrappers. Unmapped at
 are ignored; headings fall back to paragraphs when needed to preserve order,
 and unsupported structures may be refused to preserve content. See
 [rich-text paste](src/jigsaw/readme.md#rich-text-paste).
-Mouse-drag selections across adjacent paragraphs or editable list items support
-text replacement, rich paste and formatting when the schema and XML metadata permit.
+Mouse-drag selections across compatible adjacent editable blocks, such as
+paragraphs, list items and recipe steps, support text replacement, rich paste
+and formatting when the schema and XML metadata permit.
 The Delete menu lists only removable elements in that same context. Toolbar,
 breadcrumb and right-click deletion actions respect required nodes and minimum
 occurrences, and are checked again when invoked.

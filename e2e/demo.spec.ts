@@ -112,6 +112,71 @@ for (const kind of ['paragraphs', 'list items'] as const) {
   });
 }
 
+test('drags across recipe steps while preserving attributes and XML whitespace', async ({ page }) => {
+  await page.goto('/recipe/recipe-demo.html');
+  const editor = page.locator('jigsaw-xml');
+  const steps = page.locator('.jigsaw-content li.step');
+  await expect(steps).toHaveCount(3);
+  const getXML = () => editor.evaluate(element => (element as HTMLElement & { getCurrentXML(): string }).getCurrentXML());
+  const original = await getXML();
+  const whitespace = (source: string) => {
+    const xml = new DOMParser().parseFromString(source, 'application/xml');
+    return Array.from(xml.querySelector('preparation')!.childNodes)
+      .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('');
+  };
+  const originalWhitespace = await page.evaluate(whitespace, original);
+  const drag = async () => {
+    const points = await steps.evaluateAll(elements => elements.slice(0, 2).map((element, index) => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, index ? 6 : 5);
+      range.setEnd(element.firstChild!, index ? 7 : 6);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.x + 1, y: rect.y + rect.height / 2 };
+    }));
+    await page.mouse.move(points[0].x, points[0].y);
+    await page.mouse.down();
+    await page.mouse.move(points[1].x, points[1].y, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.getRangeAt(0).toString().replace(/\s/g, '')))
+      .toBe('theonionandtomatoes.Simmer');
+  };
+  await drag();
+  await page.keyboard.press('Control+b');
+  await expect(steps.nth(0).locator('b')).toHaveText('the onion and tomatoes.');
+  await expect(steps.nth(1).locator('b')).toHaveText('Simmer');
+  await expect.poll(getXML).toContain('<step duration="5">Chop <strong>the onion and tomatoes.</strong></step>');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(getXML).toBe(original);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(steps.nth(0).locator('b')).toHaveText('the onion and tomatoes.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await drag();
+  await page.keyboard.type('X');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.first()).toHaveText('Chop X with the stock for 20 minutes.');
+  expect(await page.evaluate(whitespace, await getXML())).toEqual(originalWhitespace);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<step duration="5">Chop X with the stock for 20 minutes\.<\/step>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(getXML).toBe(original);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(steps).toHaveCount(2);
+
+  await editor.evaluate(async (element, source) => {
+    const xml = new DOMParser().parseFromString(source, 'application/xml');
+    xml.querySelectorAll('step')[1].setAttribute('duration', '9');
+    const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+    (element as HTMLElement & { xml: string }).xml = new XMLSerializer().serializeToString(xml);
+    await ready;
+  }, original);
+  const protectedXML = await getXML();
+  await drag();
+  await page.keyboard.type('X');
+  await expect(page.locator('.jigsaw-edit-notification')).toContainText('cannot be edited together');
+  expect(await getXML()).toBe(protectedXML);
+  await expect(steps).toHaveCount(3);
+});
+
 test('keeps warning and error notifications readable in each theme', async ({ page, browserName }) => {
   await page.goto('/article/article-demo.html');
   await expect(page.locator('.jigsaw-content .section > p').first()).toHaveAttribute('contenteditable', 'true');

@@ -708,12 +708,18 @@ export class JigsawEditor extends EventEmitter {
 
   private adjacentBlockSelection(range: Range, preserveMetadata = false): AdjacentBlockSelection | null {
     if (range.collapsed) return null;
+    const isBlock = (node: ComplexNode, element: Element): boolean => {
+      if (this.matchesRole(node, 'paragraph') || this.matchesRole(node, 'listItem')) return true;
+      const ancestor = element.parentElement?.closest('[contenteditable]');
+      return ancestor?.getAttribute('contenteditable') !== 'true' &&
+        ['block', 'flow-root', 'list-item', 'flex', 'grid'].includes(getComputedStyle(element).display);
+    };
     const endpoint = (point: Node): { node: ComplexNode; element: HTMLElement } | null => {
       let element = (point instanceof Element ? point : point.parentElement)
         ?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]') ?? null;
       while (element) {
         const node = this.document.root.getComplexNode(element.dataset.editorNodeId ?? '');
-        if (node && (this.matchesRole(node, 'paragraph') || this.matchesRole(node, 'listItem'))) return { node, element };
+        if (node && isBlock(node, element)) return { node, element };
         element = element.parentElement?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]') ?? null;
       }
       return null;
@@ -723,16 +729,20 @@ export class JigsawEditor extends EventEmitter {
     if (!first || !last || first.node === last.node || !first.node.parentNode ||
         first.node.parentNode !== last.node.parentNode || first.node.index >= last.node.index) return null;
     const parent = first.node.parentNode;
-    const role = this.matchesRole(first.node, 'paragraph') ? 'paragraph' : 'listItem';
+    if (parent.mixed && !this.matchesRole(first.node, 'paragraph') && !this.matchesRole(first.node, 'listItem')) return null;
     const siblings = parent.childNodes.slice(first.node.index, last.node.index + 1);
-    if (siblings.some(node => !isElement(node) || !this.matchesRole(node, role))) return null;
+    if (siblings.some(node => isElement(node)
+      ? node.schema !== first.node.schema || node.namespaceURI !== first.node.namespaceURI
+      : parent.mixed || (isText(node)
+        ? (node.cdata && !preserveMetadata) || !/^[\t\n\r ]*$/.test(node.value)
+        : !preserveMetadata))) return null;
     const blocks = siblings.filter(isElement);
     const root = first.element.closest('jigsaw-xml') ?? range.commonAncestorContainer;
     const elements = root instanceof Element ? [root, ...Array.from(root.querySelectorAll<HTMLElement>('[data-editor-node-id]'))] : [];
     for (const block of blocks) {
       const matches = elements.filter(element => element.getAttribute('data-editor-node-id') === block.uuid);
       if (matches.length !== 1 || matches[0].getAttribute('contenteditable') !== 'true' ||
-          !this.matchesRenderedModel(block, matches[0], preserveMetadata)) return null;
+          !isBlock(block, matches[0]) || !this.matchesRenderedModel(block, matches[0], preserveMetadata)) return null;
     }
     const prefix = range.cloneRange();
     prefix.selectNodeContents(first.element);
@@ -763,8 +773,8 @@ export class JigsawEditor extends EventEmitter {
     if (before[1].some(hasAttributes) || after[0].some(hasAttributes) ||
         blocks.slice(1, -1).some(block => block.childNodes.some(hasAttributes))) return false;
     const children = [...before[0], ...(text ? [new ComplexText(text, first, 0)] : []), ...after[1]];
-    const siblings = [...parent.childNodes];
-    siblings.splice(first.index + 1, blocks.length - 1);
+    const removed = new Set(blocks.slice(1));
+    const siblings = parent.childNodes.filter(child => !isElement(child) || !removed.has(child));
     if (!first.acceptsChildren(children) || !parent.acceptsChildren(siblings)) return false;
     const stage = (root: ComplexNode) => {
       this.stageChildren(root.getComplexNode(first.uuid)!, children);
@@ -941,7 +951,7 @@ export class JigsawEditor extends EventEmitter {
 
     const paragraph = this.nodeConfig.getMapping('paragraph');
     const listItem = this.nodeConfig.getMapping('listItem');
-    const acceptsParagraphFragment = [paragraph, listItem].some(mapping => mapping &&
+    const acceptsParagraphFragment = !!paragraphs || [paragraph, listItem].some(mapping => mapping &&
       mapping.name === current.schema.name && mapping.namespaceURI === current.namespaceURI);
     const inline = paste.inline ?? (acceptsParagraphFragment && paste.blocks?.length === 1 &&
       paste.blocks[0].kind === 'text' && paste.blocks[0].role === 'paragraph' ? paste.blocks[0].children : undefined);
@@ -960,8 +970,8 @@ export class JigsawEditor extends EventEmitter {
       parent = current;
       focus = current;
       if (paragraphs) {
-        const siblings = [...paragraphs.parent.childNodes];
-        siblings.splice(current.index + 1, paragraphs.blocks.length - 1);
+        const removed = new Set(paragraphs.blocks.slice(1));
+        const siblings = paragraphs.parent.childNodes.filter(child => !isElement(child) || !removed.has(child));
         if (!paragraphs.parent.acceptsChildren(siblings)) return fail('the selected blocks cannot be merged by the schema.');
         removedSiblings = { parent: paragraphs.parent, children: siblings };
       }
@@ -1129,7 +1139,14 @@ export class JigsawEditor extends EventEmitter {
         fragments.push(...inserted);
         if (tail[1].length) fragments.push(makeFragment(tail[1], lastSelected, !!paragraphs || !head[0].length));
         const children = [...blockParent.childNodes];
-        children.splice(current.index, paragraphs?.blocks.length ?? 1, ...fragments);
+        if (paragraphs) {
+          const removed = new Set(paragraphs.blocks.slice(1));
+          for (let index = children.length - 1; index > current.index; index--) {
+            const child = children[index];
+            if (isElement(child) && removed.has(child)) children.splice(index, 1);
+          }
+        }
+        children.splice(current.index, 1, ...fragments);
         if (!blockParent.acceptsChildren(children) && !head[0].length && !tail[1].length && !current.childNodes.length) {
           children.splice(current.index, 0, current);
         }
