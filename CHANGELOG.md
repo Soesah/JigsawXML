@@ -6,6 +6,7 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Added article table node labels and span-attribute help without dedicated table manipulation commands.
 - Added an article demo configuration for labels, placeholders, attributes and formatting.
 - Consolidated the recipe demo's styles in `demo/recipe/recipe.css`, without demo LESS imports.
 - Renamed the article demo and its sample title to "Article demo".

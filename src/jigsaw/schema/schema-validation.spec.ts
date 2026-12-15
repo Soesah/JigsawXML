@@ -1,6 +1,7 @@
 import { SchemaParser } from './parser/schema-parser';
 import { validateDocument } from './schema-validation';
 import { readFileSync } from 'node:fs';
+import { NodeConfiguration } from '../node-config/node-configuration';
 
 const xml = (source: string): Document => new DOMParser().parseFromString(source, 'application/xml');
 const schema = (body: string, extra = '') => xml(
@@ -21,6 +22,24 @@ describe('document schema validation', () => {
     expect(() => check(xsd, document)).not.toThrow();
     expect(() => check(xsd, document.replace('<cell>Waarde B2</cell>', '<thcell>Waarde B2</thcell>'))).toThrow();
     expect(() => check(xsd, document.replace('colspan="2"', 'colspan="0"'))).toThrow(/at least 1/);
+  });
+
+  it('configures article table metadata for the declared elements and span attributes', () => {
+    const schema = new SchemaParser().parse(xml(readFileSync('demo/article/article.xsd', 'utf8')));
+    const config = new NodeConfiguration(JSON.parse(readFileSync('demo/article/config.json', 'utf8')));
+    expect(() => config.validateSchema(schema)).not.toThrow();
+    for (const name of ['table', 'thead', 'tbody', 'row', 'thcell', 'cell']) {
+      expect(schema.elements.some(element => element.name === name)).toBe(true);
+      expect(config.getContextNodeHelp(name, null)).toBeTruthy();
+    }
+    for (const name of ['thcell', 'cell']) {
+      const definitions = schema.elements.filter(element => element.name === name);
+      expect(definitions.length).toBeGreaterThan(0);
+      for (const attribute of ['colspan', 'rowspan']) {
+        expect(definitions.every(element => element.attributes.some(item => item.name === attribute))).toBe(true);
+        expect(config.getAttributeHelp(name, null, attribute, null)).toBeTruthy();
+      }
+    }
   });
 
   it('handles recursive named types without weakening validation', () => {

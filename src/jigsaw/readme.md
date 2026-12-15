@@ -38,9 +38,10 @@ The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 
 The article page (`/article/article-demo.html`) uses the supplied files grouped under `demo/article/` and a
-configuration with labels, placeholders, attribute help and formatting mappings. Its sample image points to an external
-URL. The preformatted block is read-only because its stylesheet adds an
-unmapped wrapper; no table or section commands are configured.
+configuration with labels, placeholders, attribute help and formatting mappings.
+Table entries provide labels and span-attribute help, not dedicated row/column
+or merge/split commands. Its sample image points to an external URL. The
+preformatted block is read-only because its stylesheet adds an unmapped wrapper.
 
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for

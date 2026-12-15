@@ -39,6 +39,28 @@
       "node": "image",
       "name": "Image",
       "attributes": [{ "attribute": "src", "name": "Image URL", "help": "Enter the image source." }]
+    },
+    { "node": "table", "name": "Table", "help": "Organize related information in rows and cells." },
+    { "node": "thead", "name": "Table Header", "help": "Use header rows to label the table's columns." },
+    { "node": "tbody", "name": "Table Body", "help": "Use body rows for the table's data." },
+    { "node": "row", "name": "Table Row", "help": "A row contains header cells or body cells." },
+    {
+      "node": "thcell",
+      "name": "Header Cell",
+      "help": "Label a column or group of columns.",
+      "attributes": [
+        { "attribute": "colspan", "name": "Column span", "help": "Enter the number of columns spanned, at least 1." },
+        { "attribute": "rowspan", "name": "Row span", "help": "Enter the number of rows spanned, at least 1." }
+      ]
+    },
+    {
+      "node": "cell",
+      "name": "Table Cell",
+      "help": "Enter the data for this cell.",
+      "attributes": [
+        { "attribute": "colspan", "name": "Column span", "help": "Enter the number of columns spanned, at least 1." },
+        { "attribute": "rowspan", "name": "Row span", "help": "Enter the number of rows spanned, at least 1." }
+      ]
     }
   ]
 }

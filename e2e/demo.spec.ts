@@ -58,8 +58,10 @@ for (const processor of ['fallback', 'native'] as const) {
     await header.click();
     await page.getByRole('button', { name: 'Attributes', exact: true }).click();
     const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
-    const colspan = panel.getByLabel('colspan', { exact: true });
+    const colspan = panel.getByLabel('Column span', { exact: true });
     await expect(colspan).toHaveValue('2');
+    await panel.getByRole('button', { name: 'Help for Column span' }).click();
+    await expect(panel.getByText('Enter the number of columns spanned, at least 1.')).toBeVisible();
     await colspan.press('ArrowUp');
     await expect(colspan).toHaveValue('3');
     await colspan.press('ArrowDown');
@@ -77,6 +79,11 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(saved).toHaveValue(/<cell rowspan="2">Hoge cel<\/cell>/);
     await expect(saved).toHaveValue(/<cell>Waarde B2!<\/cell>/);
     expect(await saved.inputValue()).not.toContain('editor:node-id');
+    await page.locator('.jigsaw-content td').first().click();
+    const rowspan = panel.getByLabel('Row span', { exact: true });
+    await expect(rowspan).toHaveValue('2');
+    await panel.getByRole('button', { name: 'Help for Row span' }).click();
+    await expect(panel.getByText('Enter the number of rows spanned, at least 1.')).toBeVisible();
     expect(unexpected).toEqual([]);
     expect(errors).toEqual([]);
   });
