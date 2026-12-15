@@ -6,6 +6,8 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Consolidated the recipe demo's styles in `demo/recipe/recipe.css`, without demo LESS imports.
+- Renamed the article demo and its sample title to "Article demo".
 - Organized each demo under `demo/recipe/` or `demo/article/`, with `recipe-demo.html` and `article-demo.html` entry pages and a demo index; old root-level demo and fixture URLs were removed.
 - Added an editable article demo with recursive complex content, context-specific element declarations, `xs:anyURI` and `xs:positiveInteger` support.
 - Mapped article table cells with explicit leading attribute copies while preserving XSLT attribute and XML editing safety checks.

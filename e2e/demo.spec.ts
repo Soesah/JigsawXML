@@ -23,6 +23,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.getByRole('link', { name: 'Recipe demo' }).click();
     await expect(page.locator('.jigsaw-content li.ingredient').first()).toBeVisible();
     await page.getByRole('link', { name: 'Article demo' }).click();
+    await expect(page).toHaveTitle('Article demo');
     const title = page.locator('.jigsaw-content h1');
     const header = page.locator('.jigsaw-content th').nth(1);
     await expect(title).toHaveAttribute('contenteditable', 'true');
@@ -39,7 +40,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.keyboard.insertText('New article');
     await expect(title).toHaveText('New article');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(title).toHaveText('Welkom bij JigsawXML');
+    await expect(title).toHaveText('Article demo');
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
     await expect(title).toHaveText('New article');
     const cell = page.locator('.jigsaw-content tbody td').last();
