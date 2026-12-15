@@ -58,8 +58,9 @@ paths. A document change clears the list; pass an empty list to clear it explici
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for
 light/dark/system appearance, English/Dutch interface language, spellcheck and
-an optional live word count. The logo menu can expand the editor to fill the browser
-viewport without hiding browser controls. Use the same toggle or Escape to
+an optional live word count. The logo menu's **Enter fullscreen** action expands
+the editor to the browser viewport without hiding browser controls. Use
+**Exit fullscreen** or Escape to
 exit. This requires browser popover support and an editor host not already used
 as a popover. Failures use the usual edit-error notification and event.
 Settings last for the mounted editor instance. Spellcheck uses the document's

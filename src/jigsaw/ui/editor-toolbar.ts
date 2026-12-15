@@ -58,13 +58,12 @@ export class EditorToolbar extends HTMLElement {
     summary.append(brand); menu.append(summary);
     const menuActions = node('div', undefined, 'jigsaw-menu-actions');
     for (const [key, type] of [
-      ['settings', 'settings'], ['fullscreen', 'viewport'], ['editorHelp', 'help'],
+      ['settings', 'settings'], ['enterFullscreen', 'viewport'], ['editorHelp', 'help'],
       ['documentInfo', 'info'], ['about', 'about'],
     ] as const) {
       const control = button(this.label(key), () => { menu.open = false; this.action({ type }); }, type === 'viewport', type, true);
       if (type === 'viewport') {
         control.dataset.action = 'viewport';
-        control.setAttribute('aria-pressed', 'false');
       }
       menuActions.append(control);
     }
@@ -246,9 +245,11 @@ export class EditorToolbar extends HTMLElement {
   setViewportState(active: boolean, unavailable: boolean): void {
     const control = this.toolbar.querySelector<HTMLButtonElement>('[data-action="viewport"]');
     if (!control) return;
-    control.setAttribute('aria-pressed', String(active));
     control.disabled = unavailable;
-    control.title = unavailable ? this.label('fullscreenUnavailable') : this.label('fullscreen');
+    const label = this.label(active ? 'exitFullscreen' : 'enterFullscreen');
+    control.setAttribute('aria-label', label);
+    control.querySelector('span')!.textContent = label;
+    control.title = unavailable ? this.label('fullscreenUnavailable') : label;
     if (unavailable) control.setAttribute('aria-description', this.label('fullscreenUnavailable'));
     else control.removeAttribute('aria-description');
   }

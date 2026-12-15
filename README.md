@@ -13,8 +13,8 @@ The interface includes schema-aware insertion and deletion, an attribute
 side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls use explicit roles on configured schema
 nodes; structured item splitting requires an explicit configuration.
-The logo menu can expand the editor to the browser viewport while keeping browser
-controls visible. Use the toggle again or Escape to exit; availability
+The logo menu's **Enter fullscreen** action expands the editor to the browser
+viewport while keeping browser controls visible. Use **Exit fullscreen** or Escape to exit; availability
 depends on browser popover support and the host page.
 The paragraph role resolves a required choice when exactly one viable branch
 contains it, and lets list buttons turn compatible lists back into paragraphs.

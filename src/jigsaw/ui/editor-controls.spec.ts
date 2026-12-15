@@ -478,7 +478,7 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
 it('shows icons alongside the logo menu labels', () => {
   const { controls, host } = setup();
   const items = Array.from(host.querySelectorAll('.jigsaw-brand-menu .jigsaw-menu-actions button'));
-  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Fill browser viewport', 'Editor help', 'Document info', 'About']);
+  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Enter fullscreen', 'Editor help', 'Document info', 'About']);
   expect(items.every((item) => item.querySelector('svg[aria-hidden="true"]'))).toBe(true);
   controls.dispose();
 });
@@ -559,9 +559,9 @@ it('restores viewport layout on exit and reports failed requests', () => {
     toggle().click();
     expect(host.hasAttribute('data-jigsaw-viewport')).toBe(true);
     expect(host.previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
-    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(toggle().getAttribute('aria-label')).toBe('Exit fullscreen');
     controls.relocalize();
-    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(toggle().getAttribute('aria-label')).toBe('Exit fullscreen');
     toggle().click();
     expect(host.hasAttribute('data-jigsaw-viewport')).toBe(false);
     expect(host.previousElementSibling).toBeNull();
@@ -569,9 +569,9 @@ it('restores viewport layout on exit and reports failed requests', () => {
     host.showPopover = jest.fn(() => { throw new Error('Permission denied'); });
     toggle().click();
     expect(editor.emit).toHaveBeenCalledWith('editError', expect.objectContaining({
-      message: 'Could not open viewport mode. Permission denied',
+      message: 'Could not enter fullscreen. Permission denied',
     }));
-    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(toggle().getAttribute('aria-label')).toBe('Enter fullscreen');
   } finally {
     controls.dispose();
     scroll.mockRestore();
@@ -588,6 +588,26 @@ it('does not replace a host-owned popover', () => {
   expect(toggle.getAttribute('aria-description')).toContain('unavailable');
   controls.dispose();
   expect(host.getAttribute('popover')).toBe('auto');
+});
+
+it('localizes both fullscreen action labels while retaining the current state', () => {
+  const { controls, host } = setup();
+  host.showPopover = jest.fn();
+  controls.relocalize();
+  const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!.click();
+  host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click();
+  const language = host.querySelectorAll<HTMLSelectElement>('dialog[open] select')[1];
+  language.value = 'nl';
+  language.dispatchEvent(new Event('change'));
+  expect(host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!.getAttribute('aria-label'))
+    .toBe('Volledig scherm sluiten');
+  host.querySelector<HTMLButtonElement>('dialog[open] [aria-label="Sluiten"]')!.click();
+  host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!.click();
+  expect(host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!.getAttribute('aria-label'))
+    .toBe('Volledig scherm openen');
+  controls.dispose();
+  scroll.mockRestore();
 });
 
 it('cleans up viewport mode when controls are disposed', () => {

@@ -2197,9 +2197,9 @@ for (const processor of ['fallback', 'native'] as const) {
         await page.locator('summary[aria-label="Editor menu"]').click();
       };
       await openMenu();
-      const toggle = page.getByRole('button', { name: 'Fill browser viewport' });
+      const toggle = page.locator('.jigsaw-brand-menu [data-action="viewport"]');
       await expect(toggle).toBeEnabled();
-      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      await expect(toggle).toHaveAccessibleName('Enter fullscreen');
       await toggle.focus();
       await page.keyboard.press('Enter');
       const editor = page.locator('jigsaw-xml');
@@ -2216,7 +2216,7 @@ for (const processor of ['fallback', 'native'] as const) {
       }))).toEqual({ after: layout.after, height: layout.height });
       await page.evaluate(() => window.scrollTo(0, 1100));
       await openMenu();
-      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect(toggle).toHaveAccessibleName('Exit fullscreen');
       await toggle.click();
       await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
       expect(await page.evaluate(() => window.scrollY)).toBe(layout.scroll);
@@ -2251,7 +2251,7 @@ for (const processor of ['fallback', 'native'] as const) {
       });
       await page.locator('summary[aria-label="Editor menu"]').click();
       const scroll = await page.locator('main').evaluate(element => element.scrollTop);
-      await page.getByRole('button', { name: 'Fill browser viewport' }).click();
+      await page.getByRole('button', { name: 'Enter fullscreen' }).click();
       const editor = page.locator('jigsaw-xml');
       await expect(editor).toHaveAttribute('data-jigsaw-viewport', '');
       await page.locator('main').evaluate(element => { element.scrollTop = 0; });
@@ -2259,7 +2259,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
       expect(await page.locator('main').evaluate(element => element.scrollTop)).toBe(scroll);
       await page.locator('summary[aria-label="Editor menu"]').click();
-      await expect(page.getByRole('button', { name: 'Fill browser viewport' })).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByRole('button', { name: 'Enter fullscreen' })).toBeVisible();
     });
 
     test('updates the open Settings dialog when switching language', async ({ localPage: page }) => {
