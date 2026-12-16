@@ -355,7 +355,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(insertGroups.first()).toHaveCSS('border-top-width', '0px');
     await expect(insertGroups.nth(1)).toHaveCSS('border-top-width', '1px');
     const firstGroup = insertGroups.first();
-    const caption = firstGroup.locator('.jigsaw-insert-parent');
+    const caption = firstGroup.locator('.jigsaw-vertical-label');
     const options = firstGroup.locator('.jigsaw-insert-options');
     await expect(caption).toHaveText('Section');
     await expect(caption).toHaveCSS('border-inline-end-width', '0px');
@@ -363,7 +363,7 @@ for (const processor of ['fallback', 'native'] as const) {
     expect(await firstGroup.getByRole('button', { name: 'Paragraph (Section)', exact: true }).textContent()).toBe('Paragraph');
     const checkCaption = async (direction: 'ltr' | 'rtl') => {
       const bounds = await firstGroup.evaluate(element => {
-        const caption = element.querySelector<HTMLElement>('.jigsaw-insert-parent')!.getBoundingClientRect();
+        const caption = element.querySelector<HTMLElement>('.jigsaw-vertical-label')!.getBoundingClientRect();
         const options = element.querySelector<HTMLElement>('.jigsaw-insert-options')!.getBoundingClientRect();
         return { captionLeft: caption.left, captionRight: caption.right, width: caption.width,
           captionTop: caption.top, captionBottom: caption.bottom, optionsLeft: options.left,
@@ -420,6 +420,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(breadcrumbMore.locator('svg[aria-hidden="true"]')).toBeVisible();
     const breadcrumbGroups = breadcrumb.locator(':scope > .jigsaw-menu-actions > .jigsaw-context-group');
     expect(await breadcrumbGroups.count()).toBeGreaterThan(1);
+    await expect(breadcrumb.locator('.jigsaw-vertical-label')).toHaveCount(0);
     await expect(breadcrumbGroups.first()).toHaveCSS('border-top-width', '0px');
     await expect(breadcrumbGroups.nth(1)).toHaveCSS('border-top-width', '1px');
     await breadcrumbMore.click();
@@ -429,6 +430,27 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.keyboard.press('Escape');
     await paragraph.click({ button: 'right' });
     const context = page.getByRole('menu', { name: 'Document actions' });
+    const contextGroup = context.locator(':scope > .jigsaw-context-group').first();
+    const contextCaption = contextGroup.locator(':scope > .jigsaw-vertical-label');
+    await expect(contextCaption).toHaveAttribute('aria-hidden', 'true');
+    await expect(contextCaption.locator('span')).toHaveCSS('writing-mode', 'vertical-rl');
+    const checkContextCaption = async (direction: 'ltr' | 'rtl') => {
+      const bounds = await contextGroup.evaluate(element => {
+        const label = element.querySelector<HTMLElement>(':scope > .jigsaw-vertical-label')!.getBoundingClientRect();
+        const content = element.querySelector<HTMLElement>(':scope > .jigsaw-vertical-content')!.getBoundingClientRect();
+        return { labelLeft: label.left, labelRight: label.right, labelTop: label.top, labelBottom: label.bottom,
+          width: label.width, contentLeft: content.left, contentRight: content.right,
+          contentTop: content.top, contentBottom: content.bottom };
+      });
+      expect(bounds.width).toBe(20);
+      expect(Math.abs(bounds.labelTop - bounds.contentTop)).toBeLessThan(1);
+      expect(Math.abs(bounds.labelBottom - bounds.contentBottom)).toBeLessThan(1);
+      if (direction === 'ltr') expect(bounds.labelRight).toBeLessThanOrEqual(bounds.contentLeft + 1);
+      else expect(bounds.labelLeft).toBeGreaterThanOrEqual(bounds.contentRight - 1);
+    };
+    await checkContextCaption('ltr');
+    await context.evaluate(element => element.setAttribute('dir', 'rtl'));
+    await checkContextCaption('rtl');
     await expect(context.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
     await expect(context.getByRole('menuitem', { name: 'Add: note', exact: true })).toHaveCount(0);
     await expect(context.getByRole('menuitem', { name: 'Add: Paragraph', exact: true })).toHaveCount(1);

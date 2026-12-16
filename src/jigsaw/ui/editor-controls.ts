@@ -4,7 +4,7 @@ import { AttributeField, attributeFields, attributeSignature, initialAttributeVa
 import { countDocumentWords } from '../util/word-count';
 import { countBlockNodes } from '../util/block-node-count';
 import { isText } from '../document/elements/complex-node-base';
-import { button, createIcon, helpToggle, menuActionHelp, node, positionMenu, submenu } from './control-dom';
+import { button, createIcon, helpToggle, menuActionHelp, node, positionMenu, submenu, verticalGroup } from './control-dom';
 import './editor-toolbar';
 import { ToolbarAction, sectionFailureKey, tableFailureKey } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
@@ -517,6 +517,15 @@ export class EditorControls {
         this.showContextMenu(event.target, event.clientX, event.clientY)) event.preventDefault();
   }
 
+  private labelContextGroup(group: HTMLElement): void {
+    const { caption } = verticalGroup(group, group.getAttribute('aria-label')!);
+    this.localized.set(caption, () => {
+      const label = group.getAttribute('aria-label')!;
+      caption.title = label;
+      caption.querySelector('span')!.textContent = label;
+    });
+  }
+
   private showAttributeContextMenu(anchor: HTMLElement, x: number, y: number): boolean {
     const ownerId = anchor.dataset.jigsawAttributeOwner ?? anchor.dataset.jigsawAutoOwner ??
       anchor.parentElement?.closest('[data-editor-node-id]')?.getAttribute('data-editor-node-id') ?? '';
@@ -543,16 +552,22 @@ export class EditorControls {
     popup.setAttribute('role', 'menu');
     popup.setAttribute('aria-label', anchor.getAttribute('aria-label') ?? field.qualifiedName);
     this.localized.set(popup, () => popup.setAttribute('aria-label', anchor.getAttribute('aria-label') ?? field.qualifiedName));
+    const group = node('section', undefined, 'jigsaw-context-group');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI));
     if (help) {
       const { toggle, content } = helpToggle(this.label("help"), help, true, () => this.positionPopup());
       this.bindHelpToggle(toggle);
-      popup.append(toggle, content);
+      group.append(toggle, content);
     }
-    this.appendAttributeAction(popup, target, () => {
+    this.appendAttributeAction(group, target, () => {
       this.closePopup();
       restore();
       this.openAttributes(target, field);
     });
+    if (!group.querySelector('button')) return false;
+    this.labelContextGroup(group);
+    popup.append(group);
     this.showPopup(popup, x, y, restore);
     return true;
   }
@@ -585,6 +600,7 @@ export class EditorControls {
         control.querySelector('span')!.textContent = control.title;
       });
       group.append(control);
+      this.labelContextGroup(group);
       popup.append(group);
     }
     const section = this.editor.sectionContext(model);
@@ -628,7 +644,7 @@ export class EditorControls {
       });
       movement.append(control);
     }
-    if (movement.childElementCount) popup.append(movement);
+    if (movement.childElementCount) { this.labelContextGroup(movement); popup.append(movement); }
     const inline = getComputedStyle(mapped).display.startsWith('inline') ||
       (model.parentNode?.mixed && !this.editor.isBlockContainer(model.parentNode));
     const tableMapping = this.editor.nodeConfig.getTableMapping();
@@ -715,6 +731,7 @@ export class EditorControls {
         refresh();
         group.append(nested.container);
       }
+      this.labelContextGroup(group);
       popup.append(group);
     }
     const targets = [model, model.parentNode, ...(inline ? [model.parentNode?.parentNode] : [])];
@@ -723,7 +740,7 @@ export class EditorControls {
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI));
       this.contextActions(group, item, () => this.closePopup(), 'menuitem', false);
-      if (group.querySelector('button')) popup.append(group);
+      if (group.querySelector('button')) { this.labelContextGroup(group); popup.append(group); }
     }
     if (!popup.childElementCount) return false;
     this.showPopup(popup, x, y, () => this.restoreSelection());
@@ -1279,10 +1296,10 @@ export class EditorControls {
         const name = attributeSectionLabel(this.editor, owner);
         section.setAttribute('role', 'group');
         section.setAttribute('aria-label', name);
-        section.append(node('h4', name));
+        const { content } = verticalGroup(section, name);
         state = { owner, section, signature: attributeSignature(owner) };
         this.attributeSections.set(owner.uuid, state);
-        const input = this.renderAttributeSection(section, owner, state, owner === target ? focus : undefined);
+        const input = this.renderAttributeSection(content, owner, state, owner === target ? focus : undefined);
         if (input) focusInput = input;
       }
       sections.push(state.section);
@@ -1413,7 +1430,7 @@ export class EditorControls {
         if (restore && destination === moreFields) {
           this.attributeShowMore = true;
           moreFields.hidden = false;
-          body.hidden = false;
+          state.section.hidden = false;
         }
         const following = Array.from(destination.children).find(child => {
           const other = [...entries.values()].find(item => item.element === child);

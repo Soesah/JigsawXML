@@ -296,7 +296,7 @@ it('toggles configured attribute help as plain text in the panel and choice menu
   controls.dispose();
 });
 
-it('shows only the targeted element help in its header-free context group', () => {
+it('shows only the targeted element help in its labeled context group', () => {
   const { editor, controls, paragraph, host } = setup();
   editor.nodeConfig = new NodeConfiguration([{ node: 'p', name: 'Paragraph', help: 'Write <steps> here.' },
     { node: 'doc', name: 'Document' }]);
@@ -305,6 +305,8 @@ it('shows only the targeted element help in its header-free context group', () =
   const group = Array.from(menu.querySelectorAll<HTMLElement>('[aria-label="Paragraph"]'))
     .find(item => item.querySelector('[aria-label="Help"]'))!;
   const help = group.querySelector<HTMLButtonElement>('[aria-label="Help"]')!;
+  expect(group.querySelector('.jigsaw-vertical-label')?.textContent).toBe('Paragraph');
+  expect(group.querySelector('.jigsaw-vertical-label')?.getAttribute('aria-hidden')).toBe('true');
   help.click();
   expect(help.getAttribute('aria-expanded')).toBe('true');
   expect(group.querySelector('.jigsaw-inline-help')?.textContent).toBe('Write <steps> here.');
@@ -565,6 +567,8 @@ it('toggles unconfigured fields in every ancestor section together', () => {
   const groups = Array.from(panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-extra-fields'));
   const sections = Array.from(panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-section'));
   expect(groups).toHaveLength(2);
+  expect(sections.map(section => section.querySelector('.jigsaw-vertical-label')?.textContent)).toEqual(['child', 'root']);
+  expect(sections.every(section => section.querySelector('.jigsaw-vertical-label')?.getAttribute('aria-hidden') === 'true')).toBe(true);
   expect(sections.every(section => section.hidden)).toBe(true);
   expect(groups.every(group => group.hidden)).toBe(true);
   expect(panel.querySelectorAll('.jigsaw-attribute-more-toggle')).toHaveLength(1);
@@ -1217,10 +1221,10 @@ it('separates Insert choices by current and ancestor element, including inside M
   const menu = host.querySelector<HTMLElement>('[data-action="insert"] .jigsaw-menu-actions')!;
   const groups = Array.from(menu.children) as HTMLElement[];
   expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Section', 'Document', null]);
-  expect(groups[0].querySelector('.jigsaw-insert-parent')?.textContent).toBe('Section');
+  expect(groups[0].querySelector('.jigsaw-vertical-label')?.textContent).toBe('Section');
   expect(groups[0].querySelector('button')?.textContent).toBe('Inner');
   expect(groups[0].querySelector('button')?.getAttribute('aria-label')).toBe('Inner (Section)');
-  expect(groups[1].querySelector('.jigsaw-insert-parent')?.textContent).toBe('Document');
+  expect(groups[1].querySelector('.jigsaw-vertical-label')?.textContent).toBe('Document');
   expect(groups[1].querySelector('button')?.textContent).toBe('Top');
   expect(groups[1].querySelector('button')?.getAttribute('aria-label')).toBe('Top (Document)');
   const moreGroups = groups[2].querySelectorAll<HTMLElement>('.jigsaw-submenu-panel > .jigsaw-context-group');
@@ -1237,6 +1241,7 @@ it('groups unconfigured breadcrumb insertions and omits them from context menus'
   appendContextActions(breadcrumb, editor, documentModel.root, 'nl', action);
   const sections = breadcrumb.querySelectorAll<HTMLElement>(':scope > .jigsaw-context-group');
   expect(sections).toHaveLength(2);
+  expect(breadcrumb.querySelector('.jigsaw-vertical-label')).toBeNull();
   expect(sections[0].querySelector('[data-context-action="attributes"]')).not.toBeNull();
   expect(sections[1].querySelector('.jigsaw-submenu')).not.toBeNull();
   const trigger = breadcrumb.querySelector<HTMLButtonElement>('.jigsaw-submenu-trigger')!;

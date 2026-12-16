@@ -2306,6 +2306,27 @@ for (const processor of ['fallback', 'native'] as const) {
       const toggle = panel.getByRole('button', { name: 'More attributes' });
       await expect(toggle.locator('svg[aria-hidden="true"]')).toBeVisible();
       await expect(root.getByLabel('empty', { exact: true })).toBeVisible();
+      const rootCaption = root.locator(':scope > .jigsaw-vertical-label');
+      await expect(rootCaption).toHaveText('Root');
+      await expect(rootCaption).toHaveAttribute('aria-hidden', 'true');
+      await expect(rootCaption.locator('span')).toHaveCSS('writing-mode', 'vertical-rl');
+      const checkCaption = async (direction: 'ltr' | 'rtl') => {
+        const bounds = await root.evaluate(element => {
+          const label = element.querySelector<HTMLElement>(':scope > .jigsaw-vertical-label')!.getBoundingClientRect();
+          const content = element.querySelector<HTMLElement>(':scope > .jigsaw-vertical-content')!.getBoundingClientRect();
+          return { left: label.left, right: label.right, top: label.top, bottom: label.bottom, width: label.width,
+            contentLeft: content.left, contentRight: content.right, contentTop: content.top, contentBottom: content.bottom };
+        });
+        expect(bounds.width).toBe(20);
+        expect(Math.abs(bounds.top - bounds.contentTop)).toBeLessThan(1);
+        expect(Math.abs(bounds.bottom - bounds.contentBottom)).toBeLessThan(1);
+        if (direction === 'ltr') expect(bounds.right).toBeLessThanOrEqual(bounds.contentLeft + 1);
+        else expect(bounds.left).toBeGreaterThanOrEqual(bounds.contentRight - 1);
+      };
+      await checkCaption('ltr');
+      await panel.evaluate(element => element.setAttribute('dir', 'rtl'));
+      await checkCaption('rtl');
+      await panel.evaluate(element => element.removeAttribute('dir'));
       await expect(section).toHaveCount(0);
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       expect(await save(page)).toBe(xml);

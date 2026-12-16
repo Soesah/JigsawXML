@@ -5,6 +5,18 @@ export function node<K extends keyof HTMLElementTagNameMap>(tag: K, text?: strin
   return element;
 }
 
+export function verticalGroup(group: HTMLElement, label: string) {
+  const caption = node('span', undefined, 'jigsaw-vertical-label');
+  caption.setAttribute('aria-hidden', 'true');
+  caption.title = label;
+  caption.append(node('span', label));
+  const content = node('div', undefined, 'jigsaw-vertical-content');
+  content.append(...group.childNodes);
+  group.classList.add('jigsaw-vertical-group');
+  group.append(caption, content);
+  return { caption, content };
+}
+
 export function button(label: string, action: () => void, preserveSelection = false, icon?: string,
   showLabel = false): HTMLButtonElement {
   const element = node('button', label);

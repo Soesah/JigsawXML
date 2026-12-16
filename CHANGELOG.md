@@ -14,6 +14,7 @@ earlier dated sections describe pre-release development and use commit dates.
 - Add consistent icons and expanded-state styling to More controls.
 - Separate Insert and breadcrumb menu action groups consistently with context menus.
 - Label Insert groups vertically and group table commands and search controls.
+- Use matching vertical element labels in the Attributes panel and context menus.
 - Added schema-checked preferred first/last insertion positions per parent and child.
 - Retain the original empty paragraph when Enter creates a following section.
 - Added an opt-in, multi-element `blockContainer` role for safe block editing
