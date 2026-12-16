@@ -7,6 +7,7 @@ import { NodeConfiguration } from '../node-config/node-configuration';
 import { directAttribute, DirectAttributeHandlers } from '../ui/direct-attribute';
 import { approvePresentationWrapper, isPresentationSurface, isPresentationWrapper, presentationParts } from '../util/presentation-wrapper';
 import { EDITOR_NAMESPACE } from '../core/info';
+import { isBlockContainer } from '../util/block-container';
 
 export interface DOMRendererHandlers {
   keydown: (event: KeyboardEvent) => void;
@@ -106,7 +107,8 @@ export class DOMRenderer {
       if (id) {
         element.setAttribute('data-editor-node-id', id);
         const model = findModel(id);
-        const editable = counts.get(id) === 1 && this.isContentEditable(model, node, counts, wrappers, nodeId, suppressed);
+        const editable = counts.get(id) === 1 && !(model && config && isBlockContainer(model, config)) &&
+          this.isContentEditable(model, node, counts, wrappers, nodeId, suppressed);
         element.setAttribute('contenteditable', String(editable));
         if (editable) {
           if (model && config?.hasNodePlaceholder(model.schema.name, model.namespaceURI)) placeholderNode = model;

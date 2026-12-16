@@ -49,7 +49,13 @@ The original sample in `demo/dita/topic.xml` contains a topic ID, title,
 short description, body, sections, lists and an empty paragraph. The empty
 paragraph has a localized visual placeholder and stays empty in saved XML until
 edited. `config.json` supplies node labels and roles; `topic.xsl` maps the
-sample's supported elements to article-styled HTML. The unmodified OASIS
+sample's supported elements to article-styled HTML. The `section` element uses
+the opt-in `blockContainer` role so that block-only section instances support
+paragraph editing despite their mixed XSD type. Sections containing direct text
+or other non-block content retain mixed-content behavior. This does not change
+the DITA schema or imply support for all mixed DITA elements. Enter in a final
+empty paragraph can create a following section containing a new empty paragraph,
+which receives focus. The unmodified OASIS
 schema and its relative dependencies are stored under
 `demo/dita/oasis-dita-1.3/base/xsd/`.
 

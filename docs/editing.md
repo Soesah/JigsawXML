@@ -271,7 +271,12 @@ Assign `section` and `sectionHeading` roles to distinct node entries and
 The heading and paragraph must be direct children of the section and accepted
 by the schema. Enter in a section heading splits it at the caret into the
 heading and a new paragraph immediately after it. Enter in a section's final,
-empty paragraph creates a following sibling section and focuses its heading.
+empty paragraph creates a following sibling section and focuses its constructed
+heading, or a new mapped paragraph if no heading was constructed and the schema
+permits it. Explicit section insertion templates are used first; a supplied
+empty heading or paragraph receives focus. If neither is supplied, the editor
+adds a paragraph only when that is valid. Unsafe templates or structures are
+refused.
 The empty paragraph is removed if the schema permits; otherwise it is retained.
 Enter in a non-empty or non-terminal section paragraph splits it normally.
 Splits that would lose XML metadata, split a Unicode surrogate pair or violate
@@ -299,6 +304,17 @@ menu behavior; read-only and hidden targets are skipped. The Attributes panel
 retains its own keyboard controls.
 
 Mapped XSD string and mixed-content elements support text editing and paste.
+For an element whose mixed XSD type also allows block children, assign the
+`blockContainer` role to enable block editing where its actual content permits
+it. This role can be used on multiple element names and can coexist with
+command roles such as `section`. It does not change the XSD type or relax
+validation. The editor treats an instance as a block container only when its
+direct children are configured block elements or ordinary XML whitespace.
+Direct text, inline or unclassified children, CDATA, comments, processing
+instructions, or whitespace under `xml:space="preserve"` retain the ordinary
+mixed-content behavior instead. Unsafe structural edits are refused rather
+than discarding that content. XSL output must still map editable blocks uniquely.
+
 Enter splits a compatible mixed-content block; Backspace and
 Delete merge adjacent compatible blocks at their boundaries when the schema
 allows it. When a focused child cannot split, Enter also tries its ancestors;
@@ -321,6 +337,8 @@ blocks is preserved. Typing, deletion, plain-text and rich-text paste, and
 inline formatting apply as one undoable edit when the result preserves XML
 metadata and satisfies the schema. Formatting can retain attributes on each
 block, but a merge is refused if it would discard attributes or other metadata.
+In a mixed block container, merging is also refused when any XML node separates
+the blocks, including whitespace.
 Selections across incompatible structures are refused; direct attribute editing
 remains separate. Native IME behavior across blocks is not yet supported.
 

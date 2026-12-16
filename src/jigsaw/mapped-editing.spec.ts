@@ -61,6 +61,95 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe('mixed block container classification', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="section"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="section"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element ref="p"/><xs:element ref="bold"/>
+    </xs:choice></xs:complexType></xs:element>
+    <xs:element name="p"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element ref="bold"/>
+    </xs:choice></xs:complexType></xs:element>
+    <xs:element name="bold" type="xs:string"/>
+  </xs:schema>`;
+  const roles = { nodes: [
+    { node: 'section', name: 'Section', roles: ['blockContainer'] },
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+    { node: 'bold', name: 'Bold', roles: ['bold'] },
+  ] };
+
+  it('inserts and splits children without changing mixed schema or whitespace and supports undo', () => {
+    const source = '<doc><section>\n<p>Alpha</p>\n<p>Next</p>\n</section></doc>';
+    const editor = makeEditor(source, xsd, roles);
+    const section = editor.document.root.firstElementChild;
+    expect(section.mixed).toBe(true);
+    expect(editor.isBlockContainer(section)).toBe(true);
+    expect(editor.getInsertableNames(section)).toContain('p');
+    const paragraph = section.firstElementChild;
+    const element = select(paragraph, 'Alpha', 2, 2);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(xml(editor)).toBe('<doc><section>\n<p>Al</p><p>pha</p>\n<p>Next</p>\n</section></doc>');
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toContain('<p>Al</p><p>pha</p>');
+    const liveSection = editor.document.root.firstElementChild;
+    expect(editor.insertChild(liveSection, 'p')).toBe(true);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toContain('<p>Al</p><p>pha</p>');
+  });
+
+  it.each([
+    '<section>direct<bold>inline</bold><p>Alpha</p></section>',
+    '<section><![CDATA[ ]]><p>Alpha</p></section>',
+    '<section><!--keep--><p>Alpha</p></section>',
+    '<section><?keep value?><p>Alpha</p></section>',
+    '<section xml:space="preserve"> <p>Alpha</p></section>',
+  ])('falls back for meaningful direct content or metadata: %s', content => {
+    const source = `<doc>${content}</doc>`;
+    const editor = makeEditor(source, xsd, roles);
+    const section = editor.document.root.firstElementChild;
+    expect(section.mixed).toBe(true);
+    expect(editor.isBlockContainer(section)).toBe(false);
+    expect(editor.getInsertableNames(section)).not.toContain('p');
+    const paragraph = section.elementChildNodes.find(child => child.name === 'p')!;
+    const element = select(paragraph, 'Alpha', 2, 2);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(xml(editor)).toBe(source);
+    expect(editor.canUndo).toBe(false);
+  });
+
+  it.each([
+    { separator: '', result: '<doc><section><p>AB</p></section></doc>' },
+    { separator: '\n', result: '<doc><section><p>A</p>\n<p>B</p></section></doc>' },
+  ])('merges only without intervening mixed content', ({ separator, result }) => {
+    const source = `<doc><section><p>A</p>${separator}<p>B</p></section></doc>`;
+    const editor = makeEditor(source, xsd, roles);
+    const second = editor.document.root.firstElementChild.elementChildNodes[1];
+    const element = select(second, 'B', 0, 0);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
+    expect(xml(editor)).toBe(result);
+    if (!separator) {
+      editor.undo();
+      expect(xml(editor)).toBe(source);
+    } else {
+      expect(editor.canUndo).toBe(false);
+    }
+  });
+
+  it('respects inherited xml:space', () => {
+    const source = '<doc xml:space="preserve"><section> <p>Alpha</p></section></doc>';
+    const editor = makeEditor(source, xsd, roles);
+    expect(editor.isBlockContainer(editor.document.root.firstElementChild)).toBe(false);
+    expect(xml(editor)).toBe(source);
+  });
+});
+
 const pasteHTML = (editor: JigsawEditor, element: HTMLElement, html: string) => {
   const preventDefault = jest.fn();
   editor.handlePaste({
@@ -1781,6 +1870,66 @@ it('creates a sibling section on Enter in a terminal empty paragraph', () => {
   expect(xml(editor)).toContain('<section><heading/><paragraph/></section>');
 });
 
+it('creates and focuses a paragraph when the new section has no required heading', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="section" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="section"><xs:complexType mixed="true"><xs:sequence>
+      <xs:element ref="heading" minOccurs="0"/><xs:element ref="p" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence></xs:complexType></xs:element>
+    <xs:element name="heading" type="xs:string"/><xs:element name="p" type="xs:string"/>
+  </xs:schema>`;
+  const source = '<doc><section><heading>A</heading><p/></section></doc>';
+  const editor = makeEditor(source, xsd, { nodes: [
+    { node: 'section', name: 'Section', roles: ['section', 'blockContainer'] },
+    { node: 'heading', name: 'Heading', roles: ['sectionHeading'] },
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+  ] });
+  const paragraph = editor.document.root.firstElementChild.elementChildNodes[1];
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  const focus = jest.fn();
+  editor.on('changedFocus', focus);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe('<doc><section><heading>A</heading></section><section><p/></section></doc>');
+  expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'p' }) }));
+  validateDocument(editor.document.getXML(), editor.document.schema);
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+  editor.redo();
+  expect(xml(editor)).toContain('<section><p/></section>');
+
+  const limited = makeEditor(source, xsd.replace('ref="section" maxOccurs="unbounded"', 'ref="section" maxOccurs="1"'), {
+    nodes: [
+      { node: 'section', name: 'Section', roles: ['section', 'blockContainer'] },
+      { node: 'heading', name: 'Heading', roles: ['sectionHeading'] },
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+    ],
+  });
+  const blockedParagraph = limited.document.root.firstElementChild.elementChildNodes[1];
+  const blockedElement = document.createElement('p');
+  blockedElement.setAttribute('data-editor-node-id', blockedParagraph.uuid);
+  blockedElement.setAttribute('contenteditable', 'true');
+  blockedElement.addEventListener('keydown', event => limited.handleDomEvent(event));
+  document.body.append(blockedElement);
+  const blockedRange = document.createRange();
+  blockedRange.setStart(blockedElement, 0); blockedRange.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(blockedRange);
+  const error = jest.fn();
+  limited.on('editError', error);
+  blockedElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(limited)).toBe(source);
+  expect(limited.canUndo).toBe(false);
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({
+    data: expect.stringContaining('section or its editable content'),
+  }));
+});
+
 it('retains the last required empty paragraph when creating a section', () => {
   const editor = makeEditor('<article><title>Example</title><section><heading>A</heading><paragraph/></section></article>',
     articleSchema, articleConfig);
@@ -1798,6 +1947,42 @@ it('retains the last required empty paragraph when creating a section', () => {
   validateDocument(editor.document.getXML(), editor.document.schema);
 });
 
+it.each([
+  ['<section label="template"><heading/></section>', 'heading'],
+  ['<section label="template"><p/></section>', 'p'],
+])('uses an explicit section insertion template: %s', (template, expectedFocus) => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="section" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="section"><xs:complexType mixed="true"><xs:sequence>
+      <xs:element ref="heading" minOccurs="0"/><xs:element ref="p" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence><xs:attribute name="label" type="xs:string"/></xs:complexType></xs:element>
+    <xs:element name="heading" type="xs:string"/><xs:element name="p" type="xs:string"/>
+  </xs:schema>`;
+  const source = '<doc><section><heading>A</heading><p/></section></doc>';
+  const editor = makeEditor(source, xsd, { nodes: [
+    { node: 'section', name: 'Section', roles: ['section', 'blockContainer'], insertTemplate: template },
+    { node: 'heading', name: 'Heading', roles: ['sectionHeading'] },
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+  ] });
+  const paragraph = editor.document.root.firstElementChild.elementChildNodes[1];
+  const element = document.createElement('p');
+  element.setAttribute('data-editor-node-id', paragraph.uuid);
+  element.setAttribute('contenteditable', 'true');
+  element.addEventListener('keydown', event => editor.handleDomEvent(event));
+  document.body.append(element);
+  const range = document.createRange();
+  range.setStart(element, 0); range.collapse(true);
+  document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+  const focus = jest.fn();
+  editor.on('changedFocus', focus);
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(xml(editor)).toBe(`<doc><section><heading>A</heading></section>${template}</doc>`);
+  expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: expectedFocus }) }));
+  validateDocument(editor.document.getXML(), editor.document.schema);
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+});
+
 it('refuses section creation when the rendered empty paragraph has unmapped children', () => {
   const editor = makeEditor('<article><title>Example</title><section><heading>A</heading><paragraph/></section></article>',
     articleSchema, articleConfig);
@@ -1812,8 +1997,13 @@ it('refuses section creation when the rendered empty paragraph has unmapped chil
   range.setStart(element, 0); range.collapse(true);
   document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
   const before = xml(editor);
+  const error = jest.fn();
+  editor.on('editError', error);
   element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   expect(xml(editor)).toBe(before);
+  expect(error).toHaveBeenLastCalledWith(expect.objectContaining({
+    data: expect.stringContaining('section or its editable content'),
+  }));
   expect(editor.canUndo).toBe(false);
 });
 

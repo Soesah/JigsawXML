@@ -20,8 +20,9 @@ The `config` property can contain an array of node entries or an object with a
 ```
 
 Use the element's local name in `node` and an optional `namespaceURI` (omit or
-use `null` for no namespace). A node can have multiple roles, but each role may
-be assigned only once. Assign roles on node entries; top-level `mappings` and
+use `null` for no namespace). A node can have multiple roles. Each command role
+may be assigned only once; the `blockContainer` classification can be assigned
+to multiple different expanded names. Assign roles on node entries; top-level `mappings` and
 `table` properties are not supported.
 Unknown or duplicate roles, malformed entries and role mappings to elements
 absent from the XSD fail initialization. Controls are shown only for configured
@@ -55,6 +56,7 @@ structure. The [recipe](https://github.com/Soesah/JigsawXML/blob/develop/demo/re
 | `image` | Image insertion and editing; requires a declared source attribute. See [Images and CMS pickers](editing.md#images-and-cms-pickers). |
 | `section` | Structural section for indent/outdent and section Enter behavior; must be configured with `sectionHeading`. See [Section commands](editing.md#section-commands). |
 | `sectionHeading` | Direct section heading; configured with `section`. Heading-to-paragraph splitting also needs `paragraph`. |
+| `blockContainer` | Opt-in editing classification for a container whose mixed XSD content can consist of blocks. Multiple elements may have this role; see [Editing](editing.md#editing). |
 | `table` | Table container and size picker; requires all six table roles. See [Table commands](editing.md#table-commands). |
 | `tableHeader` | Header section of the mapped table; requires the complete table role set. |
 | `tableBody` | Body section of the mapped table; requires the complete table role set. |

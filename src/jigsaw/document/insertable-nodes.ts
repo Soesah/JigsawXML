@@ -77,8 +77,8 @@ export function createInsertableNode(
   return node;
 }
 
-export function insertionIndex(parent: ComplexNode, child: ComplexNode, preferred?: number): number | null {
-  if (!parent.schema.isComplexType || parent.mixed) return null;
+export function insertionIndex(parent: ComplexNode, child: ComplexNode, preferred?: number, blockContainer = false): number | null {
+  if (!parent.schema.isComplexType || (parent.mixed && !blockContainer)) return null;
   if (parent.schema.simpleType) return null;
   const cached = preferred === undefined ? insertionCache.get(parent) : undefined;
   const valid = cached && cached.schema === parent.schema &&

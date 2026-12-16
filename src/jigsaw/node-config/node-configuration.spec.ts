@@ -63,6 +63,27 @@ describe('editor configuration', () => {
     expect(config.getMapping('paragraph')).toEqual({ name: 'p', namespaceURI: null });
   });
 
+  it('allows blockContainer on multiple expanded names without weakening unique command roles', () => {
+    const config = new NodeConfiguration({ nodes: [
+      { node: 'section', name: 'Section', roles: ['blockContainer'] },
+      { node: 'group', name: 'Group', namespaceURI: 'urn:other', roles: ['blockContainer'] },
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+    ] });
+    expect(config.getBlockContainers()).toEqual([
+      { name: 'section', namespaceURI: null }, { name: 'group', namespaceURI: 'urn:other' },
+    ]);
+    expect(config.isBlockContainer('group', null)).toBe(false);
+    expect(config.isBlockContainer('group', 'urn:other')).toBe(true);
+    expect(() => new NodeConfiguration([
+      { node: 'section', name: 'Section', roles: ['blockContainer'] },
+      { node: 'section', name: 'Duplicate', roles: ['blockContainer'] },
+    ])).toThrow(/assigned more than once/);
+    expect(() => new NodeConfiguration([
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      { node: 'para', name: 'Other', roles: ['paragraph'] },
+    ])).toThrow(/assigned more than once/);
+  });
+
   it('resolves link roles and their URL attribute without top-level mappings', () => {
     const config = new NodeConfiguration({ nodes: [{
       node: 'a', name: 'Link', roles: ['link'], linkAttribute: { name: 'target', namespaceURI: 'urn:links' },

@@ -1,5 +1,6 @@
 import { HTTPService } from './services/http.service';
 import { readTextSelection, restoreTextSelection } from './util/text-selection';
+import { isBlockContainer } from './util/block-container';
 import { isApprovedPresentationWrapper, presentationParts } from './util/presentation-wrapper';
 import { EventEmitter } from './core/event-emitter';
 import { EDITOR_NAMESPACE } from './core/info';
@@ -226,7 +227,14 @@ export class JigsawEditor extends EventEmitter {
   public handleDomEvent(evt: KeyboardEvent) {
     if (evt.defaultPrevented || evt.isComposing || evt.keyCode === 229 || this.composing) return;
     this.hookFailure = false;
-    const el = evt.currentTarget as HTMLElement;
+    const host = evt.currentTarget as HTMLElement;
+    const selectionRange = document.getSelection()?.rangeCount ? document.getSelection()!.getRangeAt(0) : null;
+    const selectionElement = selectionRange && (selectionRange.commonAncestorContainer instanceof Element
+      ? selectionRange.commonAncestorContainer : selectionRange.commonAncestorContainer.parentElement);
+    const mapped = selectionElement?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]');
+    const el = mapped && host.contains(mapped) && selectionRange &&
+      mapped.contains(selectionRange.startContainer) && mapped.contains(selectionRange.endContainer) &&
+      this.document.root.getComplexNode(mapped.dataset.editorNodeId ?? '') ? mapped : host;
     if ((evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.isComposing) {
       const key = evt.key.toLowerCase();
       if (key === 'z' || key === 'y') {
@@ -298,7 +306,8 @@ export class JigsawEditor extends EventEmitter {
           this.matchesRole(section, 'section') && section.elementChildNodes.at(-1) === node &&
           node.childNodes.every(child => isText(child) && child.value === '')) {
         if (this.matchesRenderedModel(node, el) && this.insertSectionAfterEmptyParagraph(node)) return;
-        if (!this.hookFailure) this.emit('editError', 'A new section requires the final empty paragraph of a section.');
+        if (!this.hookFailure) this.emit('editError',
+          'A new section cannot be created here; the section or its editable content is not safely constructible or permitted.');
         return;
       }
     }
@@ -1623,8 +1632,12 @@ export class JigsawEditor extends EventEmitter {
   private blockContext(context: ComplexNode): ComplexNode | null {
     let node = this.liveNode(context);
     if (!node) return null;
-    while (node.parentNode?.mixed) node = node.parentNode;
-    return node.parentNode && !node.parentNode.mixed ? node : null;
+    while (node.parentNode?.mixed && !this.isBlockContainer(node.parentNode)) node = node.parentNode;
+    return node.parentNode && (!node.parentNode.mixed || this.isBlockContainer(node.parentNode)) ? node : null;
+  }
+
+  public isBlockContainer(node: ComplexNode): boolean {
+    return !!this.nodeConfig && isBlockContainer(node, this.nodeConfig);
   }
 
   private mappedNode(mapping: ElementMapping, parent: ComplexNode, source: ComplexNode): ComplexNode | null {
@@ -1870,7 +1883,8 @@ export class JigsawEditor extends EventEmitter {
           return !!this.prepareImageInsertion(parent);
         }
         const child = this.createInsertionNode(parent, schema.name, schema.namespaceURI);
-        if (child !== null && !this.valueTreeError(child) && insertionIndex(parent, child) !== null) return true;
+        if (child !== null && !this.valueTreeError(child) &&
+            insertionIndex(parent, child, undefined, this.isBlockContainer(parent)) !== null) return true;
         const plan = selected?.mapped && this.insertionReplacement(parent, schema, selected.node);
         return !!plan && this.validReplacement(plan);
       })
@@ -2037,7 +2051,8 @@ export class JigsawEditor extends EventEmitter {
       return true;
     }
     const child = this.createInsertionNode(parent, name, schema.namespaceURI);
-    const index = child && insertionIndex(parent, child, this.preferredInsertionIndex(parent, this.captureSelection()));
+    const index = child && insertionIndex(parent, child, this.preferredInsertionIndex(parent, this.captureSelection()),
+      this.isBlockContainer(parent));
     if (!child || index === null) return refuse();
     const children = [...parent.childNodes];
     children.splice(index, 0, child);
@@ -2168,8 +2183,24 @@ export class JigsawEditor extends EventEmitter {
         paragraph.childNodes.some(child => !isText(child) || child.cdata || child.value !== '') ||
         !this.sectionBoundarySafe(section.childNodes.slice(paragraph.index + 1), section)) return false;
     const next = this.createInsertionNode(parent, section.schema.name, section.namespaceURI);
-    const heading = next?.elementChildNodes.find(child => this.matchesRole(child, 'sectionHeading'));
-    if (!next || !heading || this.textValue(heading) !== '') return false;
+    if (!next) return false;
+    let focus = next.elementChildNodes.find(child => this.matchesRole(child, 'sectionHeading'));
+    if (!focus) {
+      focus = next.elementChildNodes.find(child => this.matchesRole(child, 'paragraph'));
+      if (!focus) {
+        const mapping = this.nodeConfig.getMapping('paragraph');
+        const child = mapping && this.createInsertionNode(next, mapping.name, mapping.namespaceURI);
+        if (!child || this.valueTreeError(child)) return false;
+        // The new section is detached; schema-check its mixed content before publishing it.
+        const index = insertionIndex(next, child, undefined, true);
+        if (index === null) return false;
+        const children = [...next.childNodes];
+        children.splice(index, 0, child);
+        next.setChildNodes(children);
+        focus = child;
+      }
+    }
+    if ((!focus.mixed && focus.schema.valueType !== SchemaType.String) || this.textValue(focus) !== '') return false;
     const siblings = [...parent.childNodes];
     siblings.splice(section.index + 1, 0, next);
     if (!parent.acceptsChildren(siblings)) return false;
@@ -2189,8 +2220,8 @@ export class JigsawEditor extends EventEmitter {
     parent.setChildNodes(siblings);
     this.applyChangeHooks(derived);
     this.emit('editError', null);
-    this.emit('changedDocument', { id: heading.uuid, offset: 0 });
-    this.emit('changedFocus', heading);
+    this.emit('changedDocument', { id: focus.uuid, offset: 0 });
+    this.emit('changedFocus', focus);
     return true;
   }
 
@@ -3107,7 +3138,9 @@ export class JigsawEditor extends EventEmitter {
 
   private splitTextNode(node: ComplexNode, start: number, end: number): boolean {
     const parent = node.parentNode;
-    if (!parent || parent.mixed || node.hasAttributes || this.isTableStructure(node)) return false;
+    if (!parent || (parent.mixed && !this.isBlockContainer(parent)) ||
+        this.nodeConfig?.isBlockContainer(node.schema.name, node.namespaceURI) ||
+        node.hasAttributes || this.isTableStructure(node)) return false;
     const item = this.nodeConfig?.getMapping('listItem');
     const isListItem = !!item && node.schema.name === item.name && node.namespaceURI === item.namespaceURI &&
       (['bulletList', 'orderedList'] as const).some((role) => {
@@ -3207,11 +3240,12 @@ export class JigsawEditor extends EventEmitter {
 
   private mergeTextNode(node: ComplexNode, previous: boolean): boolean {
     const parent = node.parentNode;
-    if (!parent || parent.mixed || !node.mixed || this.isTableStructure(node)) return false;
+    if (!parent || (parent.mixed && !this.isBlockContainer(parent)) || !node.mixed || this.isTableStructure(node)) return false;
     const siblings = parent.elementChildNodes;
     const other = siblings[siblings.indexOf(node) + (previous ? -1 : 1)];
     if (!other || other.schema !== node.schema || !other.mixed) return false;
     const between = parent.childNodes.slice(Math.min(node.index, other.index) + 1, Math.max(node.index, other.index));
+    if (parent.mixed && between.length) return false;
     if (between.some((child) => !isText(child) || child.value.trim() !== '')) return false;
     if (JSON.stringify(node.attributes.map((a) => [a.namespaceURI, a.name, a.value])) !==
         JSON.stringify(other.attributes.map((a) => [a.namespaceURI, a.name, a.value]))) return false;
@@ -3327,6 +3361,12 @@ export class JigsawEditor extends EventEmitter {
       if (!this.document.schema.elements.some((element) =>
         element.name === mapping.name && element.namespaceURI === mapping.namespaceURI)) {
         throw new Error(`Editor mapping '${role}' refers to an element not found in the schema.`);
+      }
+    }
+    for (const mapping of this.nodeConfig.getBlockContainers()) {
+      if (!this.document.schema.elements.some(element =>
+        element.name === mapping.name && element.namespaceURI === mapping.namespaceURI)) {
+        throw new Error("Editor mapping 'blockContainer' refers to an element not found in the schema.");
       }
     }
 

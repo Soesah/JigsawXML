@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { JigsawXML } from '../src/jigsaw/jigsaw-xml';
 
 const clipboardFixtures = ['google-docs', 'microsoft-word', 'pages'].map((name, index) => ({
   name, offset: [0, 6, 11][index],
@@ -211,6 +212,120 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(page.locator('.jigsaw-content h1')).toHaveText('Minimal topic');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('#saved-xml')).toHaveValue('<topic id="minimal"><title>Minimal topic</title></topic>');
+  });
+
+  test(`DITA block containers split paragraphs and keep placeholders and history with ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/dita/dita-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await expect(page.locator('.jigsaw-content h1')).toHaveText('Caring for houseplants');
+    const section = page.locator('.jigsaw-content .section').first();
+    const paragraphs = section.locator(':scope > p');
+    await expect(section).toHaveAttribute('contenteditable', 'false');
+    const before = await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML());
+    await page.locator('jigsaw-xml').evaluate(element => {
+      element.addEventListener('error', event => {
+        element.dataset.editError = JSON.stringify((event as CustomEvent).detail);
+      });
+    });
+    await paragraphs.last().click();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.jigsaw-content .section')).toHaveCount(3);
+    await expect(page.locator('.jigsaw-content .section').nth(1).locator('p')).toBeFocused();
+    expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML()))
+      .toContain('<section><p/></section>');
+    await expect(page.locator('jigsaw-xml')).not.toHaveAttribute('data-edit-error');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(page.locator('.jigsaw-content .section')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await paragraphs.first().evaluate(element => {
+      (element as HTMLElement).focus();
+      const range = document.createRange();
+      range.selectNodeContents(element); range.collapse(false);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+    await expect(paragraphs).toHaveCount(5);
+    for (const index of [1, 2, 3]) {
+      await expect(paragraphs.nth(index)).toHaveAttribute('data-jigsaw-placeholder-active', '');
+    }
+    await page.keyboard.type('Test');
+    await expect(paragraphs.nth(3)).toHaveText('Test');
+    await expect(paragraphs.nth(3)).not.toHaveAttribute('data-jigsaw-placeholder-active', '');
+    const after = await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML());
+    expect(after).toContain('<p/><p/><p>Test</p>');
+    expect(after).toContain('<b>dry</b>');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Saved XML' })).toHaveValue(after);
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(paragraphs.nth(3)).toHaveAttribute('data-jigsaw-placeholder-active', '');
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(paragraphs.nth(3)).toHaveText('Test');
+    for (let i = 0; i < 7; i++) await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+    await paragraphs.first().click();
+    const insert = page.locator('details[data-action="insert"]');
+    await insert.locator('summary').click();
+    await insert.getByRole('button', { name: 'Paragraph (Section)', exact: true }).click();
+    await expect(paragraphs).toHaveCount(3);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+  });
+
+  test(`DITA mixed text fallback updates nested placeholders with ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/dita/dita-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await expect(page.locator('.jigsaw-content h1')).toHaveText('Caring for houseplants');
+    const editor = page.locator('jigsaw-xml');
+    await editor.evaluate(async element => {
+      const component = element as JigsawXML;
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      component.xml = component.getCurrentXML().replace('<section>', '<section>Direct <b>inline</b> ');
+      await ready;
+    });
+    const before = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+    const section = page.locator('.jigsaw-content .section').first();
+    const paragraph = section.locator(':scope > p').last();
+    await expect(section).toHaveAttribute('contenteditable', 'true');
+    await expect(paragraph).toHaveAttribute('data-jigsaw-placeholder-active', '');
+    await paragraph.dispatchEvent('compositionstart');
+    await expect(paragraph).not.toHaveAttribute('data-jigsaw-placeholder-active', '');
+    await section.locator(':scope > p').first().evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element); range.collapse(false);
+      document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    });
+    await section.dispatchEvent('compositionend', { data: '' });
+    await expect(paragraph).toHaveAttribute('data-jigsaw-placeholder-active', '');
+    await paragraph.click();
+    await page.keyboard.type('Text');
+    await expect(paragraph).toHaveText('Text');
+    await expect(paragraph).not.toHaveAttribute('data-jigsaw-placeholder-active', '');
+    const after = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+    expect(after).toContain('<section>Direct <b>inline</b> ');
+    expect(after).toContain('<p>Text</p>');
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
+    const error = await editor.evaluate(element => new Promise(resolve => {
+      element.addEventListener('error', event => resolve((event as CustomEvent).detail), { once: true });
+      (element as JigsawXML).config = { nodes: [{ node: 'missing', name: 'Missing', roles: ['blockContainer'] }] };
+    }));
+    expect(error).toMatchObject({ phase: 'initialize', message: expect.stringContaining("mapping 'blockContainer'") });
   });
 }
 

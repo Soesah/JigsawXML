@@ -47,7 +47,7 @@ export type BlockRole = typeof blockRoles[number];
 export type TextEditorRole = InlineRole | BlockRole | typeof listRoles[number];
 export type TableRole = typeof tableRoles[number];
 export type SectionRole = typeof sectionRoles[number];
-export type EditorRole = TextEditorRole | TableRole | SectionRole | 'link' | 'image';
+export type EditorRole = TextEditorRole | TableRole | SectionRole | 'link' | 'image' | 'blockContainer';
 export interface ElementMapping {
   name: string;
   namespaceURI: string | null;
@@ -94,6 +94,7 @@ export function validateConfiguredValue(options: ResolvedValues | undefined, val
 export class NodeConfiguration {
   private config: NodeConfig[];
   private roles: Partial<Record<EditorRole, ElementMapping>> = {};
+  private blockContainers: ElementMapping[] = [];
   private splitItems: SplitItemMapping[] = [];
 
   constructor(config: unknown) {
@@ -142,7 +143,7 @@ export class NodeConfiguration {
       return { values: entry.values.map(choice => ({ name: choice.name, value: choice.value })),
         restrictValues: entry.restrictValues ?? true };
     };
-    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles, 'link', 'image'];
+    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles, 'link', 'image', 'blockContainer'];
     this.config = (nodes as NodeConfig[]).map(entry => {
       if (entry.linkAttribute !== undefined && (!Array.isArray(entry.roles) || !entry.roles.includes('link') ||
           !entry.linkAttribute || typeof entry.linkAttribute !== 'object' || Array.isArray(entry.linkAttribute) ||
@@ -164,6 +165,14 @@ export class NodeConfiguration {
           throw new Error('Editor node roles must be supported roles on a local element name.');
         }
         for (const role of entry.roles) {
+          if (role === 'blockContainer') {
+            const mapping = { name: entry.node, namespaceURI: entry.namespaceURI || null };
+            if (this.blockContainers.some(item => item.name === mapping.name && item.namespaceURI === mapping.namespaceURI)) {
+              throw new Error(`Editor role '${role}' is assigned more than once to the same element.`);
+            }
+            this.blockContainers.push(mapping);
+            continue;
+          }
           if (this.roles[role]) throw new Error(`Editor role '${role}' is assigned more than once.`);
           this.roles[role] = { name: entry.node, namespaceURI: entry.namespaceURI || null };
         }
@@ -250,6 +259,20 @@ export class NodeConfiguration {
   }
 
   public getMappedRoles(): EditorRole[] { return Object.keys(this.roles) as EditorRole[]; }
+
+  public getBlockContainers(): readonly ElementMapping[] { return this.blockContainers.map(mapping => ({ ...mapping })); }
+
+  public isBlockContainer(name: string, namespaceURI: string | null): boolean {
+    return this.blockContainers.some(mapping => mapping.name === name && mapping.namespaceURI === namespaceURI);
+  }
+
+  public isBlockElement(name: string, namespaceURI: string | null): boolean {
+    return this.isBlockContainer(name, namespaceURI) ||
+      [...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles].some(role => {
+        const mapping = this.roles[role];
+        return mapping?.name === name && mapping.namespaceURI === namespaceURI;
+      });
+  }
 
   public getInsertTemplate(name: string, namespaceURI: string | null): unknown {
     return this.matchingNodes(name, namespaceURI).find(entry => entry.insertTemplate !== undefined)?.insertTemplate;

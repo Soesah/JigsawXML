@@ -452,6 +452,9 @@ export class JigsawXML extends HTMLElement {
       const renderer = new DOMRenderer(editor.document, editor.presentationToken);
       const descriptions = document.createElement('div');
       descriptions.className = 'jigsaw-placeholder-descriptions';
+      const placeholders = new Map<HTMLElement, {
+        update: () => void; start: () => void; end: () => void; insert: () => void;
+      }>();
       const element = renderer.render(editor.getXHTML().documentElement, {
         keydown: editor.handleDomEvent.bind(editor),
         input: editor.handleInput.bind(editor),
@@ -488,15 +491,15 @@ export class JigsawXML extends HTMLElement {
             }
             update();
           };
-          element.addEventListener('compositionstart', () => { composing = true; update(); });
-          element.addEventListener('compositionend', () => { composing = false; queueMicrotask(update); });
-          element.addEventListener('beforeinput', event => {
-            if (event.inputType.startsWith('insert')) {
+          placeholders.set(element, {
+            update,
+            start: () => { composing = true; update(); },
+            end: () => { composing = false; queueMicrotask(update); },
+            insert: () => {
               element.removeAttribute('data-jigsaw-placeholder-active');
               queueMicrotask(update);
-            }
+            },
           });
-          element.addEventListener('input', update);
           this.localizedAttributes.set(element, refresh);
           refresh();
         },
@@ -522,6 +525,39 @@ export class JigsawXML extends HTMLElement {
         },
         locale: () => controls.language,
       }, editor.nodeConfig);
+      const affectedPlaceholders = (event: Event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const selection = document.getSelection();
+        const anchor = selection?.anchorNode;
+        const selected = anchor instanceof Element ? anchor : anchor?.parentElement;
+        const affected = new Set<HTMLElement>();
+        if (target instanceof HTMLElement && placeholders.has(target)) affected.add(target);
+        if (target && selected && target.contains(selected)) {
+          for (let current: Element | null = selected; current && target.contains(current); current = current.parentElement) {
+            if (current instanceof HTMLElement && placeholders.has(current)) affected.add(current);
+          }
+        }
+        return [...affected].map(item => placeholders.get(item)!);
+      };
+      const composingPlaceholders = new Set<{ end: () => void }>();
+      element.addEventListener('beforeinput', event => {
+        if ((event as InputEvent).inputType.startsWith('insert')) {
+          affectedPlaceholders(event).forEach(placeholder => placeholder.insert());
+        }
+      }, true);
+      element.addEventListener('input', event => {
+        affectedPlaceholders(event).forEach(placeholder => queueMicrotask(placeholder.update));
+      }, true);
+      element.addEventListener('compositionstart', event => {
+        affectedPlaceholders(event).forEach(placeholder => {
+          composingPlaceholders.add(placeholder);
+          placeholder.start();
+        });
+      }, true);
+      element.addEventListener('compositionend', () => {
+        composingPlaceholders.forEach(placeholder => placeholder.end());
+        composingPlaceholders.clear();
+      }, true);
       controls.dismissPopup();
       this.content.replaceChildren(element);
       this.querySelector(':scope > .jigsaw-placeholder-descriptions')?.remove();

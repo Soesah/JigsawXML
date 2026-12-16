@@ -4,7 +4,7 @@
     { "node": "title", "name": "Title", "roles": ["sectionHeading"] },
     { "node": "shortdesc", "name": "Short description" },
     { "node": "body", "name": "Body" },
-    { "node": "section", "name": "Section", "roles": ["section"] },
+    { "node": "section", "name": "Section", "roles": ["section", "blockContainer"] },
     {
       "node": "p",
       "name": "Paragraph",

@@ -550,7 +550,8 @@ export class EditorControls {
     popup.setAttribute('role', 'menu');
     popup.setAttribute('aria-label', this.label("documentActions"));
     this.localized.set(popup, () => popup.setAttribute('aria-label', this.label("documentActions")));
-    const inline = getComputedStyle(mapped).display.startsWith('inline') || model.parentNode?.mixed;
+    const inline = getComputedStyle(mapped).display.startsWith('inline') ||
+      (model.parentNode?.mixed && !this.editor.isBlockContainer(model.parentNode));
     const tableMapping = this.editor.nodeConfig.getTableMapping();
     const cell = tableMapping && [...model.getPath()].reverse().find(item =>
       [tableMapping.cell, tableMapping.headerCell].some(mapping =>

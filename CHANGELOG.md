@@ -5,6 +5,10 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Added an opt-in, multi-element `blockContainer` role for safe block editing
+  inside mixed-content elements without changing XSD validation. Fixed keyboard
+  and placeholder routing for nested editing hosts, and enabled creating a
+  following DITA section from its final empty paragraph.
 - Show a localized About-style loading status while the editor initializes.
 - Gave the demo pages a consistent README-inspired layout without changing the
   rendered documents' styling.
