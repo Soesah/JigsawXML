@@ -6,6 +6,9 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Supported proven identity text output in direct presentation wrappers, including
+  an XML paragraph rendered as a `div` containing a `p`.
+
 - Supported safe HTML presentation wrappers inside mapped editing surfaces and
   optional `processContents="skip"` wildcards when no wildcard element is present.
 

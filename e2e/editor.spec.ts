@@ -138,6 +138,101 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('<p>Hello! <b>world</b></p>');
     });
 
+    test('edits a paragraph rendered as a div containing a text-bearing p', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="paragraph"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="paragraph"><xs:complexType mixed="true"><xs:sequence>
+          <xs:element ref="b" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="b" type="xs:string"/>
+      </xs:schema>`;
+      const stylesheet = (body: string, extra = '') => `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="doc"><main><xsl:apply-templates/></main></xsl:template>
+        <xsl:template match="paragraph"><div class="paragraph"><p>${body}</p></div></xsl:template>
+        <xsl:template match="b"><strong><xsl:apply-templates/></strong></xsl:template>${extra}
+      </xsl:stylesheet>`;
+      const config = { nodes: [
+        { node: 'paragraph', name: 'Paragraph', placeholder: 'Write here' },
+        { node: 'b', name: 'Bold', roles: ['bold'] },
+      ] };
+      await mount(page, { schema, stylesheet: stylesheet('<xsl:apply-templates/>'), config,
+        xml: '<doc><paragraph>Hello <b>world</b></paragraph></doc>' });
+      const block = page.locator('.jigsaw-content div.paragraph');
+      await expect(block).toHaveAttribute('contenteditable', 'true');
+      await expect(block.locator('p strong')).toHaveText('world');
+      expect(await block.locator('p').evaluate(element =>
+        element.hasAttributeNS('https://www.front-crafter.nl/jigsaw', 'text-wrapper'))).toBe(false);
+      await block.locator('p').click();
+      await selectText(block, 5, 5);
+      await page.keyboard.type('!');
+      expect(await save(page)).toContain('<paragraph>Hello! <b>world</b></paragraph>');
+      await selectText(block, 0, 5);
+      await page.keyboard.press('ControlOrMeta+b');
+      expect(await save(page)).toContain('<paragraph><b>Hello</b>! <b>world</b></paragraph>');
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await save(page)).toContain('<paragraph>Hello! <b>world</b></paragraph>');
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect(await save(page)).toContain('<paragraph><b>Hello</b>! <b>world</b></paragraph>');
+
+      await mount(page, { schema, stylesheet: stylesheet('<xsl:apply-templates/>'), config,
+        xml: '<doc><paragraph/></doc>' });
+      await expect(block).toHaveAttribute('contenteditable', 'true');
+      await expect(block).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await block.evaluate(element => {
+        (element as HTMLElement).focus();
+        const range = document.createRange();
+        range.selectNodeContents(element.querySelector('p')!);
+        range.collapse(true);
+        const selection = document.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+      });
+      await page.keyboard.type('A');
+      expect(await save(page)).toContain('<paragraph>A</paragraph>');
+
+      await mount(page, { schema, stylesheet: stylesheet('<xsl:apply-templates/>'), config,
+        xml: '<doc><paragraph>Hello</paragraph></doc>' });
+      await selectText(block, 2, 2);
+      const interim = await block.evaluate(element => {
+        const paragraph = element.querySelector('p')!;
+        const text = paragraph.firstChild as Text;
+        element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        element.dispatchEvent(new InputEvent('beforeinput', {
+          inputType: 'insertCompositionText', data: '字', isComposing: true, bubbles: true, cancelable: true,
+        }));
+        text.data = 'He字llo';
+        document.getSelection()!.collapse(text, 3);
+        element.dispatchEvent(new InputEvent('input', {
+          inputType: 'insertCompositionText', data: '字', isComposing: true, bubbles: true,
+        }));
+        (document.querySelector('jigsaw-xml') as JigsawXML).save();
+        const xml = window.harness.saves.at(-1)!.xml;
+        if (!element.isConnected || paragraph.firstChild !== text) throw new Error('Composition DOM was replaced');
+        element.dispatchEvent(new CompositionEvent('compositionend', { data: '字', bubbles: true }));
+        return xml;
+      });
+      expect(interim).toContain('<paragraph>Hello</paragraph>');
+      expect(await save(page)).toContain('<paragraph>He字llo</paragraph>');
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await save(page)).toContain('<paragraph>Hello</paragraph>');
+
+      for (const unsafe of [
+        stylesheet('<xsl:text>Hello</xsl:text>'),
+        stylesheet('<xsl:value-of select="translate(., \'H\', \'H\')"/>'),
+        stylesheet('<xsl:apply-templates/>', '<xsl:template match="text()"><xsl:value-of select="."/></xsl:template>'),
+      ]) {
+        await mount(page, { schema, stylesheet: unsafe, config, xml: '<doc><paragraph>Hello</paragraph></doc>' });
+        await expect(block).toHaveAttribute('contenteditable', 'false');
+      }
+      await mount(page, { schema, stylesheet: stylesheet('<xsl:value-of select="."/>'), config,
+        xml: '<doc><paragraph>Hello</paragraph></doc>' });
+      await expect(block).toHaveAttribute('contenteditable', 'true');
+      await selectText(block, 5, 5);
+      await page.keyboard.type('!');
+      expect(await save(page)).toContain('<paragraph>Hello!</paragraph>');
+    });
+
     test('edits text in an unused optional wildcard without accepting wildcard elements', async ({ localPage: page }) => {
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
         <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="foreign"/></xs:sequence></xs:complexType></xs:element>

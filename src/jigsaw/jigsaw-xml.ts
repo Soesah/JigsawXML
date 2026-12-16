@@ -6,6 +6,7 @@ import { AttributeField } from './document/attribute-edit';
 import { EditorControls } from './ui/editor-controls';
 import { loadResource, parseResourceConfig, ResourceKind, ResourceLoadError } from './services/resource-loader';
 import { restoreTextSelection } from './util/text-selection';
+import { isApprovedPresentationWrapper } from './util/presentation-wrapper';
 import { Localization, TranslationCatalog } from './i18n';
 import { ChangeHook, normalizeChangeHooks } from './change-hook';
 import { installEditableNavigation } from './ui/editable-navigation';
@@ -408,7 +409,7 @@ export class JigsawXML extends HTMLElement {
     const editor = this.editor;
     const controls = this.controls;
     try {
-      const renderer = new DOMRenderer(editor.document);
+      const renderer = new DOMRenderer(editor.document, editor.presentationToken);
       const descriptions = document.createElement('div');
       descriptions.className = 'jigsaw-placeholder-descriptions';
       const element = renderer.render(editor.getXHTML().documentElement, {
@@ -426,8 +427,10 @@ export class JigsawXML extends HTMLElement {
           const originalDescription = element.getAttribute('aria-describedby');
           let composing = false;
           const update = () => {
-            const empty = !element.textContent &&
-              Array.from(element.children).every(child => child instanceof HTMLBRElement);
+            const emptyContent = (container: Element): boolean => !container.textContent &&
+              Array.from(container.children).every(child => child instanceof HTMLBRElement ||
+                (isApprovedPresentationWrapper(child) && emptyContent(child)));
+            const empty = emptyContent(element);
             element.toggleAttribute('data-jigsaw-placeholder-active',
               !composing && empty && element.hasAttribute('data-jigsaw-placeholder'));
           };

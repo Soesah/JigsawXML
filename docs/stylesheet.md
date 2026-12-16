@@ -76,12 +76,22 @@ such as `30 min` remain valid; integer schemas enforce integer lexical values.
 ## Editable element mapping
 
 XSL output must map each editable XML element to one rendered element, with
-the same text and XML child order. Unmapped HTML `span` and `div` presentation
-wrappers around mapped child elements are supported inside an editable mapping
-when they preserve that structure. Direct text inside an unmapped wrapper is
-not supported. Interactive, hidden or other unmapped elements are not supported
-as wrappers. Duplicate mappings, generated text, reordered children and
-transformations that change the text remain noneditable.
+the same text and XML child order. Unmapped HTML `span`, `div` and `p`
+presentation wrappers around mapped child elements are supported when they
+preserve that structure. A direct wrapper in a template may also contain text
+when it consists solely of an identity `xsl:apply-templates` or
+`xsl:value-of select="."` that the editor can prove safe. For example:
+
+```xml
+<xsl:template match="paragraph">
+  <div><p><xsl:apply-templates/></p></div>
+</xsl:template>
+```
+
+Custom text-dispatch rules, generated text, interactive or hidden wrappers,
+duplicate mappings, reordered children and text-transforming output remain
+noneditable. The identity check is conservative; complex stylesheets can be
+refused even if their visible text happens to match.
 
 ## Native and fallback processors
 

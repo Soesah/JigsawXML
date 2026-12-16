@@ -6,6 +6,7 @@ import { SchemaType } from '../schema/definition/schema-definition';
 import { NodeConfiguration } from '../node-config/node-configuration';
 import { directAttribute, DirectAttributeHandlers } from '../ui/direct-attribute';
 import { approvePresentationWrapper, isPresentationWrapper, presentationParts } from '../util/presentation-wrapper';
+import { EDITOR_NAMESPACE } from '../core/info';
 
 export interface DOMRendererHandlers {
   keydown: (event: KeyboardEvent) => void;
@@ -23,7 +24,7 @@ export interface DOMRendererHandlers {
 }
 
 export class DOMRenderer {
-  constructor(private readonly model: ComplexDocument) {}
+  constructor(private readonly model: ComplexDocument, private readonly presentationToken?: string) {}
 
   render(root: Element, handlers: DOMRendererHandlers, config?: NodeConfiguration): Element {
     const counts = new Map<string, number>();
@@ -60,6 +61,7 @@ export class DOMRenderer {
       const element = html ? document.createElement(node.localName)
         : document.createElementNS(node.namespaceURI, node.nodeName);
       for (const attr of Array.from(node.attributes)) {
+        if (attr.namespaceURI === EDITOR_NAMESPACE && attr.localName === 'text-wrapper') continue;
         if (attr.namespaceURI) element.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
         else element.setAttribute(attr.name, attr.value);
       }
@@ -172,7 +174,8 @@ export class DOMRenderer {
         if (!isPresentationWrapper(child)) return false;
         candidates.add(child);
         return true;
-      }, false);
+      }, child => !!this.presentationToken &&
+        child.getAttributeNS(EDITOR_NAMESPACE, 'text-wrapper') === this.presentationToken);
       return !!actual && expected.length === actual.length && expected.every((part, index) => {
         const output = actual[index];
         return typeof part === 'string' ? part === output :

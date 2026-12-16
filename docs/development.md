@@ -43,9 +43,10 @@ CI runs the unit tests, typecheck, complete build and all three browser projects
 
 ## Presentation wrappers
 
-The renderer accepts unmapped, noninteractive HTML `span` and `div` wrappers
-around mapped child elements inside editable mappings when text and XML child
-identities match in order. Wrappers containing direct text remain noneditable.
+The renderer accepts unmapped, noninteractive HTML `span`, `div` and `p` wrappers
+inside editable mappings when text and XML child identities match in order.
+The stylesheet instrumentation also marks a direct template wrapper containing
+only provable identity text output; other direct wrapper text stays noneditable.
 Editing checks retain only wrappers approved by the renderer. Duplicate or
 ambiguous mappings, reordered model content and generated text remain
 noneditable. Text-transforming output, such as case conversion, is out of scope.

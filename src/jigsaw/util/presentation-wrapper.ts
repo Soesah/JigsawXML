@@ -10,7 +10,7 @@ export function isApprovedPresentationWrapper(element: Element): boolean {
 
 export function isPresentationWrapper(element: Element): boolean {
   return (!element.namespaceURI || element.namespaceURI === 'http://www.w3.org/1999/xhtml') &&
-    ['span', 'div'].includes(element.localName.toLowerCase()) &&
+    ['span', 'div', 'p'].includes(element.localName.toLowerCase()) &&
     !element.hasAttribute('contenteditable') && !element.hasAttribute('hidden') &&
     element.getAttribute('aria-hidden') !== 'true' &&
     !element.hasAttribute('role') && !element.hasAttribute('tabindex') &&
@@ -22,7 +22,7 @@ export function presentationParts(
   root: Element,
   nodeId: (element: Element) => string | null,
   isWrapper: (element: Element) => boolean,
-  allowWrappedText = true,
+  allowWrappedText: (wrapper: Element) => boolean = () => true,
 ): Array<string | Element> | null {
   const parts: Array<string | Element> = [];
   const appendText = (value: string) => {
@@ -34,7 +34,7 @@ export function presentationParts(
   const visit = (element: Element, insideWrapper = false): boolean => {
     for (const child of Array.from(element.childNodes)) {
       if (child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) {
-        if (insideWrapper && !allowWrappedText && child.textContent) return false;
+        if (insideWrapper && !allowWrappedText(element) && child.textContent) return false;
         appendText(child.textContent ?? '');
       } else if (child.nodeType === Node.PROCESSING_INSTRUCTION_NODE &&
           (child as ProcessingInstruction).target === 'editor-id' && element === root) {
@@ -42,7 +42,7 @@ export function presentationParts(
       } else if (child instanceof Element) {
         if (nodeId(child)) parts.push(child);
         else if (!isWrapper(child) ||
-            (!allowWrappedText && !Array.from(child.querySelectorAll('*')).some(descendant => nodeId(descendant))) ||
+            (!allowWrappedText(child) && !Array.from(child.querySelectorAll('*')).some(descendant => nodeId(descendant))) ||
             !visit(child, true)) return false;
       } else return false;
     }

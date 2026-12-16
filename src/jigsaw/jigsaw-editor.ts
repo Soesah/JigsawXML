@@ -29,6 +29,8 @@ import { planTable, TableAction, TableFailure, TablePlan } from './document/tabl
 import { validTableGeometry } from './document/table-cells';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { markBuiltinAttributeDispatch } from './util/xslt-attribute-dispatch';
+import { markTextWrappers } from './util/xslt-text-wrapper';
+import { UUIDUtil } from './util/uuid.util';
 import { markAttributeCopyOutputs } from './util/xslt-attribute-copy';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { SchemaElement } from './schema/definition/schema-element';
@@ -143,6 +145,7 @@ export class JigsawEditor extends EventEmitter {
   public document!: ComplexDocument;
   public nodeConfig!: NodeConfiguration;
   public enrichedXSL!: Document;
+  public readonly presentationToken = UUIDUtil.uuid4();
   public xhtml!: Document;
   public readonly ready: Promise<void>;
 
@@ -3332,6 +3335,7 @@ export class JigsawEditor extends EventEmitter {
     checkPrefix(xsl.documentElement);
     const prepared = xsl.cloneNode(true) as Document;
     markBuiltinAttributeDispatch(prepared);
+    markTextWrappers(prepared, this.presentationToken);
     for (const element of Array.from(prepared.getElementsByTagName('*'))) {
       if (element.hasAttributeNS(EDITOR_NAMESPACE, 'attribute-copy-output')) {
         throw new Error('The stylesheet uses reserved Jigsaw enrichment metadata.');
