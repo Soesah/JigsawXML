@@ -67,14 +67,6 @@ The [development guide](docs/development.md) covers testing and releases.
 See [CHANGELOG.md](CHANGELOG.md) for a summary of the verified project
 evolution and current limitations.
 
-The history contains the available first-parent commits touching the former
-`src/editor` and `src/jigsaw` directories, in order, filtered to editor files
-and the included demo assets. Commits have new hashes and Carl Giesberts as
-author and committer; original messages and co-author trailers are retained.
-Unrelated application files, other branches, and original merge topology are
-not included. Historical revisions are provided for
-context and are not guaranteed to build independently.
-
 The editor is licensed under the [MIT License](LICENSE). The JigsawMD-derived
 assets retain their MIT notice in `src/jigsaw/assets/JigsawMD-LICENSE`; the
 Ubuntu font retains its licence and notice in `src/jigsaw/assets`; the bundled
