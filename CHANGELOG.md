@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Gave the demo pages a consistent README-inspired layout without changing the
+  rendered documents' styling.
 - Moved the fullscreen viewport toggle from the logo menu to the end of the toolbar,
   with distinct enter and exit icons.
 - Map provably safe XSL presentation content to its inner editing surface,

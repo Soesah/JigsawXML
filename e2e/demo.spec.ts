@@ -22,12 +22,57 @@ test('describes each demo and navigates back to the full listing', async ({ page
   await page.goto('/');
   for (const demo of demos) {
     const link = page.getByRole('link', { name: demo.name, exact: true });
-    await expect(link.locator('..')).toContainText(demo.description);
+    await expect(link.locator('..')).toHaveJSProperty('tagName', 'H2');
+    await expect(link.locator('..').locator('..')).toContainText(demo.description);
     await link.click();
+    await expect(page).toHaveTitle(demo.name);
     const navigation = page.locator('main > p').first();
     await expect(navigation.getByRole('link')).toHaveCount(1);
     await navigation.getByRole('link', { name: 'All demos', exact: true }).click();
     await expect(page).toHaveTitle('JigsawXML demos');
+  }
+});
+
+test('keeps demo chrome responsive without changing rendered document styling', async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ['/', '/recipe/recipe-demo.html', '/article/article-demo.html', '/dita/dita-demo.html']) {
+      await page.goto(path);
+      const chrome = page.locator('main.demo-page');
+      const bounds = await chrome.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      const title = chrome.locator('> .demo-title');
+      await expect(title).toBeVisible();
+      const titleStyle = await title.evaluate(element => {
+        const style = getComputedStyle(element);
+        return { fontSize: parseFloat(style.fontSize), fontWeight: Number(style.fontWeight),
+          border: style.borderBottomStyle };
+      });
+      expect(titleStyle.fontSize).toBeGreaterThan(20);
+      expect(titleStyle.fontWeight).toBeGreaterThanOrEqual(600);
+      expect(titleStyle.border).toBe('none');
+      if (path === '/') continue;
+      await expect(chrome.getByRole('heading', { name: 'Editor', exact: true })).toHaveCount(0);
+      const documentContent = page.locator('jigsaw-xml .jigsaw-content [data-editor-node-id]').first();
+      await expect(documentContent).toBeVisible();
+      const styles = await documentContent.evaluate(element => {
+        const values = () => {
+          const style = getComputedStyle(element);
+          return [style.color, style.backgroundColor, style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight];
+        };
+        const styled = values();
+        document.body.classList.remove('demo-shell');
+        document.querySelector('main')!.classList.remove('demo-page');
+        return { styled, original: values() };
+      });
+      expect(styles.styled).toEqual(styles.original);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('textbox', { name: 'Saved XML' })).toBeVisible();
+    }
   }
 });
 
