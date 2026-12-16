@@ -21,8 +21,8 @@ under `demo/recipe/`, `demo/article/` and `demo/dita/`; the editor library is un
 
 The DITA demo loads the unmodified [OASIS DITA 1.3 Base topic schema](https://docs.oasis-open.org/dita/dita/v1.3/os/part1-base/base-grammars/schema-url/base/xsd/basetopic.xsd)
 and its local dependencies; see the [schema notices](https://github.com/Soesah/JigsawXML/blob/develop/demo/dita/oasis-dita-1.3/NOTICE.html).
-JigsawXML supports only part of that schema: for example, elements using
-wildcard content are refused. It is not a complete DITA validator; validate
+JigsawXML supports only part of that schema: for example, elements matched by
+wildcards are refused. It is not a complete DITA validator; validate
 production documents separately with the appropriate official grammar.
 
 ## Demo pages

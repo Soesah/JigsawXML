@@ -26,9 +26,6 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
   if (schema.validationIssues.length) throw new Error(schema.validationIssues[0]);
   const ids = new Set<string>();
   const validate = (node: Element, definition: SchemaElement): void => {
-    if (hasUnsupportedContent(definition.complexType)) {
-      throw new Error(`Unsupported schema wildcard on '${node.nodeName}'`);
-    }
     for (const attribute of definition.attributes) {
       if (attribute.unsupportedReason && !attribute.simpleType) {
         throw new Error(`Unsupported attribute '${attribute.name}': ${attribute.unsupportedReason}`);
@@ -79,6 +76,9 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
       return new ComplexNode(child.nodeName, parent, childDefinition, index, child.namespaceURI);
     });
     if (!parent.acceptsChildren(childNodes)) {
+      if (hasUnsupportedContent(definition.complexType)) {
+        throw new Error(`Unsupported schema wildcard or invalid child order on '${node.nodeName}'`);
+      }
       throw new Error(`Invalid child order or occurrences in '${node.nodeName}'`);
     }
     children.forEach((child, index) => validate(child, childNodes[index].schema));

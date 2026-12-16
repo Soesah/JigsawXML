@@ -86,15 +86,31 @@ describe('document schema validation', () => {
     expect(() => check(schema(`${body}<xs:element name="doc" type="xs:string"/>`), '<doc/>')).toThrow();
   });
 
-  it('refuses wildcard-bearing elements rather than treating their content as unconstrained', () => {
+  it('accepts an unused optional wildcard but rejects actual wildcard content', () => {
     const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:sequence>
       <xs:element ref="foreign" minOccurs="0"/></xs:sequence></xs:complexType></xs:element>
       <xs:element name="foreign"><xs:complexType mixed="true"><xs:sequence>
         <xs:any processContents="skip" minOccurs="0" maxOccurs="unbounded"/>
       </xs:sequence></xs:complexType></xs:element>`);
     expect(() => check(xsd, '<doc/>')).not.toThrow();
-    expect(() => check(xsd, '<doc><foreign/></doc>')).toThrow(/unsupported.*wildcard/i);
+    expect(() => check(xsd, '<doc><foreign/></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc><foreign>Text</foreign></doc>')).not.toThrow();
     expect(() => check(xsd, '<doc><foreign><arbitrary/></foreign></doc>')).toThrow(/unsupported.*wildcard/i);
+    const required = schema(`<xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:any processContents="skip"/></xs:sequence></xs:complexType></xs:element>`);
+    expect(() => check(required, '<doc/>')).toThrow(/wildcard/i);
+    expect(() => check(required, '<doc><anything/></doc>')).toThrow(/wildcard/i);
+  });
+
+  it('checks declared child order when an optional wildcard is unused', () => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element name="a" type="xs:string"/>
+      <xs:any processContents="skip" minOccurs="0"/>
+      <xs:element name="b" type="xs:string"/>
+    </xs:sequence></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc><a/><b/></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc><b/><a/></doc>')).toThrow();
+    expect(() => check(xsd, '<doc><a/><unknown/><b/></doc>')).toThrow(/wildcard/i);
   });
 
   it('resolves nested attribute groups in complex and simple content with their original namespaces', () => {

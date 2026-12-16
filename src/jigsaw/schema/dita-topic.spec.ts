@@ -27,5 +27,11 @@ it('loads the official DITA 1.3 Base topic grammar and validates the demo', asyn
     expect(() => validateDocument(parseXMLDocument(
       '<topic id="test"><body/><title>Wrong order</title></topic>'), schema))
       .toThrow(/child order/i);
+    const foreign = '<topic id="test"><title>Title</title><body><p>Before <foreign>text</foreign> after</p></body></topic>';
+    expect(() => validateDocument(parseXMLDocument(foreign), schema)).not.toThrow();
+    const model = new ComplexDocument(parseXMLDocument(foreign), result!.documents[0], result!);
+    expect(new XMLSerializer().serializeToString(model.getXML())).toBe(foreign);
+    expect(() => validateDocument(parseXMLDocument(foreign.replace('text</foreign>', '<x/>text</foreign>')), schema))
+      .toThrow(/wildcard/i);
   } finally { globalThis.fetch = fetcher; }
 });

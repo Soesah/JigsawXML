@@ -12,7 +12,6 @@ import { validateSimpleValue } from '../../schema/definition/schema-simple-type'
 import { hasDuplicateIds } from '../id-validation';
 import {
   isSchemaElementOccurance,
-  hasUnsupportedContent,
   SchemaContentTypes,
   SchemaComplexType,
   SchemaComplexTypeStructure,
@@ -133,7 +132,6 @@ export class ComplexNode extends ComplexNodeBase {
         this.schema.simpleType) === null;
     }
     const type = this.schema.complexType;
-    if (hasUnsupportedContent(type)) return false;
     if (!type || type.type === SchemaContentTypes.Empty) return names.length === 0;
     const cache = new Map<SchemaComplexTypeStructure, Map<number, Set<number>>>();
     const match = (item: SchemaComplexTypeStructure, start: number): Set<number> => {
@@ -164,6 +162,7 @@ export class ComplexNode extends ComplexNodeBase {
       return accepted;
     };
     const matchOnce = (group: SchemaComplexType, start: number): Set<number> => {
+      if (group.type === SchemaContentTypes.Unsupported) return new Set();
       if (group.type === SchemaContentTypes.Choice) {
         const ends = new Set<number>();
         group.structure.forEach((item) => match(item, start).forEach((end) => ends.add(end)));

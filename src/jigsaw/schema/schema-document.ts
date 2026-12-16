@@ -44,9 +44,11 @@ export class SchemaDocument {
   }
 
   public getChildElement(parent: SchemaElement, name: string, namespaceURI: string | null): SchemaElement {
-    if (hasUnsupportedContent(parent.complexType)) throw new Error(`Unsupported schema wildcard on '${parent.name}'.`);
     const candidates = this.childElements(parent).filter(element => element.name === name && element.namespaceURI === namespaceURI);
     if (candidates.length !== 1) {
+      if (!candidates.length && hasUnsupportedContent(parent.complexType)) {
+        throw new Error(`Unsupported schema wildcard on '${parent.name}'.`);
+      }
       throw new Error(`${candidates.length ? 'Ambiguous' : 'Unknown'} child '${name}' on '${parent.name}'.`);
     }
     return candidates[0];

@@ -34,9 +34,10 @@ supports a single self-reference in model or attribute groups when the target
 schema has no dependencies. `xs:language`, `xs:NCName` and `xs:NMTOKEN`, and
 string unions are supported; `xs:ID` attributes must be unique across the document.
 ID-typed element content is unsupported. Optional attribute defaults are checked
-but not inserted into the model. A content model containing an `xs:any`
-wildcard with `processContents="skip"` is explicitly refused when used; other
-wildcards are rejected.
+but not inserted into the model. An `xs:any` wildcard with
+`processContents="skip"` may be omitted when its enclosing content model allows
+it. Actual wildcard-matched elements are explicitly refused; other wildcards
+are rejected.
 `complexContent/restriction`, pattern and whitespace
 facets, other built-in types, identity constraints, fixed values,
 nillability and cyclic or unimported base types are not supported. Unsupported
