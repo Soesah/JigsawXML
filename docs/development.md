@@ -41,6 +41,36 @@ Failure screenshots and traces live in `node_modules/.cache/playwright-results`;
 open a trace with `npx playwright show-trace <path-to-trace.zip>`.
 CI runs the unit tests, typecheck, complete build and all three browser projects.
 
+### Large-document benchmark
+
+Run `npm run build && node scripts/benchmark-large.mjs` with Playwright's
+Chromium installed. The script serves the production library and article
+schema, stylesheet, CSS and configuration locally, creates articles with
+formatted paragraphs, and checks that the first typed character appears in
+serialized XML. After a 20-paragraph warmup it reports three samples and their
+medians for initialization to `ready`, the first keystroke after focus to the
+next animation frame (including pending selection updates), and
+`getCurrentXML()` serialization. It also collects separate Chromium CPU
+profiles for initialization and editing at 1,000 paragraphs.
+
+On 2026-12-16, headless Chromium 160 with the XSLT polyfill on an Apple M4 Pro
+(Node 24.23.0, macOS arm64) produced the following warm medians, in milliseconds:
+
+| Paragraphs | XML bytes | DOM elements | Initialization | First keystroke | Serialize |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 11,481 | 208 | 14.1 | 57.5 | 0.2 |
+| 500 | 57,481 | 1,008 | 45.2 | 996.6 | 0.6 |
+| 1,000 | 114,982 | 2,008 | 98.7 | 2,799.3 | 1.0 |
+| 2,000 | 230,982 | 4,008 | 279.4 | 14,871.3 | 5.7 |
+
+These are local observations, not performance guarantees, and cover one
+stylesheet, processor and edit location. At 1,000 paragraphs, the editing CPU
+profile was dominated by content-model matching in `acceptsChildren`, called
+through insertion-boundary checks from `getInsertableNames`; document-wide ID
+checks and model-node lookups also appeared. Initialization showed repeated
+model-node lookups during rendering. The first-keystroke measurement includes
+selection-driven UI updates, so it is not a measurement of typing alone.
+
 ## Presentation wrappers
 
 The renderer accepts unmapped, noninteractive HTML `span`, `div` and `p` wrappers
