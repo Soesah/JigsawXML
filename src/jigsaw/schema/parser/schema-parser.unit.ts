@@ -1,7 +1,6 @@
 export const schemaDocument1 = `<?xml version="1.0"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 
-  <!-- moms recipe -->
   <xs:element name="recipe">
     <xs:complexType>
       <xs:sequence>

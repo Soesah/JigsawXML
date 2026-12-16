@@ -11,7 +11,7 @@ npm run serve
 
 Open <http://127.0.0.1:8484/> to choose the recipe, article or DITA topic demo, or visit
 `/recipe/recipe-demo.html`, `/article/article-demo.html` or `/dita/dita-demo.html` directly. The recipe
-is synthetic and does not require the original recipe server. Save displays XML
+is synthetic. Save displays XML
 on the page; it does not persist data. The article demo includes node labels,
 placeholders, attribute help, formatting and table roles, and references an external sample image.
 Its `<codeblock>` maps directly to an editable `<pre>`, preserving line breaks
@@ -30,7 +30,6 @@ production documents separately with the appropriate official grammar.
 From a source checkout, run `npm run serve` and choose a demo at
 <http://localhost:8484/>. The recipe page (`/recipe/recipe-demo.html`) gives the editor relative URLs for
 the XML, XSD, XSL and editor configuration grouped under `demo/recipe/`.
-It does not require the Go server or login.
 The toolbar's Save button displays the serialized XML below the editor rather
 than persisting it. Reloading restores the sample.
 

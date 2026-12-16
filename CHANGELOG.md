@@ -1,7 +1,7 @@
 # Changelog
 
 This is a summary of milestones visible in the retained Git history, not a
-complete record of the original application or a list of published releases.
+list of published releases.
 Dates are commit dates, not release dates.
 
 ## Unreleased
