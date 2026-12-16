@@ -2419,6 +2419,35 @@ for (const processor of ['fallback', 'native'] as const) {
   });
 }
 
+test('keeps a single typed space in an ingredient name in the recipe demo', async ({ page }) => {
+  await page.goto('/recipe/recipe-demo.html');
+  const name = page.locator('.jigsaw-content li.ingredient .name').first();
+  await name.waitFor();
+  await name.evaluate(element => {
+    (element as HTMLElement).focus();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await page.keyboard.press('Space');
+  expect(await name.textContent()).toBe('Tomatoes ');
+  await page.keyboard.type('fresh');
+  expect(await name.textContent()).toBe('Tomatoes fresh');
+  expect(await name.evaluate(element => {
+    const selection = document.getSelection()!;
+    return selection.anchorNode === element.firstChild && selection.anchorOffset === 'Tomatoes fresh'.length;
+  })).toBe(true);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(/<name>Tomatoes fresh<\/name>/);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await name.textContent()).toBe('Tomatoes fres');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(await name.textContent()).toBe('Tomatoes fresh');
+});
+
 test('moves the containing ingredient from its name in the recipe demo', async ({ page }) => {
   await page.goto('/recipe/recipe-demo.html');
   const editor = page.locator('jigsaw-xml');

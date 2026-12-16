@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Preserve single and repeated spaces during typing by preventing editable text from collapsing whitespace.
+
 ## 1.1.0 — 2026-12-16
 
 - Group unconfigured, schema-valid insertions under More in Insert and breadcrumb menus; context menus show configured insertions only.

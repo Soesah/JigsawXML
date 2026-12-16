@@ -129,6 +129,11 @@ form one undo action. Only the documented subset of XSD facets and datatypes is 
 
 ### Inline and block formatting
 
+Mapped editable text preserves whitespace so single, trailing and repeated spaces
+remain visible and survive subsequent typing without becoming nonbreaking spaces
+in saved XML. Wrapping still follows the host styles, including nonwrapping `pre`
+code blocks. Host styles should preserve this whitespace behavior.
+
 Move and section indent controls target the nearest ancestor that can perform
 the requested action without violating the schema or crossing protected content.
 Different directions can therefore target different ancestors.

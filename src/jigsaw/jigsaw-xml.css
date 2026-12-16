@@ -94,6 +94,7 @@ jigsaw-xml > .jigsaw-dialogs :is(dialog, .jigsaw-context-menu) { pointer-events:
 jigsaw-xml .jigsaw-content { padding: 16px; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-content > :first-child { margin-top: 0; }
 jigsaw-xml .jigsaw-content img { max-width: 100%; }
+jigsaw-xml .jigsaw-content [data-editor-node-id][contenteditable="true"] { white-space-collapse: preserve; }
 jigsaw-xml .jigsaw-content ::highlight(jigsaw-cross-selection) {
   color: HighlightText; background-color: Highlight;
 }

@@ -99,6 +99,35 @@ for (const processor of ['fallback', 'native'] as const) {
         'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     });
 
+    test('retains single and repeated spaces through typing, caret restoration and history', async ({ localPage: page }) => {
+      await mount(page, { xml: recipe('Alpha<strong>Bold</strong>') });
+      const paragraph = page.locator('.description p');
+      const title = page.locator('.jigsaw-content h2');
+      for (const [target, text, tag] of [
+        [title, 'Soup', 'title'], [paragraph, 'AlphaBold', 'paragraph'],
+      ] as const) {
+        await selectText(target, text.length, text.length);
+        await page.keyboard.press('Space');
+        await expect(target).toHaveText(`${text} `, { useInnerText: false });
+        expect(await target.evaluate(element => {
+          const selection = document.getSelection()!;
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          range.setEnd(selection.anchorNode!, selection.anchorOffset);
+          return range.toString().length;
+        })).toBe(text.length + 1);
+        await page.keyboard.type('x  y');
+        expect(await target.textContent()).toBe(`${text} x  y`);
+        const after = await save(page);
+        expect(after).toContain(tag === 'paragraph'
+          ? '<paragraph>Alpha<strong>Bold x  y</strong></paragraph>' : '<title>Soup x  y</title>');
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        expect(await target.textContent()).toBe(`${text} x  `);
+        await page.getByRole('button', { name: 'Redo', exact: true }).click();
+        expect(await save(page)).toBe(after);
+      }
+    });
+
     test('enforces fixed element values through typing and undo', async ({ localPage: page }) => {
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
         <xs:element name="doc"><xs:complexType><xs:sequence>
