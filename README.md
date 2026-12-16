@@ -4,7 +4,7 @@ JigsawXML is a browser-only, framework-independent `<jigsaw-xml>` Web Component
 for editing XML with an XSD schema and an XSLT presentation. The XML model is
 the source of truth; the host handles persistence.
 
-The editor offers schema-aware editing, undo/redo, configurable controls and
+The editor offers schema-aware WYSIWYG editing, undo/redo, configurable controls and
 localization. XSD support is partial, and XML and stylesheets must be trusted:
 the editor is not a full XSD validator or an HTML sanitizer.
 
