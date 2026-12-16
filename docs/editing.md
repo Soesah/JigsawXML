@@ -129,6 +129,10 @@ form one undo action. Only the documented subset of XSD facets and datatypes is 
 
 ### Inline and block formatting
 
+Move and section indent controls target the nearest ancestor that can perform
+the requested action without violating the schema or crossing protected content.
+Different directions can therefore target different ancestors.
+
 Inline controls wrap nonempty selections across text and inline XML nodes within
 one uniquely mapped editable block, or unwrap selected portions of existing
 formats. A selection wholly inside the requested format removes it, including

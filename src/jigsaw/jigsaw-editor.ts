@@ -2124,11 +2124,9 @@ export class JigsawEditor extends EventEmitter {
     }
   }
 
-  private sectionMovePlan(action: SectionAction, context: ComplexNode): SectionMovePlan | SectionFailure {
-    if (this.composing || this.runningHooks) return 'context';
-    const section = this.sectionContext(context);
-    const source = section?.parentNode;
-    if (!section || !source) return 'context';
+  private sectionMoveCandidate(action: SectionAction, section: ComplexNode): SectionMovePlan | SectionFailure {
+    const source = section.parentNode;
+    if (!source) return 'context';
     let target: ComplexNode;
     let targetChildren: ComplexNodes[];
     if (action === 'indentSection') {
@@ -2156,6 +2154,25 @@ export class JigsawEditor extends EventEmitter {
     return this.validStagedRoot(root) ? plan : 'schema';
   }
 
+  private sectionMovePlan(action: SectionAction, context: ComplexNode): SectionMovePlan | SectionFailure {
+    const current = this.liveNode(context);
+    if (!current || this.composing || this.runningHooks) return 'context';
+    let failure: SectionFailure = 'context';
+    let found = false;
+    for (const section of [...current.getPath()].reverse()) {
+      if (!this.matchesRole(section, 'section')) continue;
+      const plan = this.sectionMoveCandidate(action, section);
+      if (typeof plan !== 'string') return plan;
+      if (!found) { failure = plan; found = true; }
+    }
+    return failure;
+  }
+
+  public sectionMoveTarget(action: SectionAction, context: ComplexNode): ComplexNode | null {
+    const plan = this.sectionMovePlan(action, context);
+    return typeof plan === 'string' ? null : plan.section;
+  }
+
   public sectionFailure(action: SectionAction, context: ComplexNode): SectionFailure | null {
     const plan = this.sectionMovePlan(action, context);
     return typeof plan === 'string' ? plan : null;
@@ -2181,22 +2198,11 @@ export class JigsawEditor extends EventEmitter {
     return null;
   }
 
-  public moveBlockTarget(context: ComplexNode): ComplexNode | null {
-    let target = this.liveNode(context);
-    if (!target) return null;
-    while (target.parentNode?.mixed && !this.isBlockContainer(target.parentNode) &&
-        (this.isInlineNode(target) || this.isLinkNode(target))) target = target.parentNode;
-    const parent = target.parentNode;
-    return parent && (!parent.mixed || this.isBlockContainer(parent)) &&
-      !this.isInlineNode(target) && !this.isLinkNode(target) && !this.isTableStructure(target) ? target : null;
-  }
-
-  private blockMovePlan(direction: BlockMoveDirection, context: ComplexNode):
+  private blockMoveCandidate(direction: BlockMoveDirection, target: ComplexNode):
     { target: ComplexNode; parent: ComplexNode; children: ComplexNodes[] } | null {
-    if (this.composing || this.runningHooks) return null;
-    const target = this.moveBlockTarget(context);
-    const parent = target?.parentNode;
-    if (!target || !parent) return null;
+    const parent = target.parentNode;
+    if (!parent || (parent.mixed && !this.isBlockContainer(parent)) ||
+        this.isInlineNode(target) || this.isLinkNode(target) || this.isTableStructure(target)) return null;
     const siblings = parent.elementChildNodes;
     const other = siblings[siblings.indexOf(target) + (direction === 'up' ? -1 : 1)];
     if (!other || this.isTableStructure(other)) return null;
@@ -2209,6 +2215,21 @@ export class JigsawEditor extends EventEmitter {
     const root = this.cloneNode(this.document.root, null);
     this.stageChildren(root.getComplexNode(parent.uuid)!, children);
     return this.validStagedRoot(root) ? { target, parent, children } : null;
+  }
+
+  private blockMovePlan(direction: BlockMoveDirection, context: ComplexNode):
+    { target: ComplexNode; parent: ComplexNode; children: ComplexNodes[] } | null {
+    const current = this.liveNode(context);
+    if (!current || this.composing || this.runningHooks) return null;
+    for (const target of [...current.getPath()].reverse()) {
+      const plan = this.blockMoveCandidate(direction, target);
+      if (plan) return plan;
+    }
+    return null;
+  }
+
+  public moveBlockTarget(context: ComplexNode, direction: BlockMoveDirection): ComplexNode | null {
+    return this.blockMovePlan(direction, context)?.target ?? null;
   }
 
   public canMoveBlock(direction: BlockMoveDirection, context: ComplexNode): boolean {

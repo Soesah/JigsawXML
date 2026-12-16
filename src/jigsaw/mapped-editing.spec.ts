@@ -1825,6 +1825,52 @@ it('indents and outdents sections atomically while preserving descendants and hi
   expect(xml(editor)).toBe(source);
 });
 
+it('uses the nearest movable section ancestor for each indentation direction', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><paragraph>A</paragraph></section>' +
+    '<section><heading>B</heading><paragraph>B</paragraph><section><heading>C</heading>' +
+    '<paragraph>C</paragraph></section></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const parent = editor.document.root.elementChildNodes[2];
+  const child = parent.elementChildNodes[2];
+  const content = child.elementChildNodes[1];
+  expect(editor.sectionMoveTarget('indentSection', content)).toBe(parent);
+  expect(editor.sectionMoveTarget('outdentSection', content)).toBe(child);
+  expect(editor.editSection('indentSection', content)).toBeNull();
+  expect(parent.parentNode).toBe(editor.document.root.elementChildNodes[1]);
+  expect(content.parentNode).toBe(child);
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+  editor.redo();
+  expect(xml(editor)).toContain('<paragraph>A</paragraph><section><heading>B</heading>');
+});
+
+it('moves the nearest valid ancestor of an ingredient name and retains selection and history', () => {
+  const source = '<recipe id="1" slug="x" servings="2" preparation_time="3" category_id="4">' +
+    '<title>X</title><ingredients><ingredient><name>A</name><amount>1</amount></ingredient>' +
+    '<ingredient><name>B</name><amount>2</amount></ingredient>' +
+    '<ingredient><name>C</name><amount>3</amount></ingredient></ingredients></recipe>';
+  const editor = makeEditor(source);
+  const ingredients = editor.document.root.elementChildNodes[1];
+  const ingredient = ingredients.elementChildNodes[1];
+  const name = ingredient.firstElementChild;
+  const selection = { id: name.uuid, offset: 1 };
+  jest.spyOn(editor, 'captureSelection').mockReturnValue(selection);
+  const changed = jest.fn();
+  editor.on('changedDocument', changed);
+  expect(editor.moveBlockTarget(name, 'up')).toBe(ingredient);
+  expect(editor.moveBlockTarget(name, 'down')).toBe(ingredient);
+  expect(editor.moveBlock('up', name)).toBe(true);
+  expect(ingredients.elementChildNodes[0]).toBe(ingredient);
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: selection }));
+  validateDocument(editor.document.getXML(), editor.document.schema);
+  const moved = xml(editor);
+  editor.undo();
+  expect(xml(editor)).toBe(source);
+  expect(editor.moveBlock('down', name)).toBe(false);
+  editor.redo();
+  expect(xml(editor)).toBe(moved);
+});
+
 it('refuses section moves that cross siblings or XML metadata', () => {
   const source = '<article><title>Example</title><section><heading>A</heading><paragraph>A</paragraph>' +
     '<section><heading>B</heading><paragraph>B</paragraph></section><section><heading>C</heading><paragraph>C</paragraph></section>' +

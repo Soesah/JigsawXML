@@ -318,9 +318,8 @@ it('shows only the targeted element help in its labeled context group', () => {
 
 it('places attributes before applicable section and block movement actions', () => {
   const { editor, controls, paragraph, host, documentModel } = setup();
-  jest.spyOn(editor, 'sectionContext').mockReturnValue(documentModel.root);
-  jest.spyOn(editor, 'sectionFailure').mockImplementation(action => action === 'indentSection' ? null : 'schema');
-  jest.spyOn(editor, 'canMoveBlock').mockImplementation(direction => direction === 'down');
+  jest.spyOn(editor, 'sectionMoveTarget').mockImplementation(action => action === 'indentSection' ? documentModel.root : null);
+  jest.spyOn(editor, 'moveBlockTarget').mockImplementation((_context, direction) => direction === 'down' ? documentModel.root : null);
   jest.spyOn(editor, 'editSection').mockReturnValue('boundary');
   paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
@@ -330,7 +329,7 @@ it('places attributes before applicable section and block movement actions', () 
   expect(items.some(item => item.getAttribute('aria-label') === 'Outdent section')).toBe(false);
   expect(items.some(item => item.getAttribute('aria-label') === 'Move block up')).toBe(false);
   items[1].click();
-  expect(editor.editSection).toHaveBeenCalledWith('indentSection', documentModel.root);
+  expect(editor.editSection).toHaveBeenCalledWith('indentSection', documentModel.root.firstElementChild);
   expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('preceding section'));
   controls.dispose();
 });
@@ -344,14 +343,46 @@ it('starts with applicable movement when no attributes are available', () => {
   content.append(title);
   host.append(content);
   controls.connect(content);
-  jest.spyOn(editor, 'sectionContext').mockReturnValue(null);
-  jest.spyOn(editor, 'canMoveBlock').mockImplementation(direction => direction === 'up');
+  jest.spyOn(editor, 'sectionMoveTarget').mockReturnValue(null);
+  jest.spyOn(editor, 'moveBlockTarget').mockImplementation((_context, direction) => direction === 'up' ? documentModel.root.firstElementChild : null);
   title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
   const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role=menuitem]'));
   expect(items[0].getAttribute('aria-label')).toBe('Move block up');
   expect(items.some(item => item.getAttribute('aria-label') === 'Attributes')).toBe(false);
   expect(items.some(item => item.getAttribute('aria-label') === 'Move block down')).toBe(false);
+  controls.dispose();
+});
+
+it('labels movement groups with each action’s actual ancestor target', () => {
+  const { editor, controls, paragraph, host, documentModel } = setup();
+  const child = documentModel.root.firstElementChild;
+  jest.spyOn(editor, 'sectionMoveTarget').mockReturnValue(documentModel.root);
+  jest.spyOn(editor, 'moveBlockTarget').mockImplementation((_context, direction) =>
+    direction === 'up' ? child : documentModel.root);
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+  const section = Array.from(menu.querySelectorAll<HTMLElement>('[role="group"]'))
+    .find(group => group.querySelector('[aria-label="Indent section"]'))!;
+  const moveUp = Array.from(menu.querySelectorAll<HTMLElement>('[role="group"]'))
+    .find(group => group.querySelector('[aria-label="Move block up"]'))!;
+  expect(section.getAttribute('aria-label')).toBe('Document');
+  expect(section.querySelector('[aria-label="Move block down"]')).not.toBeNull();
+  expect(moveUp.getAttribute('aria-label')).toBe('p');
+  controls.dispose();
+});
+
+it('refuses a context movement if its labeled target changes before activation', () => {
+  const { editor, controls, paragraph, host, documentModel } = setup();
+  jest.spyOn(editor, 'sectionMoveTarget').mockReturnValue(null);
+  const target = jest.spyOn(editor, 'moveBlockTarget').mockImplementation((_context, direction) =>
+    direction === 'up' ? documentModel.root.firstElementChild : null);
+  const move = jest.spyOn(editor, 'moveBlock');
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  target.mockReturnValue(documentModel.root);
+  host.querySelector<HTMLButtonElement>('[role="menuitem"][aria-label="Move block up"]')!.click();
+  expect(move).not.toHaveBeenCalled();
+  expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('schema'));
   controls.dispose();
 });
 

@@ -2419,6 +2419,53 @@ for (const processor of ['fallback', 'native'] as const) {
   });
 }
 
+test('moves the containing ingredient from its name in the recipe demo', async ({ page }) => {
+  await page.goto('/recipe/recipe-demo.html');
+  const editor = page.locator('jigsaw-xml');
+  const items = page.locator('.jigsaw-content li.ingredient');
+  const onion = items.nth(1).locator('.name[contenteditable="true"]');
+  await onion.waitFor();
+  const before = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+  await onion.evaluate(element => {
+    (element as HTMLElement).focus();
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 2);
+    range.collapse(true);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  const up = page.getByRole('button', { name: 'Move block up', exact: true });
+  const down = page.getByRole('button', { name: 'Move block down', exact: true });
+  await expect(up).toBeEnabled();
+  await expect(down).toBeEnabled();
+  await onion.click({ button: 'right' });
+  const movement = page.getByRole('menu', { name: 'Document actions' })
+    .getByRole('group', { name: 'Ingredient', exact: true });
+  await expect(movement.getByRole('menuitem', { name: 'Move block up', exact: true })).toBeVisible();
+  await expect(movement.getByRole('menuitem', { name: 'Move block down', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await up.click();
+  await expect(items.first().locator('.name')).toHaveText('Onion');
+  await expect(items.first().locator('.name')).toBeFocused();
+  const after = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(after);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
+  const movedName = items.first().locator('.name[contenteditable="true"]');
+  await movedName.click({ button: 'right' });
+  await page.getByRole('menu', { name: 'Document actions' })
+    .getByRole('group', { name: 'Ingredient', exact: true })
+    .getByRole('menuitem', { name: 'Move block down', exact: true }).click();
+  expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
+});
+
 test('displays both ingredient placeholders with the production demo styles', async ({ page }) => {
   await page.goto('/recipe/recipe-demo.html');
   await expect(page.locator('.jigsaw-content .box').first()).toHaveCSS('background-color', 'rgb(124, 133, 76)');
