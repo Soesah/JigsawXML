@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+## 1.1.0 — 2026-12-16
+
 - Group unconfigured, schema-valid insertions under More in Insert and breadcrumb menus; context menus show configured insertions only.
 - Added schema-checked block movement in the toolbar and context menu with undo and selection preservation.
 - Put Attributes first in the context menu and group applicable movement and indentation actions.
