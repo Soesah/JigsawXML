@@ -107,6 +107,61 @@ The profile still shows repeated table-plan validation and document-wide ID
 checks; these measurements are specific to this generated article and
 headless Chromium fallback, not a general latency guarantee.
 
+#### Rendering phases and table-plan validation
+
+After building, run `node scripts/benchmark-large.mjs --phases
+--match=table-25x20-last` (or `--match=paragraph-1000-first`) for three
+instrumented samples. This mode appends a benchmark-only export to the served
+production bundle and wraps the existing renderer, XSLT processor and editor
+methods; it does not change the shipped API or production files. It separately
+times stylesheet enrichment, the initial document transformation, the later
+component-render transformation, and the renderer's synchronous DOM-building
+method. The latter includes mapping and event setup but excludes insertion into
+the component. Method times are inclusive, and `getXHTML` includes XML model
+serialization; they must not be added together.
+
+The same mode records Chromium's `UpdateLayoutTree`, `Layout`, `PrePaint` and
+`Paint` trace events on the page renderer thread from before each operation until
+two animation frames afterward. Only complete events inside the window are
+counted. These are sums of recorded event durations, not presentation times or
+perceived latency, and can include unrelated page and editor-chrome work.
+Events may overlap, and missing paint events do not prove that no paint occurred.
+Instrumentation and tracing affect timings; use the ordinary benchmark for
+untraced latency comparisons. Typing normally updates existing editable DOM
+without an XSLT transform or component rerender, whereas adding a row rerenders.
+
+On the same Apple M4 Pro, Node 24.23.0 and headless Chromium 160 with the
+polyfill, these instrumented three-sample medians were measured at baseline
+`b813aab` and after deferring intermediate table-plan ID checks. The table has
+25 by 20 body cells plus a header; the paragraph case has 1,000 paragraphs.
+All times are milliseconds, measured separately and not additive.
+
+| Workload / phase | XSL enrichment transform | Initial document transform | Render transform | DOM renderer | Layout events | Paint events |
+|---|---:|---:|---:|---:|---:|---:|
+| Table initialization, before / after | 1.5 / 1.6 | 3.0 / 3.1 | 2.9 / 3.2 | 4.9 / 5.1 | 3.53 / 3.75 | 0.75 / 0.73 |
+| Table first key, before / after | — | — | — | — | 1.74 / 1.93 | 2.31 / 2.33 |
+| Table add row, before / after | — | — | 3.5 / 3.2 | 4.8 / 4.4 | 5.57 / 5.34 | 2.02 / 2.11 |
+| Paragraph initialization, before / after | 1.5 / 1.5 | 5.6 / 5.7 | 5.7 / 5.6 | 9.2 / 9.2 | 9.78 / 9.61 | 0.37 / 0.38 |
+| Paragraph first key, before / after | — | — | — | — | 1.41 / 1.40 | 1.03 / 1.08 |
+
+For the table's first and subsequent keystrokes, the trace-window medians for
+inclusive table planning were 241.3 / 225.7 ms and 243.5 / 224.3 ms respectively.
+Each window included 65 planning calls and 65 complete staged-root validations,
+including repeated UI updates; this is not isolated typing time. CPU profiles
+also showed document-wide ID traversal inside individual prospective row and
+column checks. Those checks now validate local child structure only, while each
+finished staged plan is still fully checked for schema, values and document-wide
+ID uniqueness before it can be offered or executed. No validity cache is reused
+across changes.
+
+With the ordinary, uninstrumented benchmark and the same three-sample workload,
+median first-key latency was 175.4 / 150.1 ms, subsequent-key latency
+162.8 / 148.5 ms, and add-row latency 221.7 / 202.1 ms before / after. These
+are local, noisy measurements through an animation-frame callback, not paint
+measurements. Complete staged validation and other repeated UI work remain
+significant costs; neither these numbers nor the optimization imply an improvement
+for every schema or document.
+
 ## Presentation wrappers
 
 The renderer accepts unmapped, noninteractive HTML `span`, `div` and `p` wrappers

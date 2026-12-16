@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Reduced repeated document-wide ID scans while planning table edits; complete
+  staged plans still receive full schema and ID validation.
 - Reduced allocations during schema validation and staged editing of large tables.
 - Reduced repeated insertion eligibility checks and model lookups for large documents.
 - Exported the immutable English message catalog as a translation template.

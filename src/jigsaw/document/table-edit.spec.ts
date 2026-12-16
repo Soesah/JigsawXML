@@ -7,18 +7,54 @@ import { NodeConfiguration } from '../node-config/node-configuration';
 import { parseXMLDocument } from '../util/dom.util';
 import { ComplexComment } from './elements/complex-comment';
 import { ComplexText } from './elements/complex-text';
+import { ComplexAttribute } from './elements/complex-attribute';
 import { validateDocument } from '../schema/schema-validation';
 
 const fixture = (name: string) => readFileSync(join(process.cwd(), 'demo/article', name), 'utf8');
 const serialize = (doc: ComplexDocument) => new XMLSerializer().serializeToString(doc.getXML());
-const setup = (xml = fixture('article.xml')) => {
-  const document = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(fixture('article.xsd')));
+const setup = (xml = fixture('article.xml'), schema = fixture('article.xsd')) => {
+  const document = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
   const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
   Object.assign(editor, { document, subscribers: [], nodeConfig: new NodeConfiguration(JSON.parse(fixture('config.json'))) });
   return { document, editor };
 };
 
 describe('table operations', () => {
+  it.each(['existing', 'inserted'])('rejects duplicate IDs in %s content of a staged table plan', source => {
+    const schema = fixture('article.xsd').replace(
+      '      <xs:element ref="link"/>\n    </xs:choice>\n  </xs:complexType>',
+      '      <xs:element ref="link"/>\n    </xs:choice>\n    <xs:attribute name="id" type="xs:ID"/>\n  </xs:complexType>');
+    const paragraph = source === 'existing' ? '<paragraph id="duplicate">Outside</paragraph>' : '';
+    const xml = `<article><title>A</title><section><heading>H</heading>${paragraph}
+      <table><thead><row><thcell>A</thcell><thcell>B</thcell></row></thead>
+      <tbody><row><cell>One</cell><cell>Two</cell></row></tbody></table></section></article>`;
+    const { editor, document } = setup(xml, schema);
+    const section = document.root.elementChildNodes[1];
+    const cell = section.elementChildNodes.find(node => node.name === 'table')!
+      .elementChildNodes[1].firstElementChild.firstElementChild;
+    const create = editor['createInsertionNode'].bind(editor);
+    let cellsCreated = 0;
+    editor['createInsertionNode'] = (parent, name, namespaceURI, ancestors) => {
+      const result = create(parent, name, namespaceURI, ancestors);
+      if (result && name === 'cell' && (source === 'inserted' || cellsCreated++ % 2 === 0)) {
+        const definition = result.schema.attributes.find(attribute => attribute.name === 'id')!;
+        result.setAttributes([new ComplexAttribute('id', 'duplicate', definition)]);
+      }
+      return result;
+    };
+    const original = serialize(document);
+    expect(editor.tableFailure('addRowAfter', cell)).toBe('schema');
+    expect(editor.editTable('addRowAfter', cell)).toBe('schema');
+    expect(serialize(document)).toBe(original);
+    expect(editor.canUndo).toBe(false);
+    if (source === 'existing') {
+      section.elementChildNodes.find(node => node.name === 'paragraph')!.attributes[0].value = 'different';
+      expect(editor.tableFailure('addRowAfter', cell)).toBeNull();
+      expect(editor.editTable('addRowAfter', cell)).toBeNull();
+      validateDocument(document.getXML(), document.schema);
+    }
+  });
+
   it('preserves spans and history when inserting a row into a large table', () => {
     const columns = 12;
     const rows = 20;

@@ -19,7 +19,9 @@ export interface TablePlan {
 const matches = (node: ComplexNode, mapping: ElementMapping): boolean =>
   node.name.split(':').pop() === mapping.name && node.namespaceURI === mapping.namespaceURI;
 
-/** Plans table changes without mutating live nodes. */
+/** Plans table changes without mutating live nodes.
+ * The editor must validate the complete staged plan, including document-wide IDs.
+ */
 export function planTable(action: TableAction, context: ComplexNode, mapping: TableMapping,
   create: (parent: ComplexNode, mapping: ElementMapping) => ComplexNode | null,
   rows = 3, columns = 3, config?: NodeConfiguration,
@@ -42,15 +44,15 @@ export function planTable(action: TableAction, context: ComplexNode, mapping: Ta
           if (!cell) return null;
           cells.push(cell);
         }
-        if (!row.acceptsChildren(cells)) return null;
+        if (!row.acceptsChildStructure(cells)) return null;
         row.setChildNodes(cells);
         return row;
       };
       const headerRow = makeRow(header, mapping.headerCell);
       const bodyRows = Array.from({ length: rows - 1 }, () => makeRow(body, mapping.cell));
       if (!headerRow || bodyRows.some(row => !row)) continue;
-      if (!header.acceptsChildren([headerRow]) || !body.acceptsChildren(bodyRows as ComplexNode[]) ||
-          !table.acceptsChildren([header, body])) continue;
+      if (!header.acceptsChildStructure([headerRow]) || !body.acceptsChildStructure(bodyRows as ComplexNode[]) ||
+          !table.acceptsChildStructure([header, body])) continue;
       header.setChildNodes([headerRow]);
       body.setChildNodes(bodyRows as ComplexNode[]);
       table.setChildNodes([header, body]);

@@ -113,7 +113,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
       attributes.push({ node: anchor.cell, attributes: updated });
     }
     const siblings = section.childNodes.filter(child => child !== row);
-    if (!section.acceptsChildren(siblings)) return 'schema';
+    if (!section.acceptsChildStructure(siblings)) return 'schema';
     const changes: TablePlan['changes'] = [{ parent: section, children: siblings }];
     const moving = anchored.filter(anchor => anchor.height > 1);
     if (moving.length) {
@@ -123,7 +123,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
         const next = currentGrid.anchors.find(item => item.row === index + 1 && item.column > anchor.column);
         children.splice(next ? children.indexOf(next.cell) : children.length, 0, anchor.cell);
       }
-      if (!target.acceptsChildren(children)) return 'schema';
+      if (!target.acceptsChildStructure(children)) return 'schema';
       changes.push({ parent: target, children });
     }
     const neighbor = index + 1 < currentGrid.rows.length ? index + 1 : index - 1;
@@ -146,7 +146,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
           if (anchor.cell.hasXMLMetadata) return 'metadata';
           const parent = grid.rows[anchor.row];
           const children = parent.childNodes.filter(child => child !== anchor.cell);
-          if (!parent.acceptsChildren(children)) return 'schema';
+          if (!parent.acceptsChildStructure(children)) return 'schema';
           changes.push({ parent, children });
         }
       }
@@ -174,11 +174,11 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
       if (!added) return 'schema';
       cells.push(added);
     }
-    if (!cells.length || !newRow.acceptsChildren(cells)) return 'schema';
+    if (!cells.length || !newRow.acceptsChildStructure(cells)) return 'schema';
     newRow.setChildNodes(cells);
     const children = [...section.childNodes];
     children.splice(children.indexOf(row) + (action === 'addRowAfter' ? 1 : 0), 0, newRow);
-    if (!section.acceptsChildren(children)) return 'schema';
+    if (!section.acceptsChildStructure(children)) return 'schema';
     return { changes: [{ parent: section, children }], attributes, focus: cells[0] };
   }
   if (action === 'addColumnBefore' || action === 'addColumnAfter') {
@@ -204,7 +204,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
         const children = [...currentRow.childNodes];
         const next = grid.anchors.find(anchor => anchor.row === y && anchor.column >= column);
         children.splice(next ? children.indexOf(next.cell) : children.length, 0, added);
-        if (!currentRow.acceptsChildren(children)) return 'schema';
+        if (!currentRow.acceptsChildStructure(children)) return 'schema';
         changes.push({ parent: currentRow, children });
         if (currentRow === row) focus = added;
       }
@@ -230,7 +230,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
         const next = currentGrid.anchors.find(anchor => anchor.row === y &&
           anchor.column >= current.column + current.width);
         children.splice(next ? children.indexOf(next.cell) : children.length, 0, added);
-        if (!target.acceptsChildren(children)) return 'schema';
+        if (!target.acceptsChildStructure(children)) return 'schema';
         changes.push({ parent: target, children });
       }
     } else {
@@ -245,7 +245,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
         added.setAttributes(attrs);
         children.splice(index++, 0, added);
       }
-      if (!target.acceptsChildren(children)) return 'schema';
+      if (!target.acceptsChildStructure(children)) return 'schema';
       changes.push({ parent: target, children });
     }
     return { changes, attributes: [{ node: cell, attributes }], focus: cell };
@@ -269,7 +269,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
         if (!added) return 'schema';
         children.splice(index++, 0, added);
       }
-      if (!row.acceptsChildren(children)) return 'schema';
+      if (!row.acceptsChildStructure(children)) return 'schema';
       changes.push({ parent: row, children });
     }
     return { changes, attributes: [{ node: cell, attributes }], focus: cell };
@@ -297,7 +297,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
   const remaining = removed.cell.parentNode!;
   const siblings = remaining.childNodes.filter(child => child !== removed.cell);
   const contents: ComplexNodes[] = [...survivor.cell.childNodes, ...removed.cell.childNodes];
-  if (!remaining.acceptsChildren(siblings) || !survivor.cell.acceptsChildren(contents)) return 'schema';
+  if (!remaining.acceptsChildStructure(siblings) || !survivor.cell.acceptsChildStructure(contents)) return 'schema';
   return { changes: [{ parent: remaining, children: siblings }, { parent: survivor.cell, children: contents }],
     attributes: [{ node: survivor.cell, attributes }], focus: survivor.cell };
 }
