@@ -58,9 +58,9 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
       return mapping?.name === name && mapping.namespaceURI === namespaceURI;
     })) continue;
     if (!role && !configured && !more) {
-      more = submenu(label('more'));
+      more = submenu(label('more'), false, 'more');
       bind?.(more.trigger, () => {
-        more!.trigger.textContent = label('more');
+        more!.trigger.querySelector('span')!.textContent = label('more');
         more!.trigger.title = label('more');
         more!.trigger.setAttribute('aria-label', label('more'));
         more!.panel.setAttribute('aria-label', label('more'));

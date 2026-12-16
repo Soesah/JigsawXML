@@ -2304,6 +2304,7 @@ for (const processor of ['fallback', 'native'] as const) {
       const section = panel.getByRole('group', { name: 'Section' });
       const root = panel.getByRole('group', { name: 'Root' });
       const toggle = panel.getByRole('button', { name: 'More attributes' });
+      await expect(toggle.locator('svg[aria-hidden="true"]')).toBeVisible();
       await expect(root.getByLabel('empty', { exact: true })).toBeVisible();
       await expect(section).toHaveCount(0);
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -2316,6 +2317,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(panel.getByLabel('Hidden', { exact: true })).toHaveCount(0);
       await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).locale = 'nl'; });
       await expect(page.getByRole('button', { name: 'Meer attributen' })).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByRole('button', { name: 'Meer attributen' }).locator('svg[aria-hidden="true"]')).toBeVisible();
       await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).locale = 'en'; });
       const presence = section.getByRole('checkbox', { name: 'Presence of defaulted' });
       await presence.check();

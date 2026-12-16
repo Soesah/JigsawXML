@@ -324,7 +324,7 @@ export class EditorToolbar extends HTMLElement {
         const common = entries.filter(entry => entry.configured).map(make);
         const other = entries.filter(entry => !entry.configured);
         if (other.length) {
-          const more = submenu(this.label('more'));
+          const more = submenu(this.label('more'), false, 'more');
           more.panel.append(...other.map(make));
           insertActions.replaceChildren(...common, more.container);
         } else insertActions.replaceChildren(...common);

@@ -518,6 +518,7 @@ it('groups configured and present attributes while keeping absent unconfigured f
   const main = panel.querySelector<HTMLElement>('form > .jigsaw-attribute-fields:not(.jigsaw-attribute-extra-fields)')!;
   const more = panel.querySelector<HTMLElement>('.jigsaw-attribute-extra-fields')!;
   const toggle = panel.querySelector<HTMLButtonElement>('.jigsaw-attribute-more-toggle')!;
+  expect(toggle.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   const labels = (container: HTMLElement) => Array.from(container.querySelectorAll('.jigsaw-attribute-field-heading > label span'))
     .map(label => label.textContent);
   expect(labels(main)).toEqual(['Configured', 'Locked', 'equal', 'empty']);
@@ -1167,6 +1168,7 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   const menu = host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!;
   expect(menu.hidden).toBe(false);
   const more = menu.querySelector<HTMLButtonElement>('.jigsaw-submenu-trigger')!;
+  expect(more.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   const add = menu.querySelector<HTMLButtonElement>('.jigsaw-submenu-panel button')!;
   expect(more.textContent).toBe('More');
   expect(add.textContent).toBe('p (Document)');
@@ -1191,6 +1193,7 @@ it('groups unconfigured breadcrumb insertions and omits them from context menus'
   const action = jest.fn();
   appendContextActions(breadcrumb, editor, documentModel.root, 'nl', action);
   const trigger = breadcrumb.querySelector<HTMLButtonElement>('.jigsaw-submenu-trigger')!;
+  expect(trigger.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   const panel = breadcrumb.querySelector<HTMLElement>('.jigsaw-submenu-panel')!;
   expect(trigger.getAttribute('aria-label')).toBe('Meer');
   trigger.click();

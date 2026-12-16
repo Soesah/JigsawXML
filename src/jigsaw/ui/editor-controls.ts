@@ -455,8 +455,9 @@ export class EditorControls {
     return element;
   }
 
-  private button(label: string, action: () => void, preserveSelection = false, icon?: string): HTMLButtonElement {
-    return button(label, action, preserveSelection, icon);
+  private button(label: string, action: () => void, preserveSelection = false, icon?: string,
+    showLabel = false): HTMLButtonElement {
+    return button(label, action, preserveSelection, icon, showLabel);
   }
 
   private build(): void {
@@ -984,7 +985,7 @@ export class EditorControls {
     const moreButton = this.button(this.label('moreAttributes'), () => {
       this.attributeShowMore = !this.attributeShowMore;
       this.refreshAttributeMore();
-    });
+    }, false, 'more', true);
     moreButton.className = 'jigsaw-attribute-more-toggle';
     const actions = node('div', undefined, 'jigsaw-attribute-header-actions');
     actions.append(moreButton, closeButton);
@@ -995,8 +996,9 @@ export class EditorControls {
       header.querySelector('h3')!.textContent = title;
       closeButton.title = this.label("close");
       closeButton.setAttribute('aria-label', closeButton.title);
-      moreButton.textContent = this.label('moreAttributes');
+      moreButton.querySelector('span')!.textContent = this.label('moreAttributes');
       moreButton.title = this.label('moreAttributes');
+      moreButton.setAttribute('aria-label', this.label('moreAttributes'));
     });
     const body = node('div');
     body.id = `jigsaw-attribute-body-${++nextAttributeInputId}`;

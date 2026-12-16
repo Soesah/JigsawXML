@@ -351,6 +351,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await insert.locator('summary').click();
     await expect(insert.getByRole('button', { name: 'Paragraph (Section)', exact: true })).toBeVisible();
     const more = insert.getByRole('button', { name: 'More', exact: true });
+    await expect(more.locator('svg[aria-hidden="true"]')).toBeVisible();
     await more.focus();
     await page.keyboard.press('Enter');
     await expect(more).toHaveAttribute('aria-expanded', 'true');
@@ -387,7 +388,10 @@ for (const processor of ['fallback', 'native'] as const) {
     await paragraph.click();
     const breadcrumb = page.locator('.jigsaw-breadcrumbs details').filter({ has: page.locator('summary', { hasText: 'Section' }) });
     await breadcrumb.locator('summary').click();
-    await breadcrumb.getByRole('button', { name: 'More', exact: true }).click();
+    const breadcrumbMore = breadcrumb.getByRole('button', { name: 'More', exact: true });
+    await expect(breadcrumbMore.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await breadcrumbMore.click();
+    await expect(breadcrumbMore).toHaveAttribute('aria-expanded', 'true');
     await expect(breadcrumb.getByRole('group', { name: 'More' }).getByRole('button', { name: 'Add: note', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');

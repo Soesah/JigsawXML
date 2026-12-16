@@ -20,13 +20,13 @@ export function button(label: string, action: () => void, preserveSelection = fa
   return element;
 }
 
-export function submenu(label: string, menuItem = false) {
+export function submenu(label: string, menuItem = false, icon?: string) {
   const container = node('div', undefined, 'jigsaw-submenu');
   const panel = node('div', undefined, 'jigsaw-submenu-panel');
   panel.hidden = true;
   panel.setAttribute('role', menuItem ? 'menu' : 'group');
   panel.setAttribute('aria-label', label);
-  const trigger = button(label, () => open(true), true);
+  const trigger = button(label, () => open(true), true, icon, !!icon);
   trigger.className = 'jigsaw-submenu-trigger';
   trigger.setAttribute('aria-label', label);
   trigger.setAttribute('aria-haspopup', menuItem ? 'menu' : 'true');
@@ -137,6 +137,7 @@ export function createIcon(name: string): SVGSVGElement {
     undo: 'M9 8 5 12l4 4M5 12h8c4 0 6 2 6 5',
     redo: 'm15 8 4 4-4 4m4-4h-8c-4 0-6 2-6 5',
     attributes: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
     add: 'M12 5v14M5 12h14',
     delete: 'M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7',
     table: 'M4 4h16v16H4zM4 9h16M4 14h16M10 4v16M15 4v16',
