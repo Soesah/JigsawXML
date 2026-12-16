@@ -1185,6 +1185,36 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   controls.dispose();
 });
 
+it('separates Insert choices by current and ancestor element, including inside More', () => {
+  const { controls, editor, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<doc><section><p>Text</p></section></doc>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
+        <xs:element ref="section"/><xs:element ref="top"/><xs:element ref="topExtra"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="section"><xs:complexType><xs:choice maxOccurs="unbounded">
+        <xs:element ref="p"/><xs:element ref="inner"/><xs:element ref="innerExtra"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="p" type="xs:string"/><xs:element name="top" type="xs:string"/>
+      <xs:element name="topExtra" type="xs:string"/><xs:element name="inner" type="xs:string"/>
+      <xs:element name="innerExtra" type="xs:string"/></xs:schema>`));
+  editor.nodeConfig = new NodeConfiguration([
+    { node: 'doc', name: 'Document' }, { node: 'section', name: 'Section' },
+    { node: 'top', name: 'Top' }, { node: 'inner', name: 'Inner' },
+  ]);
+  editor.getInsertableNames = jest.fn(target => target.name === 'doc' ? ['top', 'topExtra'] :
+    target.name === 'section' ? ['inner', 'innerExtra'] : []);
+  controls.setContext(editor.document.root.firstElementChild.firstElementChild);
+  const menu = host.querySelector<HTMLElement>('[data-action="insert"] .jigsaw-menu-actions')!;
+  const groups = Array.from(menu.children) as HTMLElement[];
+  expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Section', 'Document', null]);
+  expect(groups[0].textContent).toBe('Inner (Section)');
+  expect(groups[1].textContent).toBe('Top (Document)');
+  const moreGroups = groups[2].querySelectorAll<HTMLElement>('.jigsaw-submenu-panel > .jigsaw-context-group');
+  expect(Array.from(moreGroups, group => group.getAttribute('aria-label'))).toEqual(['Section', 'Document']);
+  controls.dispose();
+});
+
 it('groups unconfigured breadcrumb insertions and omits them from context menus', () => {
   const { controls, editor, documentModel } = setup();
   const breadcrumb = document.createElement('div');
@@ -1192,6 +1222,10 @@ it('groups unconfigured breadcrumb insertions and omits them from context menus'
   document.body.append(breadcrumb, contextMenu);
   const action = jest.fn();
   appendContextActions(breadcrumb, editor, documentModel.root, 'nl', action);
+  const sections = breadcrumb.querySelectorAll<HTMLElement>(':scope > .jigsaw-context-group');
+  expect(sections).toHaveLength(2);
+  expect(sections[0].querySelector('[data-context-action="attributes"]')).not.toBeNull();
+  expect(sections[1].querySelector('.jigsaw-submenu')).not.toBeNull();
   const trigger = breadcrumb.querySelector<HTMLButtonElement>('.jigsaw-submenu-trigger')!;
   expect(trigger.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   const panel = breadcrumb.querySelector<HTMLElement>('.jigsaw-submenu-panel')!;

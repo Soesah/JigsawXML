@@ -321,12 +321,23 @@ export class EditorToolbar extends HTMLElement {
             this.action({ type: 'insert', target, name });
           }, true, 'add', true);
         };
-        const common = entries.filter(entry => entry.configured).map(make);
+        const groupByTarget = (items: typeof entries) => targets.flatMap(target => {
+          const matching = items.filter(entry => entry.target === target);
+          if (!matching.length) return [];
+          const group = node('section', undefined, 'jigsaw-context-group');
+          group.setAttribute('role', 'group');
+          group.setAttribute('aria-label', editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI));
+          group.append(...matching.map(make));
+          return [group];
+        });
+        const common = groupByTarget(entries.filter(entry => entry.configured));
         const other = entries.filter(entry => !entry.configured);
         if (other.length) {
           const more = submenu(this.label('more'), false, 'more');
-          more.panel.append(...other.map(make));
-          insertActions.replaceChildren(...common, more.container);
+          more.panel.append(...groupByTarget(other));
+          const group = node('section', undefined, 'jigsaw-context-group');
+          group.append(more.container);
+          insertActions.replaceChildren(...common, group);
         } else insertActions.replaceChildren(...common);
         insertActions.dataset.entries = signature;
       }

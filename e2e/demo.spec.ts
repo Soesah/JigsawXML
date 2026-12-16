@@ -350,6 +350,10 @@ for (const processor of ['fallback', 'native'] as const) {
     const insert = page.locator('details[data-action="insert"]');
     await insert.locator('summary').click();
     await expect(insert.getByRole('button', { name: 'Paragraph (Section)', exact: true })).toBeVisible();
+    const insertGroups = insert.locator(':scope > .jigsaw-menu-actions > .jigsaw-context-group');
+    expect(await insertGroups.count()).toBeGreaterThan(1);
+    await expect(insertGroups.first()).toHaveCSS('border-top-width', '0px');
+    await expect(insertGroups.nth(1)).toHaveCSS('border-top-width', '1px');
     const more = insert.getByRole('button', { name: 'More', exact: true });
     await expect(more.locator('svg[aria-hidden="true"]')).toBeVisible();
     await more.focus();
@@ -390,6 +394,10 @@ for (const processor of ['fallback', 'native'] as const) {
     await breadcrumb.locator('summary').click();
     const breadcrumbMore = breadcrumb.getByRole('button', { name: 'More', exact: true });
     await expect(breadcrumbMore.locator('svg[aria-hidden="true"]')).toBeVisible();
+    const breadcrumbGroups = breadcrumb.locator(':scope > .jigsaw-menu-actions > .jigsaw-context-group');
+    expect(await breadcrumbGroups.count()).toBeGreaterThan(1);
+    await expect(breadcrumbGroups.first()).toHaveCSS('border-top-width', '0px');
+    await expect(breadcrumbGroups.nth(1)).toHaveCSS('border-top-width', '1px');
     await breadcrumbMore.click();
     await expect(breadcrumbMore).toHaveAttribute('aria-expanded', 'true');
     await expect(breadcrumb.getByRole('group', { name: 'More' }).getByRole('button', { name: 'Add: note', exact: true })).toBeVisible();

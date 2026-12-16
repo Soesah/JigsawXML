@@ -19,6 +19,10 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   bind?: (element: HTMLElement, refresh: () => void) => void): void {
   const localization = new Localization(); localization.locale = locale;
   const label = translate ?? ((key: TranslationKey) => localization.text(key));
+  const attributes = role ? container : node('section', undefined, 'jigsaw-context-group');
+  const insertions = role ? container : node('section', undefined, 'jigsaw-context-group');
+  const removal = role ? container : node('section', undefined, 'jigsaw-context-group');
+  const helpGroup = role ? container : node('section', undefined, 'jigsaw-context-group');
   const add = (text: () => string, action: ContextAction, disabled = false, destination = container) => {
     const icon = action.type === 'insert' ? 'add' : action.type === 'unwrap' ? 'delete' :
       action.type === 'move' ? action.direction === 'up' ? 'moveUp' : 'moveDown' : action.type;
@@ -37,12 +41,12 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   };
   if (includeAttributes && !editor.isLinkNode(target) && !editor.isImageNode(target) &&
       attributePanelTargets(editor, target).length) {
-    add(() => label("attributes"), { type: 'attributes', target });
+    add(() => label("attributes"), { type: 'attributes', target }, false, attributes);
   }
   if (editor.isLinkNode(target)) {
-    add(() => label("editLink"), { type: 'link', target });
+    add(() => label("editLink"), { type: 'link', target }, false, attributes);
   } else if (editor.isImageNode(target)) {
-    add(() => label("editImage"), { type: 'attributes', target });
+    add(() => label("editImage"), { type: 'attributes', target }, false, attributes);
   }
   const definitions = editor.document.schema.childElements(target.schema);
   const insertable = editor.getInsertableNames(target).map(name => {
@@ -67,13 +71,13 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
       });
     }
     add(() => `${label("add")} ${editor.nodeConfig.getNodePrettyName(name, namespaceURI)}`,
-      { type: 'insert', target, name }, false, !role && !configured ? more!.panel : container);
+      { type: 'insert', target, name }, false, !role && !configured ? more!.panel : insertions);
   }
-  if (more) container.append(more.container);
+  if (more) insertions.append(more.container);
   if (editor.isInlineNode(target)) {
-    if (!role) add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'unwrap', target });
+    if (!role) add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'unwrap', target }, false, removal);
   } else if (editor.canRemoveNode(target)) {
-    add(() => `${label("delete")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target });
+    add(() => `${label("delete")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target }, false, removal);
   }
   const help = editor.nodeConfig.getContextNodeHelp(target.name, target.namespaceURI);
   if (help) {
@@ -84,7 +88,10 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
       toggle.querySelector('span')!.textContent = toggle.title;
     });
     if (!role) toggle.removeAttribute('role');
-    container.append(toggle, content);
+    helpGroup.append(toggle, content);
+  }
+  if (!role) for (const group of [attributes, insertions, removal, helpGroup]) {
+    if (group.childElementCount) container.append(group);
   }
 }
 

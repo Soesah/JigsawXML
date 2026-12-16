@@ -168,8 +168,10 @@ jigsaw-xml .jigsaw-toolbar .jigsaw-table-grid button[data-selected="true"] {
 jigsaw-xml .jigsaw-toolbar .jigsaw-table-grid button:focus-visible { outline-offset: -2px; }
 jigsaw-xml .jigsaw-breadcrumbs .jigsaw-menu-actions { top: auto; bottom: 100%; }
 jigsaw-xml .jigsaw-context-menu { position: fixed; max-width: min(24rem, calc(100vw - 8px)); }
-jigsaw-xml .jigsaw-context-menu .jigsaw-context-group { display: grid; margin: 0; padding: 0; min-width: 0; }
-jigsaw-xml .jigsaw-context-menu > .jigsaw-context-group:not(:first-child) {
+jigsaw-xml :is(.jigsaw-context-menu, .jigsaw-menu-actions, .jigsaw-submenu-panel) > .jigsaw-context-group {
+  display: grid; margin: 0; padding: 0; min-width: 0;
+}
+jigsaw-xml :is(.jigsaw-context-menu, .jigsaw-menu-actions, .jigsaw-submenu-panel) > .jigsaw-context-group:not(:first-child) {
   border-top: 1px solid var(--border-subtle); margin-top: 4px; padding-top: 4px;
 }
 jigsaw-xml .jigsaw-context-menu button { overflow-wrap: anywhere; }
