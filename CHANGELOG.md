@@ -1,8 +1,7 @@
 # Changelog
 
-This is a summary of milestones visible in the retained Git history, not a
-list of published releases.
-Dates are commit dates, not release dates.
+Release entries summarize the milestones included in each version. The
+earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
@@ -14,6 +13,8 @@ Dates are commit dates, not release dates.
 
 - Supported safe HTML presentation wrappers inside mapped editing surfaces and
   optional `processContents="skip"` wildcards when no wildcard element is present.
+
+## 1.0.0 — 2026-12-15
 
 - Moved the editor guide into focused documentation and added npm installation instructions.
 
@@ -50,7 +51,7 @@ Dates are commit dates, not release dates.
 - Added table picker, merge and directional split submenus, row/column breadcrumb actions, and schema-checked insertion across spans.
 - Fixed Enter in ordinary section paragraphs to split the paragraph rather than attempting to create a section; Enter in a final empty list item exits into a paragraph when valid.
 - Added recursive article sections with node-level section/heading roles, schema-checked indent/outdent, heading-to-paragraph splitting and sibling creation from a final empty paragraph.
-- **Breaking:** Replaced top-level `mappings` and `table` configuration with `roles` on node entries; existing configurations must migrate.
+- Added node-level `roles` for element configuration.
 - Added paragraph-role defaults for required insertion choices and schema-checked, undoable list-to-paragraph toggling; removed the redundant Paragraph block-style option.
 - Added directional, schema-checked cell merging and splitting in the context menu, plus article cell alignment choices.
 - Added an opt-in table picker and schema-checked row/column commands; spanning cells and unsupported structures are protected.
