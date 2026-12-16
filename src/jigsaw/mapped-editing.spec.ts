@@ -148,6 +148,44 @@ describe('mixed block container classification', () => {
     expect(editor.isBlockContainer(editor.document.root.firstElementChild)).toBe(false);
     expect(xml(editor)).toBe(source);
   });
+
+  it('moves a mixed-container block with its inline selection and undo/redo', () => {
+    const source = '<doc><section><p>A<bold>X</bold></p>\n<p>B</p></section></doc>';
+    const result = '<doc><section><p>B</p>\n<p>A<bold>X</bold></p></section></doc>';
+    const editor = makeEditor(source, xsd, roles);
+    const section = editor.document.root.firstElementChild;
+    const first = section.elementChildNodes[0], bold = first.firstElementChild;
+    const selection = { id: bold.uuid, offset: 1 };
+    jest.spyOn(editor, 'captureSelection').mockReturnValue(selection);
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    expect(editor.canMoveBlock('down', bold)).toBe(true);
+    expect(editor.moveBlock('down', bold)).toBe(true);
+    expect(xml(editor)).toBe(result);
+    expect(section.elementChildNodes[1]).toBe(first);
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ data: selection }));
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    expect(editor.moveBlock('up', first)).toBe(false);
+    editor.redo();
+    expect(xml(editor)).toBe(result);
+  });
+
+  it.each([
+    '<section>direct<p>A</p><p>B</p></section>',
+    '<section><p>A</p><!--keep--><p>B</p></section>',
+    '<section><p>A</p><?keep value?><p>B</p></section>',
+    '<section xml:space="preserve"><p>A</p> <p>B</p></section>',
+  ])('refuses block moves across mixed metadata: %s', content => {
+    const source = `<doc>${content}</doc>`;
+    const editor = makeEditor(source, xsd, roles);
+    const paragraph = editor.document.root.firstElementChild.elementChildNodes[0];
+    expect(editor.canMoveBlock('down', paragraph)).toBe(false);
+    expect(editor.moveBlock('down', paragraph)).toBe(false);
+    expect(xml(editor)).toBe(source);
+    expect(editor.canUndo).toBe(false);
+  });
 });
 
 const pasteHTML = (editor: JigsawEditor, element: HTMLElement, html: string) => {
@@ -1869,6 +1907,19 @@ it('creates a sibling section on Enter in a terminal empty paragraph', () => {
   expect(xml(editor)).toBe(source);
   editor.redo();
   expect(xml(editor)).toContain('<section><heading/><paragraph/></section>');
+});
+
+it('refuses block moves that violate sibling order and preserves intervening comments', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><!--keep--><paragraph>Text</paragraph></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const section = editor.document.root.elementChildNodes[1];
+  const paragraph = section.elementChildNodes[1];
+  expect(editor.canMoveBlock('up', paragraph)).toBe(false);
+  expect(editor.moveBlock('up', paragraph)).toBe(false);
+  expect(xml(editor)).toBe(source);
+  expect(editor.canUndo).toBe(false);
+  const noComment = makeEditor(source.replace('<!--keep-->', ''), articleSchema, articleConfig);
+  expect(noComment.canMoveBlock('up', noComment.document.root.elementChildNodes[1].elementChildNodes[1])).toBe(false);
 });
 
 it('creates and focuses a paragraph when the new section has no required heading', () => {

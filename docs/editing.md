@@ -293,6 +293,15 @@ Moves preserve the section subtree and selection, validate the resulting
 document and are one undoable operation. The article schema accepts nested
 sections only after all body blocks; the recipe has no section roles.
 
+The context menu offers **Move block up** and **Move block down** for block
+elements. Moves swap adjacent sibling blocks only after validating the whole
+document and configured values, retaining node content and selection in one
+undoable operation. The commands are disabled at a boundary, when schema order
+forbids the move, or when intervening comments, processing instructions,
+significant text or preserved whitespace make the move ambiguous. Mixed
+containers must qualify for the `blockContainer` behavior described below.
+Table structure uses the table-specific commands instead.
+
 ## Editing
 
 In the editing view, unmodified Left/Right move between visible editable

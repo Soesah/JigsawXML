@@ -1307,7 +1307,7 @@ it('navigates grouped context menus with the keyboard inside a shadow root', () 
   document.getSelection()!.addRange(range);
   paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
-  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role=menuitem]'));
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)'));
   expect(shadow.activeElement).toBe(items[0]);
   menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   expect(shadow.activeElement).toBe(items[1]);

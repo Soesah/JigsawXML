@@ -1,4 +1,4 @@
-import { JigsawEditor } from '../jigsaw-editor';
+import { BlockMoveDirection, JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
 import { button, helpToggle, menuActionHelp, node, positionMenu } from './control-dom';
 import { attributePanelTargets } from './attribute-targets';
@@ -9,6 +9,7 @@ import { tableFailureKey } from './editor-toolbar';
 export type ContextAction =
   | { type: 'attributes' | 'delete' | 'unwrap' | 'link'; target: ComplexNode }
   | { type: 'table'; target: ComplexNode; action: TableAction }
+  | { type: 'move'; target: ComplexNode; direction: BlockMoveDirection }
   | { type: 'insert'; target: ComplexNode; name: string };
 
 export function appendContextActions(container: HTMLElement, editor: JigsawEditor, target: ComplexNode,
@@ -17,13 +18,17 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   bind?: (element: HTMLElement, refresh: () => void) => void): void {
   const localization = new Localization(); localization.locale = locale;
   const label = translate ?? ((key: TranslationKey) => localization.text(key));
-  const add = (text: () => string, action: ContextAction) => {
-    const icon = action.type === 'insert' ? 'add' : action.type === 'unwrap' ? 'delete' : action.type;
+  const add = (text: () => string, action: ContextAction, disabled = false) => {
+    const icon = action.type === 'insert' ? 'add' : action.type === 'unwrap' ? 'delete' :
+      action.type === 'move' ? action.direction === 'up' ? 'moveUp' : 'moveDown' : action.type;
     const control = button(text(), () => onAction(action), true, icon, true);
+    control.disabled = disabled;
+    if (disabled) control.setAttribute('aria-description', label('moveBlockUnavailable'));
     bind?.(control, () => {
       control.title = text();
       control.setAttribute('aria-label', control.title);
       control.querySelector('span')!.textContent = control.title;
+      if (disabled) control.setAttribute('aria-description', label('moveBlockUnavailable'));
     });
     control.dataset.contextAction = action.type;
     if (role) control.setAttribute('role', role);
@@ -35,6 +40,12 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     add(() => label("editImage"), { type: 'attributes', target });
   } else if (includeAttributes && attributePanelTargets(editor, target).length) {
     add(() => label("attributes"), { type: 'attributes', target });
+  }
+  if (role && editor.moveBlockTarget(target) === target) {
+    for (const direction of ['up', 'down'] as const) {
+      add(() => label(direction === 'up' ? 'moveUp' : 'moveDown'),
+        { type: 'move', target, direction }, !editor.canMoveBlock(direction, target));
+    }
   }
   for (const name of editor.getInsertableNames(target)) {
     add(() => `${label("add")} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });

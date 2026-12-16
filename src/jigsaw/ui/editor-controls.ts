@@ -462,7 +462,8 @@ export class EditorControls {
     const root = this.breadcrumbs.getRootNode();
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     const restoreFocus = this.breadcrumbs.contains(active);
-    const target = this.editor.document.root.getComplexNode(action.target.uuid) ?? action.target;
+    const target = action.type === 'move' ? action.target :
+      this.editor.document.root.getComplexNode(action.target.uuid) ?? action.target;
     if (action.type === 'unwrap') {
       if (!this.editor.unwrapInline(target) && !this.editor.changeHookFailed) {
         this.editor.emit('editError', this.label('inlineCannotRemove'));
@@ -472,6 +473,8 @@ export class EditorControls {
       if (error) this.editor.emit('editError', this.label(tableFailureKey[error]));
     } else if (action.type === 'insert') {
       this.editor.insertChild(target, action.name);
+    } else if (action.type === 'move') {
+      this.editor.moveBlock(action.direction, target);
     } else if (!this.editor.removeNode(target) && !this.editor.changeHookFailed) {
       this.editor.emit('editError', 'Deletion is no longer allowed in this context.');
     }

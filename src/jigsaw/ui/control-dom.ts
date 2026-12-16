@@ -142,6 +142,8 @@ export function createIcon(name: string): SVGSVGElement {
     table: 'M4 4h16v16H4zM4 9h16M4 14h16M10 4v16M15 4v16',
     indentSection: 'M4 5h16M10 9h10M10 15h10M4 19h16M4 10l3 2-3 2',
     outdentSection: 'M4 5h16M10 9h10M10 15h10M4 19h16M7 10l-3 2 3 2',
+    moveUp: 'M12 19V5M7 10l5-5 5 5M4 20h16',
+    moveDown: 'M12 5v14m-5-5 5 5 5-5M4 4h16',
     search: 'm14 14 6 6M7 10h6',
     settings: 'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4',
     viewport: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',

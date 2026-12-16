@@ -83,6 +83,7 @@ interface BlockReplacementPlan {
 interface SelectedBlock { node: ComplexNode; mapped: boolean }
 
 export type SectionAction = 'indentSection' | 'outdentSection';
+export type BlockMoveDirection = 'up' | 'down';
 export type SectionFailure = 'context' | 'boundary' | 'schema';
 interface SectionMovePlan {
   action: SectionAction;
@@ -2178,6 +2179,61 @@ export class JigsawEditor extends EventEmitter {
     this.emit('changedDocument', retained);
     this.emit('changedFocus', this.document.root.getComplexNode(retained.id) ?? plan.section);
     return null;
+  }
+
+  public moveBlockTarget(context: ComplexNode): ComplexNode | null {
+    let target = this.liveNode(context);
+    if (!target) return null;
+    while (target.parentNode?.mixed && !this.isBlockContainer(target.parentNode) &&
+        (this.isInlineNode(target) || this.isLinkNode(target))) target = target.parentNode;
+    const parent = target.parentNode;
+    return parent && (!parent.mixed || this.isBlockContainer(parent)) &&
+      !this.isInlineNode(target) && !this.isLinkNode(target) && !this.isTableStructure(target) ? target : null;
+  }
+
+  private blockMovePlan(direction: BlockMoveDirection, context: ComplexNode):
+    { target: ComplexNode; parent: ComplexNode; children: ComplexNodes[] } | null {
+    if (this.composing || this.runningHooks) return null;
+    const target = this.moveBlockTarget(context);
+    const parent = target?.parentNode;
+    if (!target || !parent) return null;
+    const siblings = parent.elementChildNodes;
+    const other = siblings[siblings.indexOf(target) + (direction === 'up' ? -1 : 1)];
+    if (!other || this.isTableStructure(other)) return null;
+    const start = Math.min(target.index, other.index), end = Math.max(target.index, other.index);
+    if (!this.sectionBoundarySafe(parent.childNodes.slice(start + 1, end), parent)) return null;
+    const children = [...parent.childNodes];
+    children[target.index] = other;
+    children[other.index] = target;
+    if (!parent.acceptsChildren(children)) return null;
+    const root = this.cloneNode(this.document.root, null);
+    this.stageChildren(root.getComplexNode(parent.uuid)!, children);
+    return this.validStagedRoot(root) ? { target, parent, children } : null;
+  }
+
+  public canMoveBlock(direction: BlockMoveDirection, context: ComplexNode): boolean {
+    return !!this.blockMovePlan(direction, context);
+  }
+
+  public moveBlock(direction: BlockMoveDirection, context: ComplexNode): boolean {
+    this.hookFailure = false;
+    const plan = this.blockMovePlan(direction, context);
+    if (!plan) {
+      this.emit('editError', 'This block cannot be moved without changing protected content or violating the schema.');
+      return false;
+    }
+    const selection = this.captureSelection();
+    const retained = selection && plan.target.getComplexNode(selection.id)
+      ? selection : { id: plan.target.uuid, offset: 0 };
+    const derived = this.structuralChangeHooks(root => this.stageChildren(root.getComplexNode(plan.parent.uuid)!, plan.children));
+    if (!derived) return false;
+    this.recordHistory(this.snapshot());
+    plan.parent.setChildNodes(plan.children);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedDocument', retained);
+    this.emit('changedFocus', this.document.root.getComplexNode(retained.id) ?? plan.target);
+    return true;
   }
 
   private insertSectionAfterEmptyParagraph(paragraph: ComplexNode): boolean {
