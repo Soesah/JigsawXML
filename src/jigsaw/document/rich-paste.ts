@@ -68,6 +68,14 @@ function decorate(parts: RichInline[], roles: InlineRole[]): RichInline[] {
   return parts.length ? roles.reduce<RichInline[]>((children, role) => [{ role, children }], parts) : parts;
 }
 
+function preservesWhitespace(element: HTMLElement): boolean {
+  for (let current: HTMLElement | null = element; current; current = current.parentElement) {
+    const match = /(?:^|;)\s*white-space\s*:\s*([^;]+)/i.exec(current.getAttribute('style') ?? '');
+    if (match) return !/^(?:normal|nowrap)$/i.test(match[1].replace(/\s*!important\s*$/i, '').trim());
+  }
+  return false;
+}
+
 /** Parse in an inert template: clipboard HTML is never inserted into the document. */
 export function parseRichPaste(html: string): RichPaste {
   if (html.length > 1_000_000) throw new RichPasteError('Rich paste: content is too large.');
@@ -75,6 +83,97 @@ export function parseRichPaste(html: string): RichPaste {
   template.innerHTML = html;
   let count = 0;
   const fail = (message: string): never => { throw new RichPasteError(`Rich paste: ${message}`); };
+  // Only interpret simple span class rules, never install clipboard stylesheets.
+  const classStyles = new Map<string, Map<string, { value: string; order: number }>>();
+  let styleOrder = 0;
+  for (const style of Array.from(template.content.querySelectorAll('style'))) {
+    const text = (style.textContent ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    if (text.replace(/([^{}]+)\{([^{}]*)\}/g, '').trim()) continue;
+    for (const rule of rules) {
+      const selector = /^\s*span\.([a-z_][\w-]*)\s*$/i.exec(rule[1]);
+      if (!selector) continue;
+      const declarations = classStyles.get(selector[1]) ?? new Map<string, { value: string; order: number }>();
+      for (const declaration of rule[2].split(';')) {
+        const match = /^\s*(font-weight|font-style|text-decoration(?:-line)?|vertical-align)\s*:\s*([\w -]+)\s*$/i.exec(declaration);
+        if (match) declarations.set(match[1].toLowerCase(), { value: match[2].trim(), order: styleOrder++ });
+      }
+      classStyles.set(selector[1], declarations);
+    }
+  }
+  for (const element of Array.from(template.content.querySelectorAll('span[class]'))) {
+    const declarations = new Map<string, { value: string; order: number }>();
+    for (const name of Array.from(element.classList)) {
+      for (const [property, declaration] of classStyles.get(name) ?? []) {
+        if (!declarations.has(property) || declarations.get(property)!.order < declaration.order) {
+          declarations.set(property, declaration);
+        }
+      }
+    }
+    const existing = element.getAttribute('style') ?? '';
+    const prefix = [...declarations].filter(([property]) =>
+      !existing.split(';').some(part => part.split(':', 1)[0].trim().toLowerCase() === property))
+      .map(([property, declaration]) => `${property}:${declaration.value};`).join('');
+    if (prefix) element.setAttribute('style', prefix + existing);
+  }
+  const normalizeWordLists = (parent: ParentNode, depth = 0): void => {
+    if (depth > 32) return fail('content is nested too deeply.');
+    let active: { id: string; base: number; lists: HTMLElement[]; roles: string[] } | undefined;
+    for (const child of Array.from(parent.childNodes)) {
+      if (child.nodeType === Node.COMMENT_NODE ||
+          (child.nodeType === Node.TEXT_NODE && !/[^ \t\r\n]/.test(child.textContent ?? ''))) continue;
+      if (!(child instanceof HTMLElement)) { active = undefined; continue; }
+      const listStyle = child.localName === 'p'
+        ? /(?:^|;)\s*mso-list\s*:\s*([^;]+)/i.exec(child.getAttribute('style') ?? '') : null;
+      if (!listStyle || listStyle[1].trim().toLowerCase() === 'none') {
+        active = undefined;
+        if (!clipboardMetadataTags.has(child.localName)) normalizeWordLists(child, depth + 1);
+        continue;
+      }
+      const info = /^\s*(l\d+)\s+level(\d+)\s+(lfo\d+)\s*$/i.exec(listStyle[1]);
+      if (!info) return fail('the Word list metadata is unsupported.');
+      const level = Number(info[2]);
+      if (level < 1 || level > 32) return fail('the Word list level is unsupported.');
+      const marker = Array.from(child.querySelectorAll('span')).find(span =>
+        /(?:^|;)\s*mso-list\s*:\s*ignore\s*(?:;|$)/i.test(span.getAttribute('style') ?? ''));
+      const markerText = marker?.textContent?.trim() ?? '';
+      const role = /^[\u2022\u00b7\u25cf\u25cb\u25aa\u25a0o-]$/i.test(markerText) ? 'ul'
+        : /^(?:\d+|[a-z])[.)]$/i.test(markerText) ? 'ol' : null;
+      if (!marker || !role) return fail('the Word list marker is unsupported.');
+      const id = `${info[1].toLowerCase()}:${info[3].toLowerCase()}`;
+      if (!active || active.id !== id || level < active.base) active = { id, base: level, lists: [], roles: [] };
+      const index = level - active.base;
+      if (index < 0 || index > active.lists.length) return fail('the Word list levels are inconsistent.');
+      active.lists.length = index + 1;
+      active.roles.length = index + 1;
+      if (!active.lists[index] || active.roles[index] !== role) {
+        const list = document.createElement(role);
+        if (index === 0) parent.insertBefore(list, child);
+        else {
+          const previous = active.lists[index - 1]?.lastElementChild;
+          if (!previous) return fail('the Word list has no parent item.');
+          previous.append(list);
+        }
+        active.lists[index] = list;
+        active.roles[index] = role;
+      }
+      marker.remove();
+      const item = document.createElement('li');
+      const styles = (child.getAttribute('style') ?? '').split(';').filter(declaration =>
+        /^\s*(?:font-weight|font-style|text-decoration(?:-line)?|vertical-align|white-space)\s*:\s*[\w -]+(?:!important)?\s*$/i.test(declaration));
+      if (styles.length) item.setAttribute('style', styles.join(';'));
+      while (child.firstChild) item.append(child.firstChild);
+      active.lists[index].append(item);
+      child.remove();
+    }
+  };
+  normalizeWordLists(template.content);
+  for (const span of Array.from(template.content.querySelectorAll('li > span.Apple-tab-span'))) {
+    let previous = span.previousSibling;
+    while (previous && (previous.nodeType === Node.COMMENT_NODE ||
+        (previous.nodeType === Node.TEXT_NODE && !/[^ \t\r\n]/.test(previous.textContent ?? '')))) previous = previous.previousSibling;
+    if (!previous && /^\t[ \t]*$/.test(span.textContent ?? '')) span.remove();
+  }
   const inline = (nodes: NodeListOf<ChildNode>, depth = 0): RichInline[] => {
     if (depth > 32) return fail('content is nested too deeply.');
     const result: RichInline[] = [];
@@ -108,6 +207,30 @@ export function parseRichPaste(html: string): RichPaste {
     }
     return result;
   };
+  const blockInline = (nodes: NodeListOf<ChildNode>, depth = 0, preserve = false): RichInline[] => {
+    const holder = document.createElement('template');
+    Array.from(nodes).forEach(node => holder.content.append(node.cloneNode(true)));
+    const parent = nodes[0]?.parentElement;
+    if (preserve || (parent && preservesWhitespace(parent))) return inline(holder.content.childNodes, depth);
+    const trim = (node: Node, first: boolean): boolean => {
+      if (node.nodeType === Node.COMMENT_NODE) return false;
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.textContent ?? '';
+        node.textContent = first ? text.replace(/^[ \t]*\r?\n[ \t\r\n]*/, '')
+          : text.replace(/[ \t]*\r?\n[ \t\r\n]*$/, '');
+        return !!node.textContent;
+      }
+      if (node instanceof HTMLElement && (node.localName === 'br' || preservesWhitespace(node))) return true;
+      if (!(node instanceof HTMLElement) && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return true;
+      const children = Array.from(node.childNodes);
+      if (!first) children.reverse();
+      for (const child of children) if (trim(child, first)) return true;
+      return false;
+    };
+    trim(holder.content, true);
+    trim(holder.content, false);
+    return inline(holder.content.childNodes, depth);
+  };
   const parseList = (element: HTMLElement, depth: number, inherited: InlineRole[]): RichList => {
     if (depth > 32) return fail('content is nested too deeply.');
     const styles = [...new Set([...inherited, ...styleRoles(element)])];
@@ -116,9 +239,13 @@ export function parseRichPaste(html: string): RichPaste {
       if (++count > 10000) return fail('content is too large.');
       if (item.nodeType === Node.COMMENT_NODE || (item.nodeType === Node.TEXT_NODE &&
           !/[^ \t\r\n]/.test(item.textContent ?? ''))) continue;
+      if (item instanceof HTMLElement && ['ul', 'ol'].includes(item.localName) && items.length) {
+        items[items.length - 1].push(parseList(item, depth + 1, styles));
+        continue;
+      }
       if (!(item instanceof HTMLElement) || item.localName !== 'li') return fail('lists must contain list items.');
       const parts: RichList['items'][number] = [];
-      const visitItem = (nodes: NodeListOf<ChildNode>, level: number, active: InlineRole[]): void => {
+      const visitItem = (nodes: NodeListOf<ChildNode>, level: number, active: InlineRole[], preserve = false): void => {
         if (level > 32) return fail('content is nested too deeply.');
         let pending: ChildNode[] = [];
         const flush = () => {
@@ -126,7 +253,7 @@ export function parseRichPaste(html: string): RichPaste {
               (node.nodeType !== Node.TEXT_NODE || /[^ \t\r\n]/.test(node.textContent ?? '')))) {
             const holder = document.createElement('template');
             pending.forEach(node => holder.content.append(node.cloneNode(true)));
-            parts.push({ kind: 'inline', children: decorate(inline(holder.content.childNodes, level), active) });
+            parts.push({ kind: 'inline', children: decorate(blockInline(holder.content.childNodes, level, preserve), active) });
           }
           pending = [];
         };
@@ -140,12 +267,13 @@ export function parseRichPaste(html: string): RichPaste {
             if (parts.length && parts[parts.length - 1].kind === 'inline') {
               parts.push({ kind: 'inline', children: ['\n'] });
             }
-            visitItem(child.childNodes, level + 1, [...new Set([...active, ...styleRoles(child)])]);
+            visitItem(child.childNodes, level + 1, [...new Set([...active, ...styleRoles(child)])],
+              preserve || preservesWhitespace(child));
           } else pending.push(child);
         }
         flush();
       };
-      visitItem(item.childNodes, depth + 1, [...new Set([...styles, ...styleRoles(item)])]);
+      visitItem(item.childNodes, depth + 1, [...new Set([...styles, ...styleRoles(item)])], preservesWhitespace(item));
       items.push(parts);
     }
     if (!items.length) return fail('an empty list cannot be mapped.');
@@ -168,9 +296,12 @@ export function parseRichPaste(html: string): RichPaste {
       if (++count > 10000) fail('content is too large.');
       if (child instanceof HTMLElement && clipboardMetadataTags.has(child.localName)) {
         continue;
-      } else if (child instanceof HTMLElement && (child.localName === 'div' || child.localName === 'section')) {
+      } else if (child instanceof HTMLElement && (child.localName === 'div' || child.localName === 'section' ||
+          (inlineTags[child.localName] && child.querySelector('p,div,section,h1,h2,h3,h4,h5,h6,pre,blockquote,ul,ol,table')))) {
         flush(inherited);
-        walk(child.childNodes, depth + 1, [...new Set([...inherited, ...styleRoles(child)])]);
+        const tagRole = inlineTags[child.localName];
+        const normalBold = tagRole === 'bold' && /(?:^|;)\s*font-weight\s*:\s*(?:normal|[1-5]00)\s*(?:;|$)/i.test(child.getAttribute('style') ?? '');
+        walk(child.childNodes, depth + 1, [...new Set([...inherited, ...styleRoles(child), ...(tagRole && !normalBold ? [tagRole] : [])])]);
         flush(inherited);
       } else if (child instanceof HTMLElement && child.localName === 'table') {
         flush(inherited);
@@ -184,7 +315,7 @@ export function parseRichPaste(html: string): RichPaste {
             if (!pendingNodes.length) return;
             const holder = document.createElement('template');
             pendingNodes.forEach(item => holder.content.append(item.cloneNode(true)));
-            const content = inline(holder.content.childNodes, depth + 1);
+            const content = blockInline(holder.content.childNodes, depth + 1, preservesWhitespace(cell));
             if (previousList && content.length) parts.push('\n');
             parts.push(...content);
             if (content.length) previousList = false;
@@ -203,7 +334,7 @@ export function parseRichPaste(html: string): RichPaste {
             } else if (item instanceof HTMLElement && ['p', 'div'].includes(item.localName)) {
               flushCell();
               if (parts.length) parts.push('\n');
-              parts.push(...decorate(inline(item.childNodes, depth + 1), styleRoles(item)));
+              parts.push(...decorate(blockInline(item.childNodes, depth + 1, preservesWhitespace(cell)), styleRoles(item)));
               previousList = false;
             } else pendingNodes.push(item);
           }
@@ -264,7 +395,8 @@ export function parseRichPaste(html: string): RichPaste {
           const code = child.localName === 'pre' && child.childNodes.length === 1 &&
             child.firstElementChild?.localName === 'code'
             ? child.firstElementChild : null;
-          blocks.push({ kind: 'text', role, children: decorate(inline(code?.childNodes ?? child.childNodes), styles) });
+          blocks.push({ kind: 'text', role, children: decorate(
+            role === 'codeBlock' ? inline(code?.childNodes ?? child.childNodes) : blockInline(child.childNodes), styles) });
         }
       } else pending.push(child);
     }

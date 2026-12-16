@@ -1,4 +1,68 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const clipboardFixtures = ['google-docs', 'microsoft-word', 'pages'].map((name, index) => ({
+  name, offset: [0, 6, 11][index],
+  html: readFileSync(join(process.cwd(), 'src/jigsaw/document/fixtures/clipboard', `${name}.html`), 'utf8'),
+}));
+const nestedArticleSchema = readFileSync(join(process.cwd(), 'demo/article/article.xsd'), 'utf8')
+  .replace('<xs:element name="li" type="inlineContentType" maxOccurs="unbounded"/>',
+    '<xs:element name="li" type="nestedItemType" maxOccurs="unbounded"/>')
+  .replace('</xs:schema>', `<xs:complexType name="nestedItemType" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+    <xs:element name="bold" type="inlineContentType"/><xs:element ref="ul"/><xs:element ref="ol"/>
+  </xs:choice></xs:complexType></xs:schema>`);
+
+for (const processor of ['fallback', 'native'] as const) {
+  for (const fixture of clipboardFixtures) {
+    for (const nested of [false, true]) {
+      test(`pastes ${fixture.name} into the article with ${nested ? 'nested' : 'flat'} lists using ${processor} XSLT`, async ({ page }) => {
+        await page.addInitScript(forceFallback => {
+          window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+          if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+        }, processor === 'fallback');
+        await page.goto('/article/article-demo.html');
+        test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+          'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+        await page.locator('jigsaw-xml').evaluate(async (element, schema) => {
+          const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+          const editor = element as HTMLElement & { xml: string; schema: string };
+          if (schema) editor.schema = schema;
+          editor.xml = '<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph></section></article>';
+          await ready;
+        }, nested ? nestedArticleSchema : '');
+        const paragraph = page.locator('.jigsaw-content .section > p').first();
+        await paragraph.evaluate((element, input) => {
+          const range = document.createRange();
+          range.setStart(element.firstChild!, input.offset);
+          range.collapse(true);
+          const selection = document.getSelection()!;
+          selection.removeAllRanges();
+          selection.addRange(range);
+          const data = new DataTransfer();
+          data.setData('text/plain', 'Bold Heading\nParent item\nNested item\nHeader 1\tHeader 2\nCell A1\tCell B1');
+          data.setData('text/html', input.html);
+          const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(event, 'clipboardData', { value: data });
+          element.dispatchEvent(event);
+        }, fixture);
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        const saved = await page.locator('#saved-xml').inputValue();
+        expect(saved).toContain('<paragraph><bold>Bold Heading</bold></paragraph>');
+        expect(saved).toContain(nested ? '<ul><li>Parent item<ul><li>Nested item</li></ul></li></ul>'
+          : '<ul><li>Parent item</li><li>Nested item</li></ul>');
+        expect(saved).toContain('<cell><bold>Header 1</bold></cell><cell><bold>Header 2</bold></cell>');
+        expect(saved).toContain('<cell>Cell A1</cell><cell>Cell B1</cell>');
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await expect(page.locator('.jigsaw-content .section > p')).toHaveText(['BeforeAfter']);
+        await page.getByRole('button', { name: 'Redo', exact: true }).click();
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(page.locator('#saved-xml')).toHaveValue(saved);
+        await expect(page.locator('#demo-error')).toBeEmpty();
+      });
+    }
+  }
+}
 
 for (const processor of ['fallback', 'native'] as const) {
   test(`DITA topic demo edits, saves and reloads with ${processor} XSLT`, async ({ page }) => {
@@ -453,12 +517,12 @@ for (const processor of ['fallback', 'native'] as const) {
       element.dispatchEvent(event);
     });
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.locator('#saved-xml')).toHaveValue(/<ul><li>Parent\n<bold>Child<\/bold><\/li><li>Last<\/li><\/ul>/);
+    await expect(page.locator('#saved-xml')).toHaveValue(/<ul><li>Parent<\/li><li><bold>Child<\/bold><\/li><li>Last<\/li><\/ul>/);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(paragraph).toHaveText('BeforeAfter');
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.locator('#saved-xml')).toHaveValue(/Parent\n<bold>Child<\/bold>/);
+    await expect(page.locator('#saved-xml')).toHaveValue(/<li>Parent<\/li><li><bold>Child<\/bold><\/li>/);
     await expect(page.locator('#demo-error')).toBeEmpty();
   });
 

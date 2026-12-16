@@ -6,6 +6,9 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Rich paste recognizes Google Docs, Word and Pages list structures and
+  flattens unsupported nesting into separate list items when needed.
+
 - Supported proven identity text output in direct presentation wrappers, including
   an XML paragraph rendered as a `div` containing a `p`.
 

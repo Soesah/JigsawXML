@@ -499,6 +499,57 @@ const nestedListConfig = { nodes: [
   { node: 'strong', name: 'Bold', roles: ['bold'] },
 ] };
 
+const clipboardFixtures = ['google-docs', 'microsoft-word', 'pages'].map(name => ({
+  name, html: readFileSync(join(process.cwd(), 'src/jigsaw/document/fixtures/clipboard', `${name}.html`), 'utf8'),
+}));
+
+it.each(clipboardFixtures.flatMap(fixture => [0, 6, 11].map(offset => ({ ...fixture, offset }))))(
+  'pastes $name into an article at offset $offset with separate flattened list items',
+  ({ html, offset }) => {
+    const source = '<article><title>A</title><section><heading>Old</heading><paragraph>BeforeAfter</paragraph></section></article>';
+    const editor = makeEditor(source, articleSchema, articleConfig);
+    const original = xml(editor);
+    const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+    const error = jest.fn();
+    editor.on('editError', error);
+    pasteHTML(editor, select(paragraph, 'BeforeAfter', offset, offset), html);
+    const result = xml(editor);
+    expect(error.mock.calls.filter(([event]) => event.data)).toEqual([]);
+    expect(result).toContain('<paragraph><bold>Bold Heading</bold></paragraph>');
+    expect(result).toContain('<ul><li>Parent item</li><li>Nested item</li></ul>');
+    expect(result).toContain('<cell><bold>Header 1</bold></cell><cell><bold>Header 2</bold></cell>');
+    expect(result).toContain('<cell>Cell A1</cell><cell>Cell B1</cell>');
+    if (offset > 0) expect(result).toContain(`<paragraph>${'BeforeAfter'.slice(0, offset)}</paragraph>`);
+    if (offset < 11) expect(result).toContain(`<paragraph>${'BeforeAfter'.slice(offset)}</paragraph>`);
+    validateDocument(parseXMLDocument(result), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(original);
+    editor.redo();
+    expect(xml(editor)).toBe(result);
+  },
+);
+
+it.each(clipboardFixtures)('preserves $name nesting when the article schema supports it', ({ html }) => {
+  const nestedArticle = articleSchema
+    .replace('<xs:element name="li" type="inlineContentType" maxOccurs="unbounded"/>',
+      '<xs:element name="li" type="nestedItemType" maxOccurs="unbounded"/>')
+    .replace('</xs:schema>', `<xs:complexType name="nestedItemType" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="bold" type="inlineContentType"/><xs:element ref="ul"/><xs:element ref="ol"/>
+    </xs:choice></xs:complexType></xs:schema>`);
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    nestedArticle, articleConfig);
+  const original = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6), html);
+  const result = xml(editor);
+  expect(result).toContain('<ul><li>Parent item<ul><li>Nested item</li></ul></li></ul>');
+  validateDocument(parseXMLDocument(result), editor.document.schema);
+  editor.undo();
+  expect(xml(editor)).toBe(original);
+  editor.redo();
+  expect(xml(editor)).toBe(result);
+});
+
 it('preserves nested list kinds, ordering and inline formatting as one edit', () => {
   const editor = makeEditor('<doc><p>BeforeAfter</p></doc>', nestedListSchema, nestedListConfig);
   const before = xml(editor);
@@ -540,7 +591,7 @@ it('simplifies unsupported nesting while preserving text order and undo', () => 
   const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
   pasteHTML(editor, select(paragraph, 'Before', 6, 6),
     '<ul><li><p>Parent</p><ol><li><b>Child</b><ul><li>Deep</li></ul></li></ol> after</li><li>Last</li></ul>');
-  const expected = '<ul><li>Parent\n<bold>Child</bold>\nDeep\n after</li><li>Last</li></ul>';
+  const expected = '<ul><li>Parent</li><li><bold>Child</bold></li><li>Deep\n after</li><li>Last</li></ul>';
   expect(xml(editor)).toContain(expected);
   editor.undo();
   expect(xml(editor)).toBe(original);
@@ -556,7 +607,73 @@ it('preserves supported nesting when another nested list kind is not allowed', (
   const paragraph = editor.document.root.firstElementChild;
   pasteHTML(editor, select(paragraph, 'Before', 6, 6),
     '<ul><li>Parent<ul><li>Kept</li></ul><ol><li>Flattened</li></ol> tail</li></ul>');
-  expect(xml(editor)).toContain('<ul><li>Parent<ul><li>Kept</li></ul>\nFlattened\n tail</li></ul>');
+  expect(xml(editor)).toContain('<ul><li>Parent<ul><li>Kept</li></ul></li><li>Flattened\n tail</li></ul>');
+});
+
+it('replaces adjacent article paragraphs with a clipboard fixture as one edit', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>First</paragraph><paragraph>Last</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const original = xml(editor);
+  const [first] = selectParagraphs(editor, 2, 2, editor.document.root.elementChildNodes[1].elementChildNodes.slice(1));
+  pasteHTML(editor, first, clipboardFixtures[0].html);
+  const result = xml(editor);
+  expect(result).toContain('<paragraph>Fi</paragraph><paragraph><bold>Bold Heading</bold></paragraph><ul><li>Parent item</li><li>Nested item</li></ul>');
+  expect(result).toContain('<paragraph>st</paragraph>');
+  validateDocument(parseXMLDocument(result), editor.document.schema);
+  editor.undo();
+  expect(xml(editor)).toBe(original);
+  editor.redo();
+  expect(xml(editor)).toBe(result);
+});
+
+it('refuses unknown Word list markers without changing the document', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const original = xml(editor);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  const error = jest.fn();
+  editor.on('editError', error);
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">unknown</span>Content</p>');
+  expect(xml(editor)).toBe(original);
+  expect(error.mock.calls.some(([event]) => /Word list marker/.test(String(event.data)))).toBe(true);
+});
+
+it('retains Word paragraph formatting when reconstructing list items', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<p style="font-weight:bold;mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">•</span>Item</p>');
+  expect(xml(editor)).toContain('<ul><li><bold>Item</bold></li></ul>');
+});
+
+it('retains Apple tab spans that are not leading list decorations', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<ul><li>Text<span class="Apple-tab-span">\t</span>after</li></ul>');
+  expect(xml(editor)).toContain('<ul><li>Text\tafter</li></ul>');
+});
+
+it('honors inline formatting overrides and stylesheet order for simple span classes', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<style>span.first {font-weight:bold} span.second {font-weight:normal}</style>' +
+    '<p><span class="second first">Plain</span><span class="second" style="font-weight : 700">Bold</span></p>');
+  expect(xml(editor)).toContain('<paragraph>BeforePlain<bold>Bold</bold></paragraph>');
+});
+
+it('retains explicit preformatted whitespace in pasted paragraphs and list items', () => {
+  const editor = makeEditor('<article><title>A</title><section><heading>Old</heading><paragraph>Before</paragraph></section></article>',
+    articleSchema, articleConfig);
+  const paragraph = editor.document.root.elementChildNodes[1].elementChildNodes[1];
+  pasteHTML(editor, select(paragraph, 'Before', 6, 6),
+    '<div style="white-space:pre-wrap"><p>\n  Text\n</p><ul><li>\n  Item\n</li></ul></div>');
+  expect(xml(editor)).toContain('<paragraph>\n  Text\n</paragraph><ul><li>\n  Item\n</li></ul>');
 });
 
 it('falls back to paragraphs when list roles are unavailable', () => {

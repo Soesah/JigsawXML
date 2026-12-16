@@ -341,9 +341,12 @@ paste is refused without changing the document.
 Supported inline HTML includes `b`/`strong`, `i`/`em`, `u`, `s`/`strike`/`del`,
 `code`, `sup`, `sub`, `a`, `span`, `font`, `o:p` and `br`. Bold, italic,
 underline, strikethrough, superscript and subscript styles are also recognized.
-Unmapped attributes and styles are ignored, including word-processor metadata;
-clipboard stylesheet and document metadata are not applied;
-formatting and links without an applicable role are reduced to their text.
+Unmapped attributes and styles are ignored. Simple `span.class` clipboard
+stylesheet rules are inspected for supported inline formatting; stylesheets
+are never applied to the editor. Recognized Word list levels and Google Docs
+list structures are mapped as lists; unsupported Word list markers are refused.
+Leading Pages list-marker tabs are omitted, while other tabs are retained.
+Formatting and links without an applicable role are reduced to their text.
 Unsupported structures and elements, including images, are
 refused with an edit error; the editor does not fetch clipboard resources.
 Some word-processor clipboard HTML therefore still requires plain-text paste.
@@ -352,8 +355,11 @@ Tables use the configured table roles and preserve supported header cells and
 row/column spans when the schema permits. If a table cannot fit, its rows are
 reduced to paragraphs or text with tab-separated cells; if that cannot be
 placed safely either, the paste is refused. Nested lists use configured list
-and item roles where the schema permits; otherwise their text is retained in
-order with line breaks. Lists inside pasted table cells are reduced to text.
+and item roles where the schema permits; otherwise nested items become sibling
+items in the enclosing list, preserving text order. Text following a nested list
+is appended to its last flattened item with a line break. If a list cannot be
+placed, a schema-valid text fallback may be used. Lists inside pasted table
+cells are reduced to text.
 Unsupported HTML is never silently replaced by its plain-text representation.
 When HTML is unavailable, plain-text paste retains its existing behavior.
 Direct attribute values always accept plain text only.

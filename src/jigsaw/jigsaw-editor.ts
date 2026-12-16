@@ -24,7 +24,7 @@ import { isProcessingInstruction, isElement, isText } from './document/elements/
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
-import { flattenRichListItem, parseRichPaste, RichBlock, RichInline, RichPaste, RichPasteError } from './document/rich-paste';
+import { flattenRichListItem, parseRichPaste, RichBlock, RichInline, RichList, RichPaste, RichPasteError } from './document/rich-paste';
 import { planTable, TableAction, TableFailure, TablePlan } from './document/table-edit';
 import { validTableGeometry } from './document/table-cells';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
@@ -1094,11 +1094,18 @@ export class JigsawEditor extends EventEmitter {
           return table;
         }
         const list = mapped(block.role, owner);
-        const items = block.items.map(parts => {
-          const item = mapped('listItem', list);
-          const segments = simplifyNested ? [{ kind: 'inline' as const, children: flattenRichListItem(parts) }] : parts;
-          const content: ComplexNodes[] = [];
+        const items: ComplexNode[] = [];
+        const addItem = (segments: RichList['items'][number]): void => {
+          let item = mapped('listItem', list);
+          let content: ComplexNodes[] = [];
+          let added = false;
           let previousFlattenedList = false;
+          const finishItem = () => {
+            if (!item.acceptsChildren(content)) return fail('a list item cannot contain the pasted content.');
+            item.setChildNodes(content);
+            if (!added) items.push(item);
+            added = true;
+          };
           const appendInline = (children: RichInline[]) => {
             if (item.mixed || item.schema.valueType === SchemaType.String) {
               content.push(...makeInline(item, children));
@@ -1110,19 +1117,23 @@ export class JigsawEditor extends EventEmitter {
               if (segment.children.length) previousFlattenedList = false;
             } else {
               try {
+                if (simplifyNested) return fail('nested lists are being simplified.');
                 content.push(makeBlock(segment, item, simplifyNested));
                 previousFlattenedList = false;
               } catch (error) {
                 if (!(error instanceof RichPasteError)) throw error;
-                appendInline([...(content.length ? ['\n'] : []), ...flattenRichListItem([segment])]);
+                finishItem();
+                segment.items.forEach(addItem);
+                item = items[items.length - 1];
+                content = [...item.childNodes];
+                added = true;
                 previousFlattenedList = true;
               }
             }
           }
-          if (!item.acceptsChildren(content)) return fail('a list item cannot contain the pasted content.');
-          item.setChildNodes(content);
-          return item;
-        });
+          finishItem();
+        };
+        block.items.forEach(addItem);
         if (!list.acceptsChildren(items)) return fail('the list is not allowed by the schema.');
         list.setChildNodes(items);
         return list;
