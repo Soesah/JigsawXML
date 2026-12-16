@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Retain the original empty paragraph when Enter creates a following section.
 - Added an opt-in, multi-element `blockContainer` role for safe block editing
   inside mixed-content elements without changing XSD validation. Fixed keyboard
   and placeholder routing for nested editing hosts, and enabled creating a

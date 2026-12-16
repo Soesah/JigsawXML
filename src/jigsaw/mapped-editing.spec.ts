@@ -1862,7 +1862,8 @@ it('creates a sibling section on Enter in a terminal empty paragraph', () => {
   range.setStart(element, 0); range.collapse(true);
   document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
   element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-  expect(xml(editor)).toBe('<article><title>Example</title><section><heading>A</heading><paragraph>Text</paragraph></section><section><heading/><paragraph/></section></article>');
+  expect(xml(editor)).toBe('<article><title>Example</title><section><heading>A</heading><paragraph>Text</paragraph><paragraph/></section><section><heading/><paragraph/></section></article>');
+  expect(editor.document.root.elementChildNodes[1].elementChildNodes[2]).toBe(paragraph);
   expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'heading' }) }));
   editor.undo();
   expect(xml(editor)).toBe(source);
@@ -1896,7 +1897,7 @@ it('creates and focuses a paragraph when the new section has no required heading
   const focus = jest.fn();
   editor.on('changedFocus', focus);
   element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-  expect(xml(editor)).toBe('<doc><section><heading>A</heading></section><section><p/></section></doc>');
+  expect(xml(editor)).toBe('<doc><section><heading>A</heading><p/></section><section><p/></section></doc>');
   expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: 'p' }) }));
   validateDocument(editor.document.getXML(), editor.document.schema);
   editor.undo();
@@ -1947,6 +1948,33 @@ it('retains the last required empty paragraph when creating a section', () => {
   validateDocument(editor.document.getXML(), editor.document.schema);
 });
 
+it('retains required paragraphs across repeated section creation and history', () => {
+  const source = '<article><title>Example</title><section><heading>A</heading><paragraph/></section></article>';
+  const editor = makeEditor(source, articleSchema, articleConfig);
+  const snapshots = [source];
+  for (let i = 0; i < 2; i++) {
+    const section = editor.document.root.elementChildNodes.at(-1)!;
+    const paragraph = section.elementChildNodes.at(-1)!;
+    const element = document.createElement('p');
+    element.setAttribute('data-editor-node-id', paragraph.uuid);
+    element.setAttribute('contenteditable', 'true');
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    document.body.append(element);
+    const range = document.createRange();
+    range.setStart(element, 0); range.collapse(true);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    snapshots.push(xml(editor));
+  }
+  expect(snapshots[2]).toBe('<article><title>Example</title><section><heading>A</heading><paragraph/></section>' +
+    '<section><heading/><paragraph/></section><section><heading/><paragraph/></section></article>');
+  editor.undo(); expect(xml(editor)).toBe(snapshots[1]);
+  editor.undo(); expect(xml(editor)).toBe(snapshots[0]);
+  editor.redo(); expect(xml(editor)).toBe(snapshots[1]);
+  editor.redo(); expect(xml(editor)).toBe(snapshots[2]);
+});
+
 it.each([
   ['<section label="template"><heading/></section>', 'heading'],
   ['<section label="template"><p/></section>', 'p'],
@@ -1958,7 +1986,7 @@ it.each([
     </xs:sequence><xs:attribute name="label" type="xs:string"/></xs:complexType></xs:element>
     <xs:element name="heading" type="xs:string"/><xs:element name="p" type="xs:string"/>
   </xs:schema>`;
-  const source = '<doc><section><heading>A</heading><p/></section></doc>';
+  const source = '<doc><section label="keep"><heading>A</heading><!--keep--><p/></section></doc>';
   const editor = makeEditor(source, xsd, { nodes: [
     { node: 'section', name: 'Section', roles: ['section', 'blockContainer'], insertTemplate: template },
     { node: 'heading', name: 'Heading', roles: ['sectionHeading'] },
@@ -1976,7 +2004,7 @@ it.each([
   const focus = jest.fn();
   editor.on('changedFocus', focus);
   element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-  expect(xml(editor)).toBe(`<doc><section><heading>A</heading></section>${template}</doc>`);
+  expect(xml(editor)).toBe(`<doc><section label="keep"><heading>A</heading><!--keep--><p/></section>${template}</doc>`);
   expect(focus).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: expectedFocus }) }));
   validateDocument(editor.document.getXML(), editor.document.schema);
   editor.undo();

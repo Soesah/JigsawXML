@@ -2204,11 +2204,8 @@ export class JigsawEditor extends EventEmitter {
     const siblings = [...parent.childNodes];
     siblings.splice(section.index + 1, 0, next);
     if (!parent.acceptsChildren(siblings)) return false;
-    const remaining = section.childNodes.filter(child => child !== paragraph);
-    const removeEmpty = section.acceptsChildren(remaining);
     const stage = (root: ComplexNode) => {
       this.stageChildren(root.getComplexNode(parent.uuid)!, siblings);
-      if (removeEmpty) this.stageChildren(root.getComplexNode(section.uuid)!, remaining);
     };
     const root = this.cloneNode(this.document.root, null);
     stage(root);
@@ -2216,7 +2213,6 @@ export class JigsawEditor extends EventEmitter {
     const derived = this.structuralChangeHooks(stage);
     if (!derived) return false;
     this.recordHistory(this.snapshot());
-    if (removeEmpty) section.setChildNodes(remaining);
     parent.setChildNodes(siblings);
     this.applyChangeHooks(derived);
     this.emit('editError', null);

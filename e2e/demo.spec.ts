@@ -233,17 +233,36 @@ for (const processor of ['fallback', 'native'] as const) {
       });
     });
     await paragraphs.last().click();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.jigsaw-content .section')).toHaveCount(3);
-    await expect(page.locator('.jigsaw-content .section').nth(1).locator('p')).toBeFocused();
-    expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML()))
-      .toContain('<section><p/></section>');
+    const snapshots = [before];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.jigsaw-content .section')).toHaveCount(3 + i);
+      const paragraph = page.locator('.jigsaw-content .section').nth(1 + i).locator(':scope > p');
+      await expect(paragraph).toBeFocused();
+      await expect(paragraph).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      snapshots.push(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML()));
+    }
+    const sections = await page.locator('jigsaw-xml').evaluate(element => {
+      const xml = new DOMParser().parseFromString((element as JigsawXML).getCurrentXML(), 'application/xml');
+      return Array.from(xml.querySelectorAll('body > section')).map(section =>
+        Array.from(section.children).map(child => child.localName));
+    });
+    expect(sections).toEqual([
+      ['title', 'p', 'ul', 'p'], ['p'], ['p'], ['p'], ['title', 'p'],
+    ]);
     await expect(page.locator('jigsaw-xml')).not.toHaveAttribute('data-edit-error');
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Saved XML' })).toHaveValue(snapshots[3]);
+    for (let i = 2; i >= 0; i--) {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(snapshots[i]);
+    }
+    for (let i = 1; i <= 3; i++) {
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(snapshots[i]);
+    }
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Undo', exact: true }).click();
     expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
-    await page.getByRole('button', { name: 'Redo', exact: true }).click();
-    await expect(page.locator('.jigsaw-content .section')).toHaveCount(3);
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await paragraphs.first().evaluate(element => {
       (element as HTMLElement).focus();
       const range = document.createRange();

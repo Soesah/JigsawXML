@@ -277,7 +277,8 @@ permits it. Explicit section insertion templates are used first; a supplied
 empty heading or paragraph receives focus. If neither is supplied, the editor
 adds a paragraph only when that is valid. Unsafe templates or structures are
 refused.
-The empty paragraph is removed if the schema permits; otherwise it is retained.
+The original empty paragraph is retained. The whole change is refused if the
+result would violate the schema.
 Enter in a non-empty or non-terminal section paragraph splits it normally.
 Splits that would lose XML metadata, split a Unicode surrogate pair or violate
 schema or configured values are refused without modifying the document.
