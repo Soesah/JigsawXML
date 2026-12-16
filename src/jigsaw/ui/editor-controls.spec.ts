@@ -300,7 +300,8 @@ it('shows only the targeted element help in its header-free context group', () =
     { node: 'doc', name: 'Document' }]);
   paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
-  const group = menu.querySelector<HTMLElement>('[aria-label="Paragraph"]')!;
+  const group = Array.from(menu.querySelectorAll<HTMLElement>('[aria-label="Paragraph"]'))
+    .find(item => item.querySelector('[aria-label="Help"]'))!;
   const help = group.querySelector<HTMLButtonElement>('[aria-label="Help"]')!;
   help.click();
   expect(help.getAttribute('aria-expanded')).toBe('true');
@@ -311,26 +312,72 @@ it('shows only the targeted element help in its header-free context group', () =
   controls.dispose();
 });
 
-it('keeps disabled section explanations behind individually labeled menu help controls', () => {
+it('places attributes before applicable section and block movement actions', () => {
   const { editor, controls, paragraph, host, documentModel } = setup();
   jest.spyOn(editor, 'sectionContext').mockReturnValue(documentModel.root);
-  jest.spyOn(editor, 'sectionFailure').mockImplementation(action => action === 'indentSection' ? 'boundary' : 'schema');
+  jest.spyOn(editor, 'sectionFailure').mockImplementation(action => action === 'indentSection' ? null : 'schema');
+  jest.spyOn(editor, 'canMoveBlock').mockImplementation(direction => direction === 'down');
+  jest.spyOn(editor, 'editSection').mockReturnValue('boundary');
   paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
-  const action = menu.querySelector<HTMLButtonElement>('[role="menuitem"][title^="Indent under"]')!;
-  const help = menu.querySelector<HTMLButtonElement>('[aria-label="Help for Indent section"]')!;
-  const explanation = menu.querySelector<HTMLElement>(`#${help.getAttribute('aria-controls')}`)!;
-  expect(action.disabled).toBe(true);
-  expect(action.getAttribute('aria-description')).toBe(explanation.textContent);
-  expect(explanation.hidden).toBe(true);
-  help.click();
-  expect(help.getAttribute('aria-expanded')).toBe('true');
-  expect(help.getAttribute('aria-describedby')).toBe(explanation.id);
-  expect(explanation.hidden).toBe(false);
-  expect(menu.querySelector('[aria-label="Help for Outdent section"]')).not.toBeNull();
-  help.click();
-  expect(explanation.hidden).toBe(true);
-  expect(menu.isConnected).toBe(true);
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role=menuitem]'));
+  expect(items.slice(0, 3).map(item => item.getAttribute('aria-label')))
+    .toEqual(['Attributes', 'Indent section', 'Move block down']);
+  expect(items.some(item => item.getAttribute('aria-label') === 'Outdent section')).toBe(false);
+  expect(items.some(item => item.getAttribute('aria-label') === 'Move block up')).toBe(false);
+  items[1].click();
+  expect(editor.editSection).toHaveBeenCalledWith('indentSection', documentModel.root);
+  expect(editor.emit).toHaveBeenCalledWith('editError', expect.stringContaining('preceding section'));
+  controls.dispose();
+});
+
+it('starts with applicable movement when no attributes are available', () => {
+  const { editor, controls, host, documentModel } = recipeControls('<recipe><title>Food</title></recipe>');
+  const content = document.createElement('div');
+  const title = document.createElement('p');
+  title.dataset.editorNodeId = documentModel.root.firstElementChild.uuid;
+  title.setAttribute('contenteditable', 'true');
+  content.append(title);
+  host.append(content);
+  controls.connect(content);
+  jest.spyOn(editor, 'sectionContext').mockReturnValue(null);
+  jest.spyOn(editor, 'canMoveBlock').mockImplementation(direction => direction === 'up');
+  title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role=menuitem]'));
+  expect(items[0].getAttribute('aria-label')).toBe('Move block up');
+  expect(items.some(item => item.getAttribute('aria-label') === 'Attributes')).toBe(false);
+  expect(items.some(item => item.getAttribute('aria-label') === 'Move block down')).toBe(false);
+  controls.dispose();
+});
+
+it('places localized block movement beside section indentation and updates availability', () => {
+  const { editor, controls, documentModel } = setup();
+  editor.nodeConfig = new NodeConfiguration([
+    { node: 'doc', name: 'Document', roles: ['section'] },
+    { node: 'p', name: 'Paragraph', roles: ['sectionHeading'] },
+  ]);
+  const canMove = jest.spyOn(editor, 'canMoveBlock').mockImplementation(direction => direction === 'down');
+  const toolbar = document.createElement('jigsaw-editor-toolbar') as EditorToolbar;
+  const actions = jest.fn();
+  toolbar.addEventListener('jigsaw-toolbar-action', actions);
+  toolbar.render(editor, 'nl');
+  toolbar.update(editor, documentModel.root.firstElementChild);
+  const up = toolbar.querySelector<HTMLButtonElement>('[data-move-block="up"]')!;
+  const down = toolbar.querySelector<HTMLButtonElement>('[data-move-block="down"]')!;
+  expect(Array.from(up.parentElement!.children).map(element =>
+    (element as HTMLElement).dataset.sectionAction ?? (element as HTMLElement).dataset.moveBlock))
+    .toEqual(['indentSection', 'outdentSection', 'up', 'down']);
+  expect(up.disabled).toBe(true);
+  expect(up.getAttribute('aria-label')).toBe('Blok omhoog verplaatsen');
+  expect(up.getAttribute('aria-description')).toContain('schema');
+  expect(down.disabled).toBe(false);
+  down.click();
+  expect((actions.mock.calls[0][0] as CustomEvent).detail).toEqual({ type: 'move', direction: 'down' });
+  canMove.mockReturnValue(true);
+  toolbar.update(editor, documentModel.root.firstElementChild);
+  expect(up.disabled).toBe(false);
+  expect(up.hasAttribute('aria-description')).toBe(false);
   controls.dispose();
 });
 
@@ -993,7 +1040,7 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   controls.dispose();
 });
 
-it('groups only unconfigured breadcrumb insertions and leaves context menus flat', () => {
+it('groups unconfigured breadcrumb insertions and omits them from context menus', () => {
   const { controls, editor, documentModel } = setup();
   const breadcrumb = document.createElement('div');
   const contextMenu = document.createElement('div');
@@ -1011,16 +1058,49 @@ it('groups only unconfigured breadcrumb insertions and leaves context menus flat
   expect(document.activeElement).toBe(trigger);
   appendContextActions(contextMenu, editor, documentModel.root, 'en', action, 'menuitem');
   expect(contextMenu.querySelector('.jigsaw-submenu')).toBeNull();
-  contextMenu.querySelector<HTMLButtonElement>('[aria-label="Add: p"]')!.click();
-  expect(action).toHaveBeenCalledWith({ type: 'insert', target: documentModel.root, name: 'p' });
+  expect(contextMenu.querySelector('[aria-label="Add: p"]')).toBeNull();
 
   editor.nodeConfig = new NodeConfiguration([{ node: 'p', name: 'Paragraph' }]);
   breadcrumb.replaceChildren();
+  contextMenu.replaceChildren();
   appendContextActions(breadcrumb, editor, documentModel.root, 'en', action);
+  appendContextActions(contextMenu, editor, documentModel.root, 'en', action, 'menuitem');
   expect(breadcrumb.querySelector('.jigsaw-submenu')).toBeNull();
   expect(breadcrumb.querySelector('[aria-label="Add: Paragraph"]')).not.toBeNull();
+  contextMenu.querySelector<HTMLButtonElement>('[aria-label="Add: Paragraph"]')!.click();
+  expect(action).toHaveBeenCalledWith({ type: 'insert', target: documentModel.root, name: 'p' });
   breadcrumb.remove();
   contextMenu.remove();
+  controls.dispose();
+});
+
+it('omits inline format insertion and removal only from document context menus', () => {
+  const { editor, controls } = setup();
+  const documentModel = new ComplexDocument(parseXMLDocument('<doc><p>A<b>bold</b></p></doc>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element ref="b"/><xs:element ref="a"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="b" type="xs:string"/><xs:element name="a" type="xs:string"/>
+    </xs:schema>`));
+  editor.document = documentModel;
+  editor.nodeConfig = new NodeConfiguration([
+    { node: 'b', name: 'Bold', roles: ['bold'] }, { node: 'a', name: 'Link', roles: ['link'] },
+  ]);
+  const paragraph = documentModel.root.firstElementChild;
+  const bold = paragraph.firstElementChild;
+  editor.getInsertableNames = jest.fn(target => target === paragraph ? ['b', 'a'] : []);
+  const contextMenu = document.createElement('div');
+  const breadcrumb = document.createElement('div');
+  appendContextActions(contextMenu, editor, paragraph, 'en', jest.fn(), 'menuitem');
+  expect(contextMenu.querySelector('[aria-label="Add: Bold"]')).toBeNull();
+  expect(contextMenu.querySelector('[aria-label="Add: Link"]')).not.toBeNull();
+  contextMenu.replaceChildren();
+  appendContextActions(contextMenu, editor, bold, 'en', jest.fn(), 'menuitem');
+  expect(contextMenu.querySelector('[data-context-action="unwrap"]')).toBeNull();
+  appendContextActions(breadcrumb, editor, bold, 'en', jest.fn());
+  expect(breadcrumb.querySelector('[data-context-action="unwrap"]')).not.toBeNull();
   controls.dispose();
 });
 
@@ -1296,6 +1376,7 @@ it('retains a conflicting invalid draft without overwriting an external attribut
 
 it('restores document selection before revalidated context menu actions', () => {
   const { controls, editor, paragraph, host } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document' }, { node: 'p', name: 'p' }]);
   const range = document.createRange();
   range.setStart(paragraph.firstChild!, 1);
   range.setEnd(paragraph.firstChild!, 4);
@@ -1332,7 +1413,8 @@ it('positions grouped context menus inside viewport edges and readjusts on resiz
 });
 
 it('navigates grouped context menus with the keyboard inside a shadow root', () => {
-  const { controls, paragraph, host } = setup();
+  const { controls, editor, paragraph, host } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document' }, { node: 'p', name: 'p' }]);
   const wrapper = document.createElement('div');
   const shadow = wrapper.attachShadow({ mode: 'closed' });
   shadow.append(host);

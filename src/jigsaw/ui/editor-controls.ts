@@ -204,6 +204,19 @@ export class EditorControls {
       case 'save': this.editor.save(); break;
       case 'inline': this.editor.applyInline(action.role); break;
       case 'block': this.editor.convertBlock(action.role, context); break;
+      case 'move': {
+        if (!this.editor.captureSelection()) {
+          const previous = this.lastContentSelection;
+          const target = this.editor.moveBlockTarget(context);
+          if (previous && target?.getComplexNode(previous.selection.id)) {
+            this.savedSelection = previous.selection;
+            this.savedRange = previous.range;
+            this.restoreSelection();
+          }
+        }
+        this.editor.moveBlock(action.direction, context);
+        break;
+      }
       case 'section': {
         const failure = this.editor.editSection(action.action, context);
         if (failure) this.editor.emit('editError', this.label(sectionFailureKey[failure]));
@@ -553,6 +566,67 @@ export class EditorControls {
     popup.setAttribute('role', 'menu');
     popup.setAttribute('aria-label', this.label("documentActions"));
     this.localized.set(popup, () => popup.setAttribute('aria-label', this.label("documentActions")));
+    if (attributePanelTargets(this.editor, model).length) {
+      const group = node('section', undefined, 'jigsaw-context-group');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(model.name, model.namespaceURI));
+      const control = button(this.label('attributes'), () => {
+        this.restoreSelection();
+        this.performContextAction({ type: 'attributes', target: model });
+        this.closePopup();
+      }, true, 'attributes', true);
+      control.setAttribute('role', 'menuitem');
+      control.dataset.contextAction = 'attributes';
+      this.localized.set(control, () => {
+        control.title = this.label('attributes');
+        control.setAttribute('aria-label', control.title);
+        control.querySelector('span')!.textContent = control.title;
+      });
+      group.append(control);
+      popup.append(group);
+    }
+    const section = this.editor.sectionContext(model);
+    const movement = node('section', undefined, 'jigsaw-context-group');
+    movement.setAttribute('role', 'group');
+    const movementLabel = () => section ? this.label('section') :
+      this.editor.nodeConfig.getNodePrettyName(model.name, model.namespaceURI);
+    movement.setAttribute('aria-label', movementLabel());
+    this.localized.set(movement, () => movement.setAttribute('aria-label', movementLabel()));
+    if (section) {
+      for (const action of ['indentSection', 'outdentSection'] as const) {
+        if (this.editor.sectionFailure(action, section)) continue;
+        const control = button(this.label(action), () => {
+          this.restoreSelection();
+          const error = this.editor.editSection(action, section);
+          if (error) this.editor.emit('editError', this.label(sectionFailureKey[error]));
+          this.closePopup();
+        }, true, action, true);
+        control.setAttribute('role', 'menuitem');
+        this.localized.set(control, () => {
+          control.title = this.label(action);
+          control.setAttribute('aria-label', control.title);
+          control.querySelector('span')!.textContent = control.title;
+        });
+        movement.append(control);
+      }
+    }
+    for (const direction of ['up', 'down'] as const) {
+      if (!this.editor.canMoveBlock(direction, model)) continue;
+      const key = direction === 'up' ? 'moveUp' : 'moveDown';
+      const control = button(this.label(key), () => {
+        this.restoreSelection();
+        this.editor.moveBlock(direction, model);
+        this.closePopup();
+      }, true, key, true);
+      control.setAttribute('role', 'menuitem');
+      this.localized.set(control, () => {
+        control.title = this.label(key);
+        control.setAttribute('aria-label', control.title);
+        control.querySelector('span')!.textContent = control.title;
+      });
+      movement.append(control);
+    }
+    if (movement.childElementCount) popup.append(movement);
     const inline = getComputedStyle(mapped).display.startsWith('inline') ||
       (model.parentNode?.mixed && !this.editor.isBlockContainer(model.parentNode));
     const tableMapping = this.editor.nodeConfig.getTableMapping();
@@ -641,41 +715,12 @@ export class EditorControls {
       }
       popup.append(group);
     }
-    const section = this.editor.sectionContext(model);
-    if (section) {
-      const group = node('section', undefined, 'jigsaw-context-group');
-      group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', this.label('section'));
-      this.localized.set(group, () => group.setAttribute('aria-label', this.label('section')));
-      for (const action of ['indentSection', 'outdentSection'] as const) {
-        const failure = this.editor.sectionFailure(action, section);
-        const control = button(this.label(action), () => {
-          this.restoreSelection();
-          const error = this.editor.editSection(action, section);
-          if (error) this.editor.emit('editError', this.label(sectionFailureKey[error]));
-          this.closePopup();
-        }, true);
-        control.setAttribute('role', 'menuitem');
-        control.disabled = !!failure;
-        const help = menuActionHelp(control, true, () => this.positionPopup());
-        const refresh = () => {
-          control.textContent = this.label(action);
-          control.title = failure ? this.label(sectionFailureKey[failure]) : this.label(action);
-          help.update(this.localization.text('helpForName', { name: this.label(action) }),
-            failure ? this.label(sectionFailureKey[failure]) : null);
-        };
-        this.localized.set(control, refresh);
-        refresh();
-        group.append(help.row);
-      }
-      popup.append(group);
-    }
     const targets = [model, model.parentNode, ...(inline ? [model.parentNode?.parentNode] : [])];
     for (const item of targets.filter((value): value is ComplexNode => !!value)) {
       const group = node('section', undefined, 'jigsaw-context-group');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', this.editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI));
-      this.contextActions(group, item, () => this.closePopup(), 'menuitem', item === model);
+      this.contextActions(group, item, () => this.closePopup(), 'menuitem', false);
       if (group.querySelector('button')) popup.append(group);
     }
     if (!popup.childElementCount) return false;

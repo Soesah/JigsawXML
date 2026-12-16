@@ -134,8 +134,9 @@ formats. A selection wholly inside the requested format removes it, including
 across adjacent inline wrappers; other selections apply the format without
 redundant wrappers where the schema permits. With a collapsed caret inside an
 active inline format, its toolbar button removes the whole matching wrapper.
-Inline context and breadcrumb menus offer Remove rather than Delete, preserving
-text and nested markup. Removal is refused if the wrapper has attributes or XML
+Breadcrumb menus offer Remove rather than Delete for inline formats, preserving
+text and nested markup. Inline formatting actions are omitted from the context
+menu; use the toolbar or shortcuts instead. Removal is refused if the wrapper has attributes or XML
 metadata, or if the resulting document violates the schema. Typing and plain-text paste across
 inline nodes use their shared editable block. Unsafe selections and unwrapping
 elements with attributes are rejected rather than losing XML. Selections across
@@ -293,14 +294,17 @@ Moves preserve the section subtree and selection, validate the resulting
 document and are one undoable operation. The article schema accepts nested
 sections only after all body blocks; the recipe has no section roles.
 
-The context menu offers **Move block up** and **Move block down** for block
+The toolbar and context menu offer **Move block up** and **Move block down** for block
 elements. Moves swap adjacent sibling blocks only after validating the whole
 document and configured values, retaining node content and selection in one
-undoable operation. The commands are disabled at a boundary, when schema order
+undoable operation. The toolbar commands are disabled at a boundary, when schema order
 forbids the move, or when intervening comments, processing instructions,
 significant text or preserved whitespace make the move ambiguous. Mixed
 containers must qualify for the `blockContainer` behavior described below.
 Table structure uses the table-specific commands instead.
+In the context menu, Attributes appears first when available, followed by
+applicable indent, outdent and block-move commands; unavailable commands are
+omitted. The toolbar retains disabled controls with explanations.
 
 ## Editing
 

@@ -4,6 +4,7 @@ import { button, helpToggle, menuActionHelp, node, positionMenu, submenu } from 
 import { attributePanelTargets } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
 import { TableAction } from '../document/table-edit';
+import { inlineRoles } from '../node-config/node-configuration';
 import { tableFailureKey } from './editor-toolbar';
 
 export type ContextAction =
@@ -34,18 +35,14 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     if (role) control.setAttribute('role', role);
     destination.append(control);
   };
+  if (includeAttributes && !editor.isLinkNode(target) && !editor.isImageNode(target) &&
+      attributePanelTargets(editor, target).length) {
+    add(() => label("attributes"), { type: 'attributes', target });
+  }
   if (editor.isLinkNode(target)) {
     add(() => label("editLink"), { type: 'link', target });
   } else if (editor.isImageNode(target)) {
     add(() => label("editImage"), { type: 'attributes', target });
-  } else if (includeAttributes && attributePanelTargets(editor, target).length) {
-    add(() => label("attributes"), { type: 'attributes', target });
-  }
-  if (role && editor.moveBlockTarget(target) === target) {
-    for (const direction of ['up', 'down'] as const) {
-      add(() => label(direction === 'up' ? 'moveUp' : 'moveDown'),
-        { type: 'move', target, direction }, !editor.canMoveBlock(direction, target));
-    }
   }
   const definitions = editor.document.schema.childElements(target.schema);
   const insertable = editor.getInsertableNames(target).map(name => {
@@ -55,6 +52,11 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   });
   let more: ReturnType<typeof submenu> | undefined;
   for (const { name, namespaceURI, configured } of insertable) {
+    if (role && !configured) continue;
+    if (role && inlineRoles.some(inlineRole => {
+      const mapping = editor.nodeConfig.getMapping(inlineRole);
+      return mapping?.name === name && mapping.namespaceURI === namespaceURI;
+    })) continue;
     if (!role && !configured && !more) {
       more = submenu(label('more'));
       bind?.(more.trigger, () => {
@@ -69,7 +71,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   }
   if (more) container.append(more.container);
   if (editor.isInlineNode(target)) {
-    add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'unwrap', target });
+    if (!role) add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'unwrap', target });
   } else if (editor.canRemoveNode(target)) {
     add(() => `${label("delete")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target });
   }

@@ -394,11 +394,33 @@ for (const processor of ['fallback', 'native'] as const) {
     await paragraph.click({ button: 'right' });
     const context = page.getByRole('menu', { name: 'Document actions' });
     await expect(context.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
-    await expect(context.getByRole('menuitem', { name: 'Add: note', exact: true })).toHaveCount(1);
+    await expect(context.getByRole('menuitem', { name: 'Add: note', exact: true })).toHaveCount(0);
+    await expect(context.getByRole('menuitem', { name: 'Add: Paragraph', exact: true })).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    const bold = page.locator('.jigsaw-content .section strong').first();
+    await bold.click({ button: 'right' });
+    await expect(context.getByRole('menuitem', { name: 'Add: Bold', exact: true })).toHaveCount(0);
+    await expect(context.getByRole('menuitem', { name: 'Remove: Bold', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await bold.evaluate(element => {
+      (element.closest('[contenteditable="true"]') as HTMLElement).focus();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await page.keyboard.press('Control+b');
+    const unwrapped = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+    expect(unwrapped).not.toContain('<b>dry</b>');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toContain('<b>dry</b>');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(unwrapped);
     await expect(page.locator('#demo-error')).toBeEmpty();
   });
 
-  test(`DITA moves a block using its context menu with ${processor} XSLT`, async ({ page }) => {
+  test(`DITA moves a block using context menu and toolbar with ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
       if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
@@ -414,12 +436,11 @@ for (const processor of ['fallback', 'native'] as const) {
     await paragraph.click();
     await paragraph.click({ button: 'right' });
     const menu = page.getByRole('menu', { name: 'Document actions' });
-    const group = menu.getByRole('group', { name: 'Paragraph', exact: true });
-    const items = group.getByRole('menuitem');
+    const items = menu.getByRole('menuitem');
     const labels = await items.allTextContents();
-    expect(labels).toContain('Attributes');
+    expect(labels[0]).toBe('Attributes');
     expect(labels.indexOf('Move block up')).toBeGreaterThan(labels.indexOf('Attributes'));
-    await group.getByRole('menuitem', { name: 'Move block down', exact: true }).click();
+    await menu.getByRole('menuitem', { name: 'Move block down', exact: true }).click();
     const after = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
     const order = await editor.evaluate(element => {
       const xml = new DOMParser().parseFromString((element as JigsawXML).getCurrentXML(), 'application/xml');
@@ -431,6 +452,35 @@ for (const processor of ['fallback', 'native'] as const) {
     expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
     expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
+    await paragraph.evaluate(element => {
+      (element as HTMLElement).focus();
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 2);
+      range.collapse(true);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await page.keyboard.press('Alt+F10');
+    const toolbar = page.getByRole('navigation', { name: 'Editor tools' });
+    const up = toolbar.getByRole('button', { name: 'Move block up', exact: true });
+    const down = toolbar.getByRole('button', { name: 'Move block down', exact: true });
+    await expect(up).toBeEnabled();
+    await expect(down).toBeEnabled();
+    expect(await up.evaluate(element => Array.from(element.parentElement!.children).map(child =>
+      (child as HTMLElement).dataset.sectionAction ?? (child as HTMLElement).dataset.moveBlock)))
+      .toEqual(['indentSection', 'outdentSection', 'up', 'down']);
+    await up.focus();
+    await page.keyboard.press('Enter');
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+    await expect(paragraph).toBeFocused();
+    expect(await page.evaluate(() => document.getSelection()?.anchorOffset)).toBe(2);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(before);
   });
 
   test(`DITA mixed text fallback updates nested placeholders with ${processor} XSLT`, async ({ page }) => {
@@ -1739,13 +1789,8 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(page.getByRole('button', { name: 'Outdent section', exact: true })).toBeDisabled();
     await heading.click({ button: 'right' });
     const sectionMenu = page.getByRole('menu', { name: 'Document actions' });
-    const sectionHelp = sectionMenu.getByRole('menuitem', { name: 'Help for Indent section' });
-    const sectionReason = sectionHelp.locator('..').getByText('Indent under the preceding section', { exact: false });
-    await expect(sectionReason).toBeHidden();
-    await sectionHelp.focus();
-    await page.keyboard.press('Enter');
-    await expect(sectionHelp).toHaveAttribute('aria-expanded', 'true');
-    await expect(sectionReason).toBeVisible();
+    await expect(sectionMenu.getByRole('menuitem', { name: 'Indent section', exact: true })).toHaveCount(0);
+    await expect(sectionMenu.getByRole('menuitem', { name: 'Outdent section', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.locator('jigsaw-xml').evaluate(element => element.setAttribute('locale', 'nl'));
     await expect(page.getByRole('button', { name: 'Sectie inspringen', exact: true })).toBeDisabled();
