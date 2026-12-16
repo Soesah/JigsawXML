@@ -7,6 +7,7 @@ import { EditorToolbar } from './editor-toolbar';
 import { version } from '../../../package.json';
 import { attributeFields, attributeSignature } from '../document/attribute-edit';
 import { menuActionHelp } from './control-dom';
+import { appendContextActions } from './editor-breadcrumbs';
 
 jest.mock('../assets/front-crafter.svg', () => 'logo.svg');
 
@@ -975,9 +976,13 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   controls.setContext(documentModel.root.firstElementChild);
   const menu = host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!;
   expect(menu.hidden).toBe(false);
-  const add = menu.querySelector<HTMLButtonElement>('button')!;
+  const more = menu.querySelector<HTMLButtonElement>('.jigsaw-submenu-trigger')!;
+  const add = menu.querySelector<HTMLButtonElement>('.jigsaw-submenu-panel button')!;
+  expect(more.textContent).toBe('More');
   expect(add.textContent).toBe('p (Document)');
   menu.querySelector('summary')!.click();
+  more.click();
+  expect(more.getAttribute('aria-expanded')).toBe('true');
   add.click();
   expect(menu.open).toBe(false);
   expect(editor.insertChild).toHaveBeenCalledWith(documentModel.root, 'p');
@@ -985,6 +990,37 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   controls.update();
   expect(menu.hidden).toBe(true);
   expect(menu.querySelector('button')).toBeNull();
+  controls.dispose();
+});
+
+it('groups only unconfigured breadcrumb insertions and leaves context menus flat', () => {
+  const { controls, editor, documentModel } = setup();
+  const breadcrumb = document.createElement('div');
+  const contextMenu = document.createElement('div');
+  document.body.append(breadcrumb, contextMenu);
+  const action = jest.fn();
+  appendContextActions(breadcrumb, editor, documentModel.root, 'nl', action);
+  const trigger = breadcrumb.querySelector<HTMLButtonElement>('.jigsaw-submenu-trigger')!;
+  const panel = breadcrumb.querySelector<HTMLElement>('.jigsaw-submenu-panel')!;
+  expect(trigger.getAttribute('aria-label')).toBe('Meer');
+  trigger.click();
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  expect(panel.querySelector('button')!.getAttribute('aria-label')).toBe('Voeg toe: p');
+  panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(panel.hidden).toBe(true);
+  expect(document.activeElement).toBe(trigger);
+  appendContextActions(contextMenu, editor, documentModel.root, 'en', action, 'menuitem');
+  expect(contextMenu.querySelector('.jigsaw-submenu')).toBeNull();
+  contextMenu.querySelector<HTMLButtonElement>('[aria-label="Add: p"]')!.click();
+  expect(action).toHaveBeenCalledWith({ type: 'insert', target: documentModel.root, name: 'p' });
+
+  editor.nodeConfig = new NodeConfiguration([{ node: 'p', name: 'Paragraph' }]);
+  breadcrumb.replaceChildren();
+  appendContextActions(breadcrumb, editor, documentModel.root, 'en', action);
+  expect(breadcrumb.querySelector('.jigsaw-submenu')).toBeNull();
+  expect(breadcrumb.querySelector('[aria-label="Add: Paragraph"]')).not.toBeNull();
+  breadcrumb.remove();
+  contextMenu.remove();
   controls.dispose();
 });
 

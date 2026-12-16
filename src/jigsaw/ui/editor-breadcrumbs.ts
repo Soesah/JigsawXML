@@ -1,6 +1,6 @@
 import { BlockMoveDirection, JigsawEditor } from '../jigsaw-editor';
 import { ComplexNode } from '../document/elements/complex-node';
-import { button, helpToggle, menuActionHelp, node, positionMenu } from './control-dom';
+import { button, helpToggle, menuActionHelp, node, positionMenu, submenu } from './control-dom';
 import { attributePanelTargets } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
 import { TableAction } from '../document/table-edit';
@@ -18,7 +18,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   bind?: (element: HTMLElement, refresh: () => void) => void): void {
   const localization = new Localization(); localization.locale = locale;
   const label = translate ?? ((key: TranslationKey) => localization.text(key));
-  const add = (text: () => string, action: ContextAction, disabled = false) => {
+  const add = (text: () => string, action: ContextAction, disabled = false, destination = container) => {
     const icon = action.type === 'insert' ? 'add' : action.type === 'unwrap' ? 'delete' :
       action.type === 'move' ? action.direction === 'up' ? 'moveUp' : 'moveDown' : action.type;
     const control = button(text(), () => onAction(action), true, icon, true);
@@ -32,7 +32,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     });
     control.dataset.contextAction = action.type;
     if (role) control.setAttribute('role', role);
-    container.append(control);
+    destination.append(control);
   };
   if (editor.isLinkNode(target)) {
     add(() => label("editLink"), { type: 'link', target });
@@ -47,9 +47,27 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
         { type: 'move', target, direction }, !editor.canMoveBlock(direction, target));
     }
   }
-  for (const name of editor.getInsertableNames(target)) {
-    add(() => `${label("add")} ${editor.nodeConfig.getNodePrettyName(name)}`, { type: 'insert', target, name });
+  const definitions = editor.document.schema.childElements(target.schema);
+  const insertable = editor.getInsertableNames(target).map(name => {
+    const definition = definitions.find(child => child.name === name)!;
+    return { name, namespaceURI: definition.namespaceURI,
+      configured: editor.nodeConfig.hasNodeConfiguration(name, definition.namespaceURI) };
+  });
+  let more: ReturnType<typeof submenu> | undefined;
+  for (const { name, namespaceURI, configured } of insertable) {
+    if (!role && !configured && !more) {
+      more = submenu(label('more'));
+      bind?.(more.trigger, () => {
+        more!.trigger.textContent = label('more');
+        more!.trigger.title = label('more');
+        more!.trigger.setAttribute('aria-label', label('more'));
+        more!.panel.setAttribute('aria-label', label('more'));
+      });
+    }
+    add(() => `${label("add")} ${editor.nodeConfig.getNodePrettyName(name, namespaceURI)}`,
+      { type: 'insert', target, name }, false, !role && !configured ? more!.panel : container);
   }
+  if (more) container.append(more.container);
   if (editor.isInlineNode(target)) {
     add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'unwrap', target });
   } else if (editor.canRemoveNode(target)) {
@@ -177,7 +195,11 @@ export class EditorBreadcrumbs extends HTMLElement {
           actions.style.width = '';
           actions.style.width = `${actions.getBoundingClientRect().width}px`;
           positionMenu(details);
-        } else actions.style.width = '';
+        } else {
+          actions.style.width = '';
+          actions.querySelectorAll<HTMLElement>('.jigsaw-submenu-panel').forEach(panel => { panel.hidden = true; });
+          actions.querySelectorAll<HTMLElement>('.jigsaw-submenu-trigger').forEach(trigger => trigger.setAttribute('aria-expanded', 'false'));
+        }
       });
       this.path.append(details);
     });

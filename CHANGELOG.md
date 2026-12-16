@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Group unconfigured, schema-valid insertions under More in Insert and breadcrumb menus.
 - Added schema-checked block movement in the context menu with undo and selection preservation.
 - Added schema-checked preferred first/last insertion positions per parent and child.
 - Retain the original empty paragraph when Enter creates a following section.

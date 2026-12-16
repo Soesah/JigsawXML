@@ -148,7 +148,13 @@ export class EditorToolbar extends HTMLElement {
     summary.setAttribute('aria-label', label);
     summary.addEventListener('mousedown', (event) => event.preventDefault());
     menu.append(summary, node('div', undefined, 'jigsaw-menu-actions'));
-    menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); });
+    menu.addEventListener('toggle', () => {
+      if (menu.open) positionMenu(menu);
+      else {
+        menu.querySelectorAll<HTMLElement>('.jigsaw-submenu-panel').forEach(panel => { panel.hidden = true; });
+        menu.querySelectorAll<HTMLElement>('.jigsaw-submenu-trigger').forEach(trigger => trigger.setAttribute('aria-expanded', 'false'));
+      }
+    });
     menu.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && menu.open) {
         event.preventDefault(); event.stopPropagation();
@@ -282,17 +288,31 @@ export class EditorToolbar extends HTMLElement {
     const insert = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="insert"]');
     const insertActions = insert?.querySelector<HTMLElement>('.jigsaw-menu-actions');
     if (insert && insertActions) {
-      const entries = targets.flatMap((target) =>
-        editor.getInsertableNames(target).map((name) => ({ target, name })));
-      const signature = JSON.stringify(entries.map(({ target, name }) => [target.uuid, name]));
+      const entries = targets.flatMap((target) => {
+        const definitions = editor.document.schema.childElements(target.schema);
+        return editor.getInsertableNames(target).map((name) => {
+          const definition = definitions.find(child => child.name === name)!;
+          return { target, name, namespaceURI: definition.namespaceURI,
+            configured: editor.nodeConfig.hasNodeConfiguration(name, definition.namespaceURI) };
+        });
+      });
+      const signature = JSON.stringify(entries.map(({ target, name, namespaceURI, configured }) =>
+        [target.uuid, name, namespaceURI, configured]));
       if (insertActions.dataset.entries !== signature) {
-        insertActions.replaceChildren(...entries.map(({ target, name }) => {
-          const label = `${editor.nodeConfig.getNodePrettyName(name)} (${editor.nodeConfig.getNodePrettyName(target.name)})`;
+        const make = ({ target, name, namespaceURI }: typeof entries[number]) => {
+          const label = `${editor.nodeConfig.getNodePrettyName(name, namespaceURI)} (${editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI)})`;
           return button(label, () => {
             insert.open = false;
             this.action({ type: 'insert', target, name });
           }, true, 'add', true);
-        }));
+        };
+        const common = entries.filter(entry => entry.configured).map(make);
+        const other = entries.filter(entry => !entry.configured);
+        if (other.length) {
+          const more = submenu(this.label('more'));
+          more.panel.append(...other.map(make));
+          insertActions.replaceChildren(...common, more.container);
+        } else insertActions.replaceChildren(...common);
         insertActions.dataset.entries = signature;
       }
       insert.hidden = !entries.length;

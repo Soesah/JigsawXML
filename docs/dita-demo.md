@@ -56,6 +56,8 @@ or other non-block content retain mixed-content behavior. This does not change
 the DITA schema or imply support for all mixed DITA elements. Enter in a final
 empty paragraph can create a following section containing a new empty paragraph,
 which receives focus. The demo also prefers inserting a section title first.
+Configured DITA elements appear directly in Insert and breadcrumb menus;
+other schema-valid insertion choices are available under More.
 The unmodified OASIS
 schema and its relative dependencies are stored under
 `demo/dita/oasis-dita-1.3/base/xsd/`.

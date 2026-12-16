@@ -25,6 +25,13 @@ Configured element help appears in the element's context and breadcrumb menus;
 configured attribute help appears in its choice menu or its right-click/Shift+F10
 context menu. Menu help expands in place, without changing the XML. Empty or
 unconfigured help is not shown. Help text is displayed as text, not HTML.
+
+The toolbar Insert and breadcrumb menus show schema-valid configured nodes
+directly and place schema-valid nodes without a matching configuration entry in
+**More**. With no node entries, valid insertion choices remain available in
+More. The right-click context menu keeps its insertion choices flat. Grouping
+uses the element's expanded name, including wildcard namespace entries, and
+does not change insertion eligibility or XML validation.
 Use an attribute's local name and optional `namespaceURI` to distinguish
 namespaced attributes, and optionally set the node's `namespaceURI` to target
 a namespaced element. Unconfigured attributes retain their XML names.

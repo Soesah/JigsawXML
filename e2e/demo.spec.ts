@@ -333,6 +333,71 @@ for (const processor of ['fallback', 'native'] as const) {
     expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
   });
 
+  test(`DITA Insert and breadcrumb menus keep unconfigured choices in More with ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/dita/dita-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await expect(page.locator('.jigsaw-content h1')).toHaveText('Caring for houseplants');
+    const editor = page.locator('jigsaw-xml');
+    const before = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+    const paragraph = page.locator('.jigsaw-content .section').first().locator(':scope > p').first();
+    await paragraph.click();
+    const insert = page.locator('details[data-action="insert"]');
+    await insert.locator('summary').click();
+    await expect(insert.getByRole('button', { name: 'Paragraph (Section)', exact: true })).toBeVisible();
+    const more = insert.getByRole('button', { name: 'More', exact: true });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    const group = insert.getByRole('group', { name: 'More' });
+    const bounds = await group.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(360);
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await insert.evaluate(element => element.setAttribute('dir', 'rtl'));
+    await page.keyboard.press('ArrowLeft');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    const rtlBounds = await group.boundingBox();
+    expect(rtlBounds).not.toBeNull();
+    expect(rtlBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(rtlBounds!.x + rtlBounds!.width).toBeLessThanOrEqual(360);
+    await insert.evaluate(element => { (element as HTMLDetailsElement).open = false; });
+    await expect(insert.locator('.jigsaw-submenu-trigger')).toHaveAttribute('aria-expanded', 'false');
+    await insert.locator('summary').click();
+    await expect(group).toBeHidden();
+    await more.click();
+    await group.getByRole('button', { name: 'note (Section)', exact: true }).click();
+    const after = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+    expect(after).toContain('<note');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(after);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await paragraph.click();
+    const breadcrumb = page.locator('.jigsaw-breadcrumbs details').filter({ has: page.locator('summary', { hasText: 'Section' }) });
+    await breadcrumb.locator('summary').click();
+    await breadcrumb.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(breadcrumb.getByRole('group', { name: 'More' }).getByRole('button', { name: 'Add: note', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await paragraph.click({ button: 'right' });
+    const context = page.getByRole('menu', { name: 'Document actions' });
+    await expect(context.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
+    await expect(context.getByRole('menuitem', { name: 'Add: note', exact: true })).toHaveCount(1);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+  });
+
   test(`DITA moves a block using its context menu with ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

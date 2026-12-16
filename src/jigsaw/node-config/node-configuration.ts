@@ -324,6 +324,10 @@ export class NodeConfiguration {
     return this.config.filter(entry => entry.insertTemplate !== undefined);
   }
 
+  public hasNodeConfiguration(name: string, namespaceURI: string | null): boolean {
+    return this.matchingNodes(name, namespaceURI).length > 0;
+  }
+
   public hasNodePlaceholder(name: string, namespaceURI: string | null): boolean {
     return this.matchingNodes(name, namespaceURI).some(entry => entry.placeholder !== undefined);
   }

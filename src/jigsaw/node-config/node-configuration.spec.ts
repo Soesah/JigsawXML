@@ -28,6 +28,17 @@ describe('editor configuration', () => {
       .getNodePlaceholder('name', null, 'en')).toBeUndefined();
   });
 
+  it('distinguishes namespace-specific and wildcard node configuration', () => {
+    const config = new NodeConfiguration([
+      { node: 'p', name: 'Paragraph', namespaceURI: 'urn:one' },
+      { node: 'title', name: 'Title' },
+    ]);
+    expect(config.hasNodeConfiguration('p', 'urn:one')).toBe(true);
+    expect(config.hasNodeConfiguration('p', 'urn:two')).toBe(false);
+    expect(config.hasNodeConfiguration('title', 'urn:two')).toBe(true);
+    expect(config.hasNodeConfiguration('other', null)).toBe(false);
+  });
+
   it.each(['', {}, [], null, 2, { en: '' }, { 'not_a_locale': 'Text' }, { en: 'A', EN: 'B' }])(
     'rejects malformed placeholders', placeholder => {
       expect(() => new NodeConfiguration([{ node: 'name', name: 'Name', placeholder }])).toThrow(/placeholder/i);
