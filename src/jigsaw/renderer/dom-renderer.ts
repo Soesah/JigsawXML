@@ -5,6 +5,7 @@ import { AttributeField, attributeFields } from '../document/attribute-edit';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { NodeConfiguration } from '../node-config/node-configuration';
 import { directAttribute, DirectAttributeHandlers } from '../ui/direct-attribute';
+import { approvePresentationWrapper, isPresentationWrapper, presentationParts } from '../util/presentation-wrapper';
 
 export interface DOMRendererHandlers {
   keydown: (event: KeyboardEvent) => void;
@@ -28,6 +29,7 @@ export class DOMRenderer {
     const counts = new Map<string, number>();
     const attributeCounts = new Map<string, number>();
     const occurrences = new Map<string, number>();
+    const wrappers = new Set<Element>();
     const owner = (node: Element): ComplexNode | null => {
       if (node.hasAttribute('data-jigsaw-auto-owner')) {
         return this.model.root.getComplexNode(node.getAttribute('data-jigsaw-auto-owner') ?? '') ?? null;
@@ -62,10 +64,11 @@ export class DOMRenderer {
         else element.setAttribute(attr.name, attr.value);
       }
       const id = this.nodeId(node);
+      if (wrappers.has(node)) approvePresentationWrapper(element);
       let placeholderNode: ComplexNode | undefined;
       if (id) {
         element.setAttribute('data-editor-node-id', id);
-        const editable = counts.get(id) === 1 && this.isContentEditable(id, node);
+        const editable = counts.get(id) === 1 && this.isContentEditable(id, node, counts, wrappers);
         element.setAttribute('contenteditable', String(editable));
         if (editable) {
           const model = this.model.root.getComplexNode(id);
@@ -150,20 +153,35 @@ export class DOMRenderer {
     return instructions.length === 1 ? instructions[0].textContent || null : null;
   }
 
-  private isContentEditable(id: string, element: Element): boolean {
+  private isContentEditable(id: string, element: Element, counts: Map<string, number>, wrappers: Set<Element>): boolean {
     const model = this.model.root.getComplexNode(id);
     if (!model || (!model.mixed && model.schema.valueType !== SchemaType.String)) return false;
+    const candidates = new Set<Element>();
     const matches = (current: ComplexNode, rendered: Element): boolean => {
       if (!current.supportsDOMTextEditing) return false;
-      const modelElements = current.childNodes.filter(isElement);
-      const renderedElements = Array.from(rendered.children);
-      if (modelElements.length !== renderedElements.length) return false;
-      if (renderedElements.some((child, index) =>
-        this.nodeId(child) !== modelElements[index].uuid || !matches(modelElements[index], child))) return false;
-      const text = (node: ComplexNode): string => node.childNodes.map((child) =>
-        isText(child) ? child.value : isElement(child) ? text(child) : '').join('');
-      return rendered.textContent === text(current);
+      const expected: Array<string | ComplexNode> = [];
+      for (const child of current.childNodes) {
+        if (isText(child)) {
+          if (!child.value) continue;
+          const last = expected.length - 1;
+          if (typeof expected[last] === 'string') expected[last] += child.value;
+          else expected.push(child.value);
+        } else if (isElement(child)) expected.push(child);
+      }
+      const actual = presentationParts(rendered, child => this.nodeId(child), child => {
+        if (!isPresentationWrapper(child)) return false;
+        candidates.add(child);
+        return true;
+      }, false);
+      return !!actual && expected.length === actual.length && expected.every((part, index) => {
+        const output = actual[index];
+        return typeof part === 'string' ? part === output :
+          output instanceof Element && this.nodeId(output) === part.uuid &&
+          counts.get(part.uuid) === 1 && matches(part, output);
+      });
     };
-    return matches(model, element);
+    if (!matches(model, element)) return false;
+    candidates.forEach(wrapper => wrappers.add(wrapper));
+    return true;
   }
 }

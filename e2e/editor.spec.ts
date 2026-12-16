@@ -99,6 +99,74 @@ for (const processor of ['fallback', 'native'] as const) {
         'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     });
 
+    test('edits and formats text through safe presentation wrappers', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="p"><xs:complexType mixed="true"><xs:sequence>
+          <xs:element ref="b" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="b" type="xs:string"/>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="doc"><main><xsl:apply-templates/></main></xsl:template>
+        <xsl:template match="p"><p><xsl:for-each select="node()"><xsl:choose>
+          <xsl:when test="self::b"><span class="wrapper"><xsl:apply-templates select="."/></span></xsl:when>
+          <xsl:otherwise><xsl:apply-templates select="."/></xsl:otherwise>
+        </xsl:choose></xsl:for-each></p></xsl:template>
+        <xsl:template match="b"><strong><xsl:apply-templates/></strong></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { schema, stylesheet, xml: '<doc><p>Hello <b>world</b></p></doc>',
+        config: { nodes: [{ node: 'b', name: 'Bold', roles: ['bold'] }] } });
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+      await expect(paragraph.locator('.wrapper strong')).toHaveText('world');
+      await selectText(paragraph, 5, 5);
+      await page.keyboard.type('!');
+      expect(await save(page)).toContain('<p>Hello! <b>world</b></p>');
+      await selectText(paragraph, 0, 5);
+      await page.keyboard.press('ControlOrMeta+b');
+      expect(await save(page)).toContain('<p><b>Hello</b>! <b>world</b></p>');
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await save(page)).toContain('<p>Hello! <b>world</b></p>');
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect(await save(page)).toContain('<p><b>Hello</b>! <b>world</b></p>');
+      await selectText(paragraph, 2, 2);
+      await page.keyboard.press('ControlOrMeta+b');
+      await page.keyboard.type('X');
+      expect(await save(page)).toContain('<p>HeXllo! <b>world</b></p>');
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await save(page)).toContain('<p>Hello! <b>world</b></p>');
+    });
+
+    test('edits text in an unused optional wildcard without accepting wildcard elements', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="foreign"/></xs:sequence></xs:complexType></xs:element>
+        <xs:element name="foreign"><xs:complexType mixed="true"><xs:sequence>
+          <xs:any processContents="skip" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="doc"><div><xsl:apply-templates/></div></xsl:template>
+        <xsl:template match="foreign"><p><xsl:apply-templates/></p></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { schema, stylesheet, config: { nodes: [] }, xml: '<doc><foreign>Text</foreign></doc>' });
+      const text = page.locator('.jigsaw-content p[contenteditable="true"]');
+      await selectText(text, 4, 4);
+      await page.keyboard.type('!');
+      expect(await save(page)).toContain('<foreign>Text!</foreign>');
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await save(page)).toContain('<foreign>Text</foreign>');
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect(await save(page)).toContain('<foreign>Text!</foreign>');
+      const result = await page.evaluate(async ({ schema, stylesheet }) => ({
+        outcome: await window.harness.mount({ schema, stylesheet, config: { nodes: [] }, xml: '<doc><foreign><x/></foreign></doc>' }),
+        errors: window.harness.errors,
+      }), { schema, stylesheet });
+      expect(result.outcome).toBe('error');
+      expect(result.errors.some(error => /wildcard/i.test(error.message))).toBe(true);
+    });
+
     test('pastes nested lists when the schema supports them', async ({ localPage: page }) => {
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
         <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">

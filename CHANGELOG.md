@@ -6,6 +6,9 @@ Dates are commit dates, not release dates.
 
 ## Unreleased
 
+- Supported safe HTML presentation wrappers inside mapped editing surfaces and
+  optional `processContents="skip"` wildcards when no wildcard element is present.
+
 - Moved the editor guide into focused documentation and added npm installation instructions.
 
 - Updated the DITA topic demo to use the official OASIS 1.3 Base grammar, adding named model groups, limited group redefinition, optional attribute defaults, XML name types and ID uniqueness checks; wildcard content remains unsupported.

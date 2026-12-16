@@ -1,5 +1,6 @@
 import { HTTPService } from './services/http.service';
-import { readTextSelection } from './util/text-selection';
+import { readTextSelection, restoreTextSelection } from './util/text-selection';
+import { isApprovedPresentationWrapper, presentationParts } from './util/presentation-wrapper';
 import { EventEmitter } from './core/event-emitter';
 import { EDITOR_NAMESPACE } from './core/info';
 import { ComplexDocument } from './document/complex-document';
@@ -149,6 +150,7 @@ export class JigsawEditor extends EventEmitter {
   private undoStack: EditorSnapshot[] = [];
   private redoStack: EditorSnapshot[] = [];
   private pendingInput: EditorSnapshot | null = null;
+  private expectedWrapperInput: { element: HTMLElement; text: string } | null = null;
   private rejectedCrossBlockInput: EditorSnapshot | null = null;
   private inputTarget: HTMLElement | null = null;
   private composing = false;
@@ -362,6 +364,27 @@ export class JigsawEditor extends EventEmitter {
 
   private commitInput(el: HTMLElement, inputType: string): void {
     this.hookFailure = false;
+    const expectedInput = this.expectedWrapperInput;
+    this.expectedWrapperInput = null;
+    if (expectedInput?.element === el && inputType === 'insertText') {
+      const actual = el.textContent ?? '';
+      const expected = expectedInput.text;
+      // Browsers may replace unchanged spaces with NBSP around nested inline elements.
+      if (actual !== expected && actual.length === expected.length &&
+          actual.split('').every((character, index) => character === expected[index] ||
+            (character === '\u00a0' && expected[index] === ' '))) {
+        const selection = readTextSelection(el);
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let offset = 0;
+        while (walker.nextNode()) {
+          const text = walker.currentNode as Text;
+          const value = expected.slice(offset, offset + text.length);
+          if (text.data !== value) text.data = value;
+          offset += text.length;
+        }
+        if (selection) restoreTextSelection(el, selection.offset, selection.selectionEnd);
+      }
+    }
     const id = el.getAttribute('data-editor-node-id');
     if (!id) return;
     const node = this.document.getComplexNode(id);
@@ -386,25 +409,31 @@ export class JigsawEditor extends EventEmitter {
       let elementIndex = 0;
       let text = '';
       const flush = () => { if (text) children.push(text); text = ''; };
-      for (const child of Array.from(dom.childNodes)) {
-        if (child.nodeType === Node.TEXT_NODE) {
-          text += child.textContent ?? '';
-        } else if (child instanceof Element && child.tagName === 'BR' && !child.hasAttributes() &&
-            (dom.childNodes.length === 1 || (child === dom.lastChild &&
-              ['insertText', 'insertReplacementText', 'insertCompositionText', 'insertFromPaste'].includes(inputType)))) {
-          continue;
-        } else if (child instanceof Element) {
-          const index = elements.findIndex((element, i) =>
-            i >= elementIndex && child.getAttribute('data-editor-node-id') === element.uuid,
-          );
-          if (index < 0) return false;
-          flush();
-          const element = elements[index];
-          elementIndex = index + 1;
-          if (!collect(element, child)) return false;
-          children.push(element);
-        } else return false;
-      }
+      const readChildren = (container: Element): boolean => {
+        for (const child of Array.from(container.childNodes)) {
+          if (child.nodeType === Node.TEXT_NODE) {
+            text += child.textContent ?? '';
+          } else if (child instanceof Element && child.tagName === 'BR' && !child.hasAttributes() &&
+              (container.childNodes.length === 1 || (child === container.lastChild &&
+                ['insertText', 'insertReplacementText', 'insertCompositionText', 'insertFromPaste'].includes(inputType)))) {
+            continue;
+          } else if (child instanceof Element && isApprovedPresentationWrapper(child)) {
+            if (!readChildren(child)) return false;
+          } else if (child instanceof Element) {
+            const index = elements.findIndex((element, i) =>
+              i >= elementIndex && child.getAttribute('data-editor-node-id') === element.uuid,
+            );
+            if (index < 0) return false;
+            flush();
+            const element = elements[index];
+            elementIndex = index + 1;
+            if (!collect(element, child)) return false;
+            children.push(element);
+          } else return false;
+        }
+        return true;
+      };
+      if (!readChildren(dom)) return false;
       flush();
       const remaining = children.filter((child): child is ComplexNode => child instanceof ComplexNode);
       if (elements.some((child) => !remaining.includes(child) && child.hasXMLMetadata)) return false;
@@ -490,6 +519,7 @@ export class JigsawEditor extends EventEmitter {
     evt.stopPropagation();
     this.hookFailure = false;
     this.inputTarget = null;
+    this.expectedWrapperInput = null;
     if (this.composing && /^(format|history)/.test(evt.inputType)) return;
     const format: Partial<Record<string, InlineRole>> = {
       formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strikethrough',
@@ -606,6 +636,21 @@ export class JigsawEditor extends EventEmitter {
       if (this.hookFailure) { evt.preventDefault(); return; }
     }
     this.inputTarget = element;
+    if (evt.inputType === 'insertText' && evt.data !== null && !evt.isComposing && !this.composing &&
+        selection?.rangeCount && Array.from(element.querySelectorAll('*')).some(isApprovedPresentationWrapper)) {
+      const id = element.getAttribute('data-editor-node-id');
+      const node = id && this.document.root.getComplexNode(id);
+      if (node && this.matchesRenderedModel(node, element)) {
+        const range = selection.getRangeAt(0);
+        const prefix = range.cloneRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        const start = prefix.toString().length;
+        const end = start + range.toString().length;
+        const text = this.textValue(node);
+        this.expectedWrapperInput = { element, text: text.slice(0, start) + evt.data + text.slice(end) };
+      }
+    }
     if (!this.composing || !this.pendingInput) this.pendingInput = this.snapshot();
   }
 
@@ -1292,7 +1337,6 @@ export class JigsawEditor extends EventEmitter {
   private matchesRenderedModel(model: ComplexNode, dom: Element, preserveMetadata = false): boolean {
     if (!preserveMetadata && model.hasXMLMetadata) return false;
     const modelParts: Array<string | ComplexNode> = [];
-    const domParts: Array<string | Element> = [];
     const append = <T>(parts: Array<string | T>, value: string | T) => {
       if (typeof value === 'string' && typeof parts[parts.length - 1] === 'string') {
         parts[parts.length - 1] = (parts[parts.length - 1] as string) + value;
@@ -1302,12 +1346,9 @@ export class JigsawEditor extends EventEmitter {
       if (isText(child)) append(modelParts, child.value);
       else if (isElement(child)) append(modelParts, child);
     });
-    for (const child of Array.from(dom.childNodes)) {
-      if (child.nodeType === Node.TEXT_NODE) append(domParts, child.textContent ?? '');
-      else if (child instanceof Element) append(domParts, child);
-      else return false;
-    }
-    return modelParts.length === domParts.length && modelParts.every((part, index) => {
+    const domParts = presentationParts(dom, child => child.getAttribute('data-editor-node-id'),
+      isApprovedPresentationWrapper);
+    return !!domParts && modelParts.length === domParts.length && modelParts.every((part, index) => {
       const rendered = domParts[index];
       if (typeof part === 'string') return typeof rendered === 'string' && part === rendered;
       return rendered instanceof Element && rendered.getAttribute('data-editor-node-id') === part.uuid &&

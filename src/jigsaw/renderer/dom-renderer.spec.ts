@@ -57,6 +57,38 @@ it('does not enable editing for duplicate mappings or transformed text', () => {
     element.getAttribute('contenteditable') === 'false')).toBe(true);
 });
 
+it('allows structural wrappers only when text and mapped children match in order', () => {
+  const { paragraph, bold, render } = setup();
+  const safe = render(`<p><?editor-id ${paragraph.uuid}?>Hello <span><span>` +
+    `<strong><?editor-id ${bold.uuid}?>world</strong></span></span></p>`);
+  expect(safe.getAttribute('contenteditable')).toBe('true');
+  expect(safe.querySelector('strong')?.getAttribute('contenteditable')).toBe('true');
+
+  for (const body of [
+    `Hello world<span><strong><?editor-id ${bold.uuid}?></strong></span>`,
+    `Hello <span><strong><?editor-id ${bold.uuid}?>WORLD</strong></span>`,
+    `Hello <span contenteditable="false"><strong><?editor-id ${bold.uuid}?>world</strong></span>`,
+    `Hello <span><strong><?editor-id ${bold.uuid}?>world</strong></span><strong><?editor-id ${bold.uuid}?>world</strong>`,
+    `Hello <em><strong><?editor-id ${bold.uuid}?>world</strong></em>`,
+    `<span>Hello <strong><?editor-id ${bold.uuid}?>world</strong></span>`,
+  ]) {
+    expect(render(`<p><?editor-id ${paragraph.uuid}?>${body}</p>`).getAttribute('contenteditable')).toBe('false');
+  }
+});
+
+it('rejects reordered mapped children even if their text is identical', () => {
+  const { handlers } = setup();
+  const model = new ComplexDocument(parseXMLDocument('<doc id="one"><p><b>x</b><b>x</b></p></doc>'),
+    parseXMLDocument(schema.replace('<xs:element ref="b" minOccurs="0"/>',
+      '<xs:element ref="b" minOccurs="0" maxOccurs="unbounded"/>')));
+  const paragraph = model.root.firstElementChild;
+  const [first, second] = paragraph.elementChildNodes;
+  const output = new DOMRenderer(model).render(parseXMLDocument(`<p><?editor-id ${paragraph.uuid}?>
+    <span><strong><?editor-id ${second.uuid}?>x</strong><strong><?editor-id ${first.uuid}?>x</strong></span></p>`
+    .replace('\n    ', '')).documentElement, handlers);
+  expect(output.getAttribute('contenteditable')).toBe('false');
+});
+
 it('registers placeholders only for safe, unique text mappings', () => {
   const { handlers } = setup();
   handlers.registerPlaceholder = jest.fn();

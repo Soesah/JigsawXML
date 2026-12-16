@@ -41,19 +41,14 @@ Failure screenshots and traces live in `node_modules/.cache/playwright-results`;
 open a trace with `npx playwright show-trace <path-to-trace.zip>`.
 CI runs the unit tests, typecheck, complete build and all three browser projects.
 
-## Future direction: presentation wrappers
+## Presentation wrappers
 
-The current renderer requires directly mapped XML children; generated wrappers
-make the affected output noneditable. A future mapping design could permit
-unmapped structural presentation wrappers where XML node identities remain
-unambiguous and the exact model text and XML child order are preserved.
-
-Duplicate or ambiguous mappings, reordered model content, and generated text
-must remain noneditable. Text-transforming output, such as case conversion,
-is out of scope. Supporting safe wrappers would require changes to renderer and
-mapping checks; XSL instrumentation would change only if necessary to place
-or preserve XML node identities. This is a design direction, not a supported
-editing capability.
+The renderer accepts unmapped, noninteractive HTML `span` and `div` wrappers
+around mapped child elements inside editable mappings when text and XML child
+identities match in order. Wrappers containing direct text remain noneditable.
+Editing checks retain only wrappers approved by the renderer. Duplicate or
+ambiguous mappings, reordered model content and generated text remain
+noneditable. Text-transforming output, such as case conversion, is out of scope.
 
 ## CI and releases
 

@@ -76,8 +76,12 @@ such as `30 min` remain valid; integer schemas enforce integer lexical values.
 ## Editable element mapping
 
 XSL output must map each editable XML element to one rendered element, with
-the same text and directly mapped element children. Generated wrappers,
-duplicate mappings and transformations that change the text are not editable.
+the same text and XML child order. Unmapped HTML `span` and `div` presentation
+wrappers around mapped child elements are supported inside an editable mapping
+when they preserve that structure. Direct text inside an unmapped wrapper is
+not supported. Interactive, hidden or other unmapped elements are not supported
+as wrappers. Duplicate mappings, generated text, reordered children and
+transformations that change the text remain noneditable.
 
 ## Native and fallback processors
 
