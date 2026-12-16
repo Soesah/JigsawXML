@@ -1129,6 +1129,14 @@ it('omits repeated table context help but retains specific failure explanations'
   const toolbar = document.createElement('jigsaw-editor-toolbar') as EditorToolbar;
   toolbar.render(editor, 'en');
   toolbar.update(editor, documentModel.root);
+  const tableGroups = toolbar.querySelectorAll<HTMLElement>('[data-action="table"] > .jigsaw-menu-actions > .jigsaw-context-group');
+  expect(tableGroups).toHaveLength(3);
+  expect(tableGroups[1].getAttribute('aria-label')).toBe('Row actions');
+  expect(tableGroups[2].getAttribute('aria-label')).toBe('Column actions');
+  expect(Array.from(toolbar.querySelectorAll<HTMLButtonElement>('[data-table-action]'))
+    .every(control => control.querySelector('svg[aria-hidden="true"]'))).toBe(true);
+  expect(toolbar.querySelector('[data-group="history"] [aria-label="Find and replace"]')).toBeNull();
+  expect(toolbar.querySelector('[data-group="search"] [aria-label="Find and replace"]')).not.toBeNull();
   const row = toolbar.querySelector<HTMLButtonElement>('[data-table-action="deleteRow"]')!;
   const help = row.parentElement!.querySelector<HTMLButtonElement>('.jigsaw-help-toggle')!;
   expect(row.disabled).toBe(true);
@@ -1171,7 +1179,8 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   expect(more.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   const add = menu.querySelector<HTMLButtonElement>('.jigsaw-submenu-panel button')!;
   expect(more.textContent).toBe('More');
-  expect(add.textContent).toBe('p (Document)');
+  expect(add.textContent).toBe('p');
+  expect(add.getAttribute('aria-label')).toBe('p (Document)');
   menu.querySelector('summary')!.click();
   more.click();
   expect(more.getAttribute('aria-expanded')).toBe('true');
@@ -1208,8 +1217,12 @@ it('separates Insert choices by current and ancestor element, including inside M
   const menu = host.querySelector<HTMLElement>('[data-action="insert"] .jigsaw-menu-actions')!;
   const groups = Array.from(menu.children) as HTMLElement[];
   expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Section', 'Document', null]);
-  expect(groups[0].textContent).toBe('Inner (Section)');
-  expect(groups[1].textContent).toBe('Top (Document)');
+  expect(groups[0].querySelector('.jigsaw-insert-parent')?.textContent).toBe('Section');
+  expect(groups[0].querySelector('button')?.textContent).toBe('Inner');
+  expect(groups[0].querySelector('button')?.getAttribute('aria-label')).toBe('Inner (Section)');
+  expect(groups[1].querySelector('.jigsaw-insert-parent')?.textContent).toBe('Document');
+  expect(groups[1].querySelector('button')?.textContent).toBe('Top');
+  expect(groups[1].querySelector('button')?.getAttribute('aria-label')).toBe('Top (Document)');
   const moreGroups = groups[2].querySelectorAll<HTMLElement>('.jigsaw-submenu-panel > .jigsaw-context-group');
   expect(Array.from(moreGroups, group => group.getAttribute('aria-label'))).toEqual(['Section', 'Document']);
   controls.dispose();

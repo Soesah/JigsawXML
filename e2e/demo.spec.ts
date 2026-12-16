@@ -354,6 +354,29 @@ for (const processor of ['fallback', 'native'] as const) {
     expect(await insertGroups.count()).toBeGreaterThan(1);
     await expect(insertGroups.first()).toHaveCSS('border-top-width', '0px');
     await expect(insertGroups.nth(1)).toHaveCSS('border-top-width', '1px');
+    const firstGroup = insertGroups.first();
+    const caption = firstGroup.locator('.jigsaw-insert-parent');
+    const options = firstGroup.locator('.jigsaw-insert-options');
+    await expect(caption).toHaveText('Section');
+    await expect(caption).toHaveCSS('border-inline-end-width', '0px');
+    await expect(caption.locator('span')).toHaveCSS('writing-mode', 'vertical-rl');
+    expect(await firstGroup.getByRole('button', { name: 'Paragraph (Section)', exact: true }).textContent()).toBe('Paragraph');
+    const checkCaption = async (direction: 'ltr' | 'rtl') => {
+      const bounds = await firstGroup.evaluate(element => {
+        const caption = element.querySelector<HTMLElement>('.jigsaw-insert-parent')!.getBoundingClientRect();
+        const options = element.querySelector<HTMLElement>('.jigsaw-insert-options')!.getBoundingClientRect();
+        return { captionLeft: caption.left, captionRight: caption.right, width: caption.width,
+          captionTop: caption.top, captionBottom: caption.bottom, optionsLeft: options.left,
+          optionsRight: options.right, optionsTop: options.top, optionsBottom: options.bottom };
+      });
+      expect(bounds.width).toBeLessThanOrEqual(20);
+      expect(Math.abs(bounds.captionTop - bounds.optionsTop)).toBeLessThan(1);
+      expect(Math.abs(bounds.captionBottom - bounds.optionsBottom)).toBeLessThan(1);
+      if (direction === 'ltr') expect(bounds.captionRight).toBeLessThanOrEqual(bounds.optionsLeft + 1);
+      else expect(bounds.captionLeft).toBeGreaterThanOrEqual(bounds.optionsRight - 1);
+    };
+    await expect(options).toBeVisible();
+    await checkCaption('ltr');
     const more = insert.getByRole('button', { name: 'More', exact: true });
     await expect(more.locator('svg[aria-hidden="true"]')).toBeVisible();
     await more.focus();
@@ -368,6 +391,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(more).toBeFocused();
     await expect(more).toHaveAttribute('aria-expanded', 'false');
     await insert.evaluate(element => element.setAttribute('dir', 'rtl'));
+    await checkCaption('rtl');
     await page.keyboard.press('ArrowLeft');
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     const rtlBounds = await group.boundingBox();
@@ -1474,6 +1498,14 @@ test('closes toolbar menus when clicking the editing view without stealing focus
   await code.click();
   const tableMenu = page.locator('details[data-action="table"]');
   await tableMenu.locator('summary').click();
+  const groups = tableMenu.locator(':scope > .jigsaw-menu-actions > .jigsaw-context-group');
+  await expect(groups).toHaveCount(3);
+  await expect(groups.first()).toHaveCSS('border-top-width', '0px');
+  await expect(groups.nth(1)).toHaveCSS('border-top-width', '1px');
+  await expect(groups.nth(2)).toHaveCSS('border-top-width', '1px');
+  await expect(tableMenu.locator('[data-table-action] svg[aria-hidden="true"]')).toHaveCount(7);
+  await expect(page.locator('[data-group="history"] [aria-label="Find and replace"]')).toHaveCount(0);
+  await expect(page.locator('[data-group="search"] [aria-label="Find and replace"]')).toBeVisible();
   const insertTable = tableMenu.getByRole('button', { name: 'Insert table', exact: true });
   await insertTable.focus();
   await page.keyboard.press('ArrowRight');

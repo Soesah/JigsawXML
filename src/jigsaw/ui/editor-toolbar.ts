@@ -111,13 +111,17 @@ export class EditorToolbar extends HTMLElement {
     }
     this.toolbar.append(sections);
     const history = node('div', undefined, 'jigsaw-toolbar-group');
+    history.dataset.group = 'history';
     const undo = button(this.label("undo"), () => this.action({ type: 'undo' }), false, 'undo');
     undo.dataset.action = 'undo';
     const redo = button(this.label("redo"), () => this.action({ type: 'redo' }), false, 'redo');
     redo.dataset.action = 'redo';
-    history.append(undo, redo,
-      button(this.label("findAndReplace"), () => this.action({ type: 'find' }), false, 'search'));
+    history.append(undo, redo);
     this.toolbar.append(history);
+    const search = node('div', undefined, 'jigsaw-toolbar-group');
+    search.dataset.group = 'search';
+    search.append(button(this.label("findAndReplace"), () => this.action({ type: 'find' }), false, 'search'));
+    this.toolbar.append(search);
     const tools = node('div', undefined, 'jigsaw-toolbar-group');
     tools.append(this.contextMenu('insert', this.label("insert")),
       this.contextMenu('delete', this.label("delete")));
@@ -183,12 +187,14 @@ export class EditorToolbar extends HTMLElement {
       menu.open = false;
       this.action({ type: 'table', action, rows, columns });
     };
-    const insert = submenu(this.label('insertTable'));
+    const insert = submenu(this.label('insertTable'), false, 'table');
     insert.trigger.dataset.tableAction = 'insert';
     const insertHelp = menuActionHelp(insert.trigger, false, () => positionMenu(menu));
     insert.container.prepend(insertHelp.row);
     this.tableHelp.set(insert.trigger, insertHelp);
-    actions.append(insert.container);
+    const insertionGroup = node('section', undefined, 'jigsaw-context-group');
+    insertionGroup.append(insert.container);
+    actions.append(insertionGroup);
     const size = node('p', undefined, 'jigsaw-table-size');
     size.setAttribute('aria-live', 'polite');
     const grid = node('div', undefined, 'jigsaw-table-grid');
@@ -230,13 +236,21 @@ export class EditorToolbar extends HTMLElement {
     }
     updateSize(3, 3);
     insert.panel.append(size, grid);
-    for (const action of ['addRowBefore', 'addRowAfter', 'deleteRow',
-      'addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const) {
-      const control = button(this.label(action), () => send(action), true);
-      control.dataset.tableAction = action;
-      const help = menuActionHelp(control, false, () => positionMenu(menu));
-      this.tableHelp.set(control, help);
-      actions.append(help.row);
+    for (const [label, groupActions] of [
+      ['tableRowActions', ['addRowBefore', 'addRowAfter', 'deleteRow']],
+      ['tableColumnActions', ['addColumnBefore', 'addColumnAfter', 'deleteColumn']],
+    ] as const) {
+      const group = node('section', undefined, 'jigsaw-context-group');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', this.label(label));
+      for (const action of groupActions) {
+        const control = button(this.label(action), () => send(action), true, action, true);
+        control.dataset.tableAction = action;
+        const help = menuActionHelp(control, false, () => positionMenu(menu));
+        this.tableHelp.set(control, help);
+        group.append(help.row);
+      }
+      actions.append(group);
     }
     menu.append(summary, actions);
     menu.addEventListener('toggle', () => { if (menu.open) positionMenu(menu); else insert.close(); });
@@ -315,19 +329,29 @@ export class EditorToolbar extends HTMLElement {
         [target.uuid, name, namespaceURI, configured]));
       if (insertActions.dataset.entries !== signature) {
         const make = ({ target, name, namespaceURI }: typeof entries[number]) => {
-          const label = `${editor.nodeConfig.getNodePrettyName(name, namespaceURI)} (${editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI)})`;
-          return button(label, () => {
+          const label = editor.nodeConfig.getNodePrettyName(name, namespaceURI);
+          const fullLabel = `${label} (${editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI)})`;
+          const control = button(fullLabel, () => {
             insert.open = false;
             this.action({ type: 'insert', target, name });
           }, true, 'add', true);
+          control.querySelector('span')!.textContent = label;
+          return control;
         };
         const groupByTarget = (items: typeof entries) => targets.flatMap(target => {
           const matching = items.filter(entry => entry.target === target);
           if (!matching.length) return [];
-          const group = node('section', undefined, 'jigsaw-context-group');
+          const group = node('section', undefined, 'jigsaw-context-group jigsaw-insert-group');
+          const parentLabel = editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI);
           group.setAttribute('role', 'group');
-          group.setAttribute('aria-label', editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI));
-          group.append(...matching.map(make));
+          group.setAttribute('aria-label', parentLabel);
+          const caption = node('span', undefined, 'jigsaw-insert-parent');
+          caption.setAttribute('aria-hidden', 'true');
+          caption.title = parentLabel;
+          caption.append(node('span', parentLabel));
+          const options = node('div', undefined, 'jigsaw-insert-options');
+          options.append(...matching.map(make));
+          group.append(caption, options);
           return [group];
         });
         const common = groupByTarget(entries.filter(entry => entry.configured));

@@ -69,6 +69,9 @@ jigsaw-xml .jigsaw-dialogs button, jigsaw-xml .jigsaw-menu summary {
 jigsaw-xml .jigsaw-toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 4px 6px; }
 jigsaw-xml .jigsaw-toolbar .jigsaw-menu-actions button { display: flex; width: 100%; justify-content: flex-start; gap: 8px; text-align: start; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-toolbar svg { display: block; width: 18px; height: 18px; flex: none; }
+jigsaw-xml :is([data-table-action="addColumnBefore"], [data-table-action="addColumnAfter"]):dir(rtl) svg {
+  transform: scaleX(-1);
+}
 jigsaw-xml .jigsaw-toolbar .jigsaw-command-menu summary { display: flex; align-items: center; gap: 4px; }
 jigsaw-xml .jigsaw-toolbar .jigsaw-save { margin-inline-start: auto; gap: 4px; color: white; background: var(--confirm); border-color: var(--confirm); }
 jigsaw-xml .jigsaw-toolbar .jigsaw-save:hover:not(:disabled) { background: var(--confirm-hover); }
@@ -174,6 +177,17 @@ jigsaw-xml :is(.jigsaw-context-menu, .jigsaw-menu-actions, .jigsaw-submenu-panel
 jigsaw-xml :is(.jigsaw-context-menu, .jigsaw-menu-actions, .jigsaw-submenu-panel) > .jigsaw-context-group:not(:first-child) {
   border-top: 1px solid var(--border-subtle); margin-top: 4px; padding-top: 4px;
 }
+jigsaw-xml :is(.jigsaw-menu-actions, .jigsaw-submenu-panel) > .jigsaw-insert-group {
+  grid-template-columns: 20px minmax(0, 1fr);
+}
+jigsaw-xml .jigsaw-insert-parent {
+  position: relative; min-height: 0; color: var(--muted-text); background: var(--surface);
+}
+jigsaw-xml .jigsaw-insert-parent > span {
+  position: absolute; inset: 0; writing-mode: vertical-rl; text-align: center; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; padding: 4px 2px; font-size: .8em; line-height: 1.2;
+}
+jigsaw-xml .jigsaw-insert-options { display: grid; min-width: 0; align-content: start; }
 jigsaw-xml .jigsaw-context-menu button { overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-context-menu button:focus-visible { outline-offset: -2px; }
 jigsaw-xml .jigsaw-inline-help {

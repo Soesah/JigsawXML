@@ -22,7 +22,8 @@ Configured sections support schema-checked indent/outdent, heading-to-paragraph
 splitting, and creating a sibling section from a final empty paragraph. The
 article schema allows nested sections only after their parent's body blocks.
 The toolbar's Insert menu lists schema-valid additions for the current element
-and its ancestors, and is hidden when none are available. With an entire block
+and its ancestors, with a vertical label identifying each parent, and is hidden
+when none are available. With an entire block
 selected, inserting a compatible text block or list replaces it without dropping
 its content, subject to schema and metadata checks.
 Rich clipboard HTML can be mapped to configured XML roles, including nested lists,
@@ -219,6 +220,7 @@ schemas with separate header and body sections:
 
 Partial table role sets are rejected. The picker creates 2–12 rows (including one header row) and 1–12 columns; the
 default selection is 3 by 3. The grid opens from the Insert table submenu.
+The table menu separates insertion, row actions and column actions into groups.
 Commands are checked against the live schema and each is one undoable edit.
 They require a rectangular table with one body section, at most one header
 section and at least one row and cell per section. Inserting a row or column
