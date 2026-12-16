@@ -123,6 +123,33 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('<p/>');
     });
 
+    test('updates insertion options after typing, insertion and history', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:sequence>
+          <xs:element name="p" type="xs:string" maxOccurs="2"/>
+        </xs:sequence></xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><main><xsl:apply-templates/></main></xsl:template>
+        <xsl:template match="doc"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="p"><p><xsl:apply-templates/></p></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { schema, stylesheet, xml: '<doc><p>A</p></doc>',
+        config: { nodes: [{ node: 'doc', name: 'Document' }, { node: 'p', name: 'Paragraph' }] } });
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]').first();
+      await selectText(paragraph, 1, 1);
+      await page.keyboard.type('B');
+      await page.locator('[data-action="insert"] summary').click();
+      await page.getByRole('button', { name: 'Paragraph (Document)', exact: true }).click();
+      expect(await save(page)).toContain('<doc><p>AB</p><p/></doc>');
+      await expect(page.locator('[data-action="insert"]')).toBeHidden();
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<doc><p>AB</p></doc>');
+      await expect(page.locator('[data-action="insert"]')).toBeVisible();
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<doc><p>AB</p><p/></doc>');
+      await expect(page.locator('[data-action="insert"]')).toBeHidden();
+    });
+
     test('edits and formats text through safe presentation wrappers', async ({ localPage: page }) => {
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
         <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>

@@ -46,30 +46,36 @@ CI runs the unit tests, typecheck, complete build and all three browser projects
 Run `npm run build && node scripts/benchmark-large.mjs` with Playwright's
 Chromium installed. The script serves the production library and article
 schema, stylesheet, CSS and configuration locally, creates articles with
-formatted paragraphs, and checks that the first typed character appears in
-serialized XML. After a 20-paragraph warmup it reports three samples and their
-medians for initialization to `ready`, the first keystroke after focus to the
-next animation frame (including pending selection updates), and
+formatted paragraphs, and checks both typed characters in serialized XML. After a
+20-paragraph warmup it reports three samples and their medians for initialization
+to `ready`, the first keystroke after selecting a caret, a subsequent keystroke
+after two animation frames, and
 `getCurrentXML()` serialization. It also collects separate Chromium CPU
-profiles for initialization and editing at 1,000 paragraphs.
+profiles for initialization and editing at 1,000 paragraphs. Keystroke timings
+run from the request to type through the first animation frame after the
+document-change event, including browser automation and any pending selection/UI
+updates.
 
 On 2026-12-16, headless Chromium 160 with the XSLT polyfill on an Apple M4 Pro
-(Node 24.23.0, macOS arm64) produced the following warm medians, in milliseconds:
+(Node 24.23.0, macOS arm64) produced these warm medians in milliseconds before
+and after the insertion and lookup optimizations:
 
-| Paragraphs | XML bytes | DOM elements | Initialization | First keystroke | Serialize |
-|---:|---:|---:|---:|---:|---:|
-| 100 | 11,481 | 208 | 14.1 | 57.5 | 0.2 |
-| 500 | 57,481 | 1,008 | 45.2 | 996.6 | 0.6 |
-| 1,000 | 114,982 | 2,008 | 98.7 | 2,799.3 | 1.0 |
-| 2,000 | 230,982 | 4,008 | 279.4 | 14,871.3 | 5.7 |
+| Paragraphs | XML bytes | DOM elements | Init before / after | First key before / after | Next key before / after | Serialize before / after |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 11,481 | 208 | 13.8 / 12.6 | 44.7 / 12.1 | 43.7 / 16.3 | 0.1 / 0.1 |
+| 500 | 57,481 | 1,008 | 45.0 / 28.6 | 720.8 / 42.4 | 710.7 / 40.7 | 0.5 / 0.5 |
+| 1,000 | 114,982 | 2,008 | 102.0 / 50.9 | 2,801.4 / 80.8 | 2,841.6 / 79.8 | 0.9 / 0.9 |
+| 2,000 | 230,982 | 4,008 | 305.5 / 99.5 | 11,631.6 / 159.3 | 11,489.8 / 157.8 | 1.9 / 1.8 |
 
 These are local observations, not performance guarantees, and cover one
 stylesheet, processor and edit location. At 1,000 paragraphs, the editing CPU
-profile was dominated by content-model matching in `acceptsChildren`, called
-through insertion-boundary checks from `getInsertableNames`; document-wide ID
-checks and model-node lookups also appeared. Initialization showed repeated
-model-node lookups during rendering. The first-keystroke measurement includes
-selection-driven UI updates, so it is not a measurement of typing alone.
+profile before optimization was dominated by repeated content-model matching
+through insertion-boundary checks; document-wide ID checks and model-node
+lookups also appeared. The implementation caches only structural insertion
+positions while rechecking IDs and selection-dependent alternatives, and
+indexes model nodes for each render. The post-change profile still includes
+table-plan validation and other selection-driven UI work. These are not
+measurements of typing alone.
 
 ## Presentation wrappers
 

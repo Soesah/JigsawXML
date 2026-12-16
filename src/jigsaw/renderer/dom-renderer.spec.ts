@@ -25,7 +25,8 @@ function setup() {
     compositionStart: jest.fn(), compositionEnd: jest.fn(),
     editAttribute: jest.fn(), attributeLabel: () => 'Edit id',
   };
-  const render = (source: string) => new DOMRenderer(model).render(parseXMLDocument(source).documentElement, handlers);
+  const renderer = new DOMRenderer(model);
+  const render = (source: string) => renderer.render(parseXMLDocument(source).documentElement, handlers);
   return { root, paragraph, bold, handlers, render };
 }
 
@@ -45,6 +46,17 @@ it('preserves mapped XHTML text, safe editing and event handlers', () => {
   p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
   expect(handlers.input).toHaveBeenCalledTimes(1);
   expect(handlers.keydown).toHaveBeenCalledTimes(1);
+});
+
+it('rebuilds its model lookup for each render after replacing a node', () => {
+  const { root, paragraph, bold, render } = setup();
+  const old = `<p><?editor-id ${paragraph.uuid}?>Hello <strong><?editor-id ${bold.uuid}?>world</strong></p>`;
+  expect(render(old).getAttribute('contenteditable')).toBe('true');
+  const replacement = new ComplexNode('p', root, paragraph.schema, 0);
+  replacement.uuid = paragraph.uuid;
+  root.setChildNodes([replacement]);
+  expect(render(old).getAttribute('contenteditable')).toBe('false');
+  expect(render(`<p><?editor-id ${replacement.uuid}?></p>`).getAttribute('contenteditable')).toBe('true');
 });
 
 it('does not enable editing for duplicate mappings or transformed text', () => {

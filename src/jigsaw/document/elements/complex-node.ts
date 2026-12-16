@@ -126,6 +126,10 @@ export class ComplexNode extends ComplexNodeBase {
 
   public acceptsChildren(children: ComplexNodes[]): boolean {
     if (hasDuplicateIds(this, undefined, children)) return false;
+    return this.acceptsChildStructure(children);
+  }
+
+  public acceptsChildStructure(children: ComplexNodes[]): boolean {
     const names = children.filter(isElement).map((child) => child.schema);
     if (this.schema.simpleType) {
       return !names.length && validateElementValue(children.filter(isText).map((child) => child.value).join(''),
@@ -226,18 +230,14 @@ export class ComplexNode extends ComplexNodeBase {
   }
 
   public getComplexNode(uuid: string): ComplexNode | null {
-    if (this.uuid === uuid) {
-      return this;
+    if (this.uuid === uuid) return this;
+    for (const node of this.childNodes) {
+      if (node instanceof ComplexNode) {
+        const found = node.getComplexNode(uuid);
+        if (found) return found;
+      }
     }
-    return this.childNodes.reduce(
-      (acc: ComplexNode | null, node: ComplexNodes) => {
-        if (!acc && node instanceof ComplexNode) {
-          acc = node.getComplexNode(uuid);
-        }
-        return acc;
-      },
-      null,
-    );
+    return null;
   }
 
   public buildXML(document: Document, includeUUIDs: boolean, editorPrefix: string = 'editor'): Element {

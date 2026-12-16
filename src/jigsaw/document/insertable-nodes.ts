@@ -2,6 +2,9 @@ import { ComplexNode } from './elements/complex-node';
 import { SchemaDocument } from '../schema/schema-document';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
 import { validateElementValue } from '../schema/definition/schema-simple-type';
+import { SchemaElement } from '../schema/definition/schema-element';
+import { hasDuplicateIds } from './id-validation';
+import { isElement } from './elements/complex-node-base';
 import { ElementMapping } from '../node-config/node-configuration';
 import {
   isSchemaElementOccurance,
@@ -76,13 +79,65 @@ export function createInsertableNode(
 
 export function insertionIndex(parent: ComplexNode, child: ComplexNode, preferred?: number): number | null {
   if (!parent.schema.isComplexType || parent.mixed) return null;
+  if (parent.schema.simpleType) return null;
+  const cached = preferred === undefined ? insertionCache.get(parent) : undefined;
+  const valid = cached && cached.schema === parent.schema &&
+    cached.children.length === parent.childNodes.length &&
+    cached.children.every((entry, index) => entry.node === parent.childNodes[index] &&
+      (!isElement(entry.node) || entry.schema === entry.node.schema));
+  const entry = valid ? cached : {
+    schema: parent.schema,
+    children: parent.childNodes.map(node => ({ node, schema: isElement(node) ? node.schema : null })),
+    indexes: new Map<SchemaElement, number | null>(),
+  };
+  if (preferred === undefined && !valid) insertionCache.set(parent, entry);
+  let index: number | null;
+  if (preferred === undefined && entry.indexes.has(child.schema)) {
+    index = entry.indexes.get(child.schema)!;
+  } else {
+    index = findStructuralInsertionIndex(parent, child, preferred);
+    if (preferred === undefined) entry.indexes.set(child.schema, index);
+  }
+  if (index === null) return null;
+  // ID values may change anywhere in the document without changing this structure.
+  const children = [...parent.childNodes];
+  children.splice(index, 0, child);
+  return hasDuplicateIds(parent, undefined, children) ? null : index;
+}
+
+const insertionCache = new WeakMap<ComplexNode, {
+  schema: SchemaElement;
+  children: { node: ComplexNode['childNodes'][number]; schema: SchemaElement | null }[];
+  indexes: Map<SchemaElement, number | null>;
+}>();
+
+function findStructuralInsertionIndex(parent: ComplexNode, child: ComplexNode, preferred?: number): number | null {
+  // This is an upper bound by expanded name, even when declarations share a name.
+  const maximum = (item: SchemaComplexTypeStructure): number => {
+    if (!item.max) return 0;
+    if (isSchemaElementOccurance(item)) {
+      return item.name === child.schema.name && (item.namespaceURI ?? null) === child.schema.namespaceURI
+        ? item.max : 0;
+    }
+    if (item.type !== SchemaContentTypes.Sequence && item.type !== SchemaContentTypes.Choice) return 0;
+    const counts = item.structure.map(maximum);
+    const perGroup = item.type === SchemaContentTypes.Choice
+      ? counts.reduce((max, count) => Math.max(max, count), 0)
+      : counts.reduce((sum, count) => sum + count, 0);
+    return perGroup ? perGroup * item.max : 0;
+  };
+  const type = parent.schema.complexType;
+  if (!type || parent.elementChildNodes.filter(node =>
+    node.schema.name === child.schema.name && node.schema.namespaceURI === child.schema.namespaceURI).length >= maximum(type)) {
+    return null;
+  }
   const indexes = Array.from({ length: parent.childNodes.length + 1 }, (_, index) => index);
   if (preferred === undefined) indexes.reverse();
   else indexes.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || b - a);
   for (const index of indexes) {
     const children = [...parent.childNodes];
     children.splice(index, 0, child);
-    if (parent.acceptsChildren(children)) return index;
+    if (parent.acceptsChildStructure(children)) return index;
   }
   return null;
 }

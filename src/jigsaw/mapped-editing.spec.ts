@@ -2219,6 +2219,46 @@ describe('inserting over a fully selected block', () => {
     { node: 'ul', name: 'List', roles: ['bulletList'] }, { node: 'li', name: 'Item', roles: ['listItem'] },
   ] };
 
+  it('updates replacement options when the selection changes without a structural edit', () => {
+    const editor = makeEditor('<doc><p>Hello</p></doc>', blockSchema(), mappings);
+    const paragraph = editor.document.root.firstElementChild;
+    const element = select(paragraph, 'Hello', 0, 0);
+    expect(editor.getInsertableNames(editor.document.root)).not.toContain('h');
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(editor.getInsertableNames(editor.document.root)).toContain('h');
+    range.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(editor.getInsertableNames(editor.document.root)).not.toContain('h');
+  });
+
+  it('rechecks value-dependent replacements after text changes', () => {
+    const restricted = { nodes: [
+      ...mappings.nodes.filter(entry => entry.node !== 'h'),
+      { node: 'h', name: 'Heading', roles: ['heading1'], values: [{ name: 'Hello', value: 'Hello' }] },
+    ] };
+    const editor = makeEditor('<doc><p>Hello</p></doc>', blockSchema(), restricted);
+    const paragraph = editor.document.root.firstElementChild;
+    const element = select(paragraph, 'Hello', 0, 5);
+    expect(editor.getInsertableNames(editor.document.root)).toContain('h');
+    expect(editor.replaceAllText('Hello', 'World')).toBe(1);
+    element.textContent = 'World';
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(editor.getInsertableNames(editor.document.root)).not.toContain('h');
+    expect(editor.replaceAllText('World', 'Hello')).toBe(1);
+    element.textContent = 'Hello';
+    range.selectNodeContents(element);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(editor.getInsertableNames(editor.document.root)).toContain('h');
+  });
+
   it.each([['h', '<h>A<b>bold</b>C</h>'], ['ul', '<ul><li>A<b>bold</b>C</li></ul>']])(
     'replaces a selected block with %s even when insertion exceeds the schema maximum', (name, expected) => {
       const original = '<doc><p>A<b>bold</b>C</p></doc>';

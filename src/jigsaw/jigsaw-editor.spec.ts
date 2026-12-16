@@ -8,7 +8,7 @@ import { parseXMLDocument } from './util/dom.util';
 import { schemaDocument1 } from './schema/parser/schema-parser.unit';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { createInsertableNode } from './document/insertable-nodes';
+import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { SchemaAttributeUse, SchemaType } from './schema/definition/schema-definition';
 import { NodeConfiguration } from './node-config/node-configuration';
 import * as xslt from './util/xslt';
@@ -29,6 +29,97 @@ const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
 const model = (xml: string) => new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(xsd));
 
 describe('Jigsaw editor regressions', () => {
+  it('reuses insertion structure checks only until direct children change', () => {
+    const doc = model('<doc><p>one</p></doc>');
+    const root = doc.root;
+    const first = root.firstElementChild;
+    const candidate = new ComplexNode('p', root, first.schema, 1);
+    const check = jest.spyOn(root, 'acceptsChildStructure');
+    expect(insertionIndex(root, candidate)).toBe(1);
+    const calls = check.mock.calls.length;
+    (first.firstChild as ComplexText).value = 'changed';
+    expect(insertionIndex(root, candidate)).toBe(1);
+    expect(check).toHaveBeenCalledTimes(calls);
+    root.setChildNodes([...root.childNodes, candidate]);
+    expect(insertionIndex(root, candidate)).toBeNull();
+    root.setChildNodes([first]);
+    expect(insertionIndex(root, candidate)).toBe(1);
+    expect(check.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('rechecks document and candidate IDs even when insertion structure is cached', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="item" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
+          <xs:attribute name="id" type="xs:ID"/>
+        </xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<doc><item id="first"/></doc>'), parseXMLDocument(schema));
+    const item = doc.root.firstElementChild;
+    const candidate = doc.parseComplexNode(parseXMLDocument('<item id="second"/>').documentElement, doc.root, 1);
+    const check = jest.spyOn(doc.root, 'acceptsChildStructure');
+    expect(insertionIndex(doc.root, candidate)).toBe(1);
+    const calls = check.mock.calls.length;
+    item.attributes[0].value = 'second';
+    expect(insertionIndex(doc.root, candidate)).toBeNull();
+    item.attributes[0].value = 'first';
+    candidate.attributes[0].value = 'first';
+    expect(insertionIndex(doc.root, candidate)).toBeNull();
+    candidate.attributes[0].value = 'third';
+    expect(insertionIndex(doc.root, candidate)).toBe(1);
+    expect(check).toHaveBeenCalledTimes(calls);
+  });
+
+  it('invalidates cached insertion positions when the same children are reordered', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="a" type="xs:string" maxOccurs="2"/>
+        <xs:element name="b" type="xs:string"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>`;
+    const doc = new ComplexDocument(parseXMLDocument('<doc><a/><b/></doc>'), parseXMLDocument(schema));
+    const [a, b] = doc.root.elementChildNodes;
+    const candidate = new ComplexNode('a', doc.root, a.schema, 0);
+    expect(insertionIndex(doc.root, candidate)).toBe(1);
+    doc.root.setChildNodes([b, a]);
+    expect(insertionIndex(doc.root, candidate)).toBeNull();
+    doc.root.setChildNodes([a, b]);
+    expect(insertionIndex(doc.root, candidate)).toBe(1);
+  });
+
+  it('matches exhaustive insertion checks for repeated choices and preferred positions', () => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="start" type="xs:string"/>
+        <xs:choice minOccurs="0" maxOccurs="2">
+          <xs:element ref="a"/>
+          <xs:sequence><xs:element ref="a"/><xs:element name="b" type="xs:string"/></xs:sequence>
+        </xs:choice>
+        <xs:element name="end" type="xs:string"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="a" type="xs:string"/>
+    </xs:schema>`;
+    for (const xml of ['<doc><start/><end/></doc>', '<doc><start/><a/><end/></doc>',
+      '<doc><start/><a/><b/><a/><b/><end/></doc>']) {
+      const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
+      for (const definition of doc.schema.childElements(doc.root.schema)) {
+        const candidate = new ComplexNode(definition.name, doc.root, definition, 0, definition.namespaceURI);
+        for (const preferred of [undefined, 0, 2, doc.root.childNodes.length]) {
+          const indexes = Array.from({ length: doc.root.childNodes.length + 1 }, (_, index) => index);
+          if (preferred === undefined) indexes.reverse();
+          else indexes.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || b - a);
+          const expected = indexes.find(index => {
+            const children = [...doc.root.childNodes];
+            children.splice(index, 0, candidate);
+            return doc.root.acceptsChildren(children);
+          }) ?? null;
+          expect(insertionIndex(doc.root, candidate, preferred)).toBe(expected);
+        }
+      }
+    }
+  });
+
   it.each([
     [0, '<doc><p/><p>ab<b>cd</b>ef</p></doc>'],
     [1, '<doc><p>ab<b>cd</b>ef</p><p/></doc>'],

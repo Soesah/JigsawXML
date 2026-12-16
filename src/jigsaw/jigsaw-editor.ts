@@ -2717,9 +2717,10 @@ export class JigsawEditor extends EventEmitter {
       (type === SchemaType.String || type === SchemaType.Number ? { type, restrictions: [] } : undefined);
     const schemaError = simpleType && validateElementValue(value, simpleType, node.schema.fixedValue);
     if (schemaError) return schemaError;
+    const options = this.nodeConfig?.getNodeValues(node.name, node.namespaceURI);
+    if (!options?.restrictValues) return null;
     const original = this.document.root.getComplexNode(node.uuid);
-    return validateConfiguredValue(this.nodeConfig?.getNodeValues(node.name, node.namespaceURI),
-      value, node.schema.valueType, original ? this.textValue(original) : undefined);
+    return validateConfiguredValue(options, value, node.schema.valueType, original ? this.textValue(original) : undefined);
   }
 
   private prepareChangeHooks(applyPrimary: (root: ComplexNode) => void):

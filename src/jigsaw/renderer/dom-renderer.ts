@@ -27,18 +27,25 @@ export class DOMRenderer {
   constructor(private readonly model: ComplexDocument, private readonly presentationToken?: string) {}
 
   render(root: Element, handlers: DOMRendererHandlers, config?: NodeConfiguration): Element {
+    const models = new Map<string, ComplexNode>();
+    const indexModel = (node: ComplexNode) => {
+      if (!models.has(node.uuid)) models.set(node.uuid, node);
+      node.childNodes.forEach(child => { if (child instanceof ComplexNode) indexModel(child); });
+    };
+    indexModel(this.model.root);
+    const findModel = (id: string) => models.get(id) ?? null;
     const counts = new Map<string, number>();
     const attributeCounts = new Map<string, number>();
     const occurrences = new Map<string, number>();
     const wrappers = new Set<Element>();
     const owner = (node: Element): ComplexNode | null => {
       if (node.hasAttribute('data-jigsaw-auto-owner')) {
-        return this.model.root.getComplexNode(node.getAttribute('data-jigsaw-auto-owner') ?? '') ?? null;
+        return findModel(node.getAttribute('data-jigsaw-auto-owner') ?? '');
       }
       let ancestor = node.parentElement;
       while (ancestor) {
         const id = this.nodeId(ancestor);
-        if (id) return this.model.root.getComplexNode(id) ?? null;
+        if (id) return findModel(id);
         ancestor = ancestor.parentElement;
       }
       return null;
@@ -70,10 +77,10 @@ export class DOMRenderer {
       let placeholderNode: ComplexNode | undefined;
       if (id) {
         element.setAttribute('data-editor-node-id', id);
-        const editable = counts.get(id) === 1 && this.isContentEditable(id, node, counts, wrappers);
+        const model = findModel(id);
+        const editable = counts.get(id) === 1 && this.isContentEditable(model, node, counts, wrappers);
         element.setAttribute('contenteditable', String(editable));
         if (editable) {
-          const model = this.model.root.getComplexNode(id);
           if (model && config?.hasNodePlaceholder(model.schema.name, model.namespaceURI)) placeholderNode = model;
           element.setAttribute('tabindex', '0');
           element.addEventListener('keydown', handlers.keydown as EventListener);
@@ -155,8 +162,7 @@ export class DOMRenderer {
     return instructions.length === 1 ? instructions[0].textContent || null : null;
   }
 
-  private isContentEditable(id: string, element: Element, counts: Map<string, number>, wrappers: Set<Element>): boolean {
-    const model = this.model.root.getComplexNode(id);
+  private isContentEditable(model: ComplexNode | null, element: Element, counts: Map<string, number>, wrappers: Set<Element>): boolean {
     if (!model || (!model.mixed && model.schema.valueType !== SchemaType.String)) return false;
     const candidates = new Set<Element>();
     const matches = (current: ComplexNode, rendered: Element): boolean => {

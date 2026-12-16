@@ -83,22 +83,30 @@ async function editAndSave() {
     const selection = document.getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
-    window.benchmarkEdit = { start: performance.now(), end: null };
-    document.querySelector('jigsaw-xml').addEventListener('documentchange', () => {
-      requestAnimationFrame(() => { window.benchmarkEdit.end = performance.now(); });
-    }, { once: true });
   });
-  await page.keyboard.type('X');
-  await page.waitForFunction(() => window.benchmarkEdit?.end !== null);
+  const typeAndMeasure = async text => {
+    await page.evaluate(() => {
+      window.benchmarkEdit = { start: performance.now(), end: null };
+      document.querySelector('jigsaw-xml').addEventListener('documentchange', () => {
+        requestAnimationFrame(() => { window.benchmarkEdit.end = performance.now(); });
+      }, { once: true });
+    });
+    await page.keyboard.type(text);
+    await page.waitForFunction(() => window.benchmarkEdit?.end !== null);
+    return page.evaluate(() => window.benchmarkEdit.end - window.benchmarkEdit.start);
+  };
+  const firstEdit = await typeAndMeasure('X');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const subsequentEdit = await typeAndMeasure('Y');
   return page.evaluate(() => {
     const element = document.querySelector('jigsaw-xml');
     const start = performance.now();
     const xml = element.getCurrentXML();
     const save = performance.now() - start;
-    if (!xml.includes('<paragraph>XParagraph 1')) throw new Error('The benchmark edit was not saved.');
-    return { edit: window.benchmarkEdit.end - window.benchmarkEdit.start, save,
+    if (!xml.includes('<paragraph>XYParagraph 1')) throw new Error('The benchmark edits were not saved.');
+    return { save,
       domNodes: element.querySelectorAll('.jigsaw-content *').length };
-  });
+  }).then(result => ({ ...result, firstEdit, subsequentEdit }));
 }
 
 const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
@@ -118,7 +126,8 @@ try {
     if (failures.length) throw new Error(failures.join('\n'));
     console.log(JSON.stringify({ paragraphs: count, xmlBytes: samples[0].bytes, domNodes: samples[0].domNodes,
       medianInitializationMs: median(samples.map(sample => sample.ms)),
-      medianEditToFrameMs: median(samples.map(sample => sample.edit)),
+      medianFirstEditToFrameMs: median(samples.map(sample => sample.firstEdit)),
+      medianSubsequentEditToFrameMs: median(samples.map(sample => sample.subsequentEdit)),
       medianGetCurrentXMLMs: median(samples.map(sample => sample.save)), samples }));
   }
 
