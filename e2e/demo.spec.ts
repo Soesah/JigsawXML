@@ -425,7 +425,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(breadcrumbGroups.nth(1)).toHaveCSS('border-top-width', '1px');
     await breadcrumbMore.click();
     await expect(breadcrumbMore).toHaveAttribute('aria-expanded', 'true');
-    await expect(breadcrumb.getByRole('group', { name: 'More' }).getByRole('button', { name: 'Add: note', exact: true })).toBeVisible();
+    await expect(breadcrumb.getByRole('group', { name: 'More' }).getByRole('button', { name: 'note', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await paragraph.click({ button: 'right' });
@@ -452,12 +452,12 @@ for (const processor of ['fallback', 'native'] as const) {
     await context.evaluate(element => element.setAttribute('dir', 'rtl'));
     await checkContextCaption('rtl');
     await expect(context.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
-    await expect(context.getByRole('menuitem', { name: 'Add: note', exact: true })).toHaveCount(0);
-    await expect(context.getByRole('menuitem', { name: 'Add: Paragraph', exact: true })).toHaveCount(1);
+    await expect(context.getByRole('menuitem', { name: 'note', exact: true })).toHaveCount(0);
+    await expect(context.getByRole('menuitem', { name: 'Paragraph', exact: true })).toHaveCount(1);
     await page.keyboard.press('Escape');
     const bold = page.locator('.jigsaw-content .section strong').first();
     await bold.click({ button: 'right' });
-    await expect(context.getByRole('menuitem', { name: 'Add: Bold', exact: true })).toHaveCount(0);
+    await expect(context.getByRole('menuitem', { name: 'Bold', exact: true })).toHaveCount(0);
     await expect(context.getByRole('menuitem', { name: 'Remove: Bold', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await bold.evaluate(element => {
@@ -2256,7 +2256,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await deleteMenu.locator('summary').click();
     await firstCell.click({ button: 'right' });
     let context = page.getByRole('menu', { name: 'Document actions' });
-    await expect(context.getByRole('menuitem', { name: /^(Add:|Delete) Table Cell$/ })).toHaveCount(0);
+    await expect(context.getByRole('menuitem', { name: /^(Table Cell|Delete Table Cell)$/ })).toHaveCount(0);
     await context.getByRole('menuitem', { name: 'Add row after' }).click();
     await expect(table.locator('tbody tr')).toHaveCount(2);
     await table.locator('tbody tr').nth(1).locator('td').first().click({ button: 'right' });

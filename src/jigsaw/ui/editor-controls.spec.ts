@@ -696,7 +696,7 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
   host.querySelector<HTMLButtonElement>('button[aria-label="Save"]')!.click();
   expect(editor.save).toHaveBeenCalledTimes(1);
   const insert = Array.from(host.querySelectorAll<HTMLButtonElement>('.jigsaw-breadcrumbs button'))
-    .find((button) => button.textContent?.includes('Add: p'))!;
+    .find((button) => button.textContent === 'p')!;
   insert.click();
   expect(editor.insertChild).toHaveBeenCalledWith(editor.document.root, 'p');
   controls.dispose();
@@ -1281,13 +1281,14 @@ it('groups unconfigured breadcrumb insertions and omits them from context menus'
   expect(trigger.getAttribute('aria-label')).toBe('Meer');
   trigger.click();
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
-  expect(panel.querySelector('button')!.getAttribute('aria-label')).toBe('Voeg toe: p');
+  expect(panel.querySelector('button')!.getAttribute('aria-label')).toBe('p');
+  expect(panel.querySelector('button')!.textContent).toBe('p');
   panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect(panel.hidden).toBe(true);
   expect(document.activeElement).toBe(trigger);
   appendContextActions(contextMenu, editor, documentModel.root, 'en', action, 'menuitem');
   expect(contextMenu.querySelector('.jigsaw-submenu')).toBeNull();
-  expect(contextMenu.querySelector('[aria-label="Add: p"]')).toBeNull();
+  expect(contextMenu.querySelector('[aria-label="p"]')).toBeNull();
 
   editor.nodeConfig = new NodeConfiguration([{ node: 'p', name: 'Paragraph' }]);
   breadcrumb.replaceChildren();
@@ -1295,8 +1296,9 @@ it('groups unconfigured breadcrumb insertions and omits them from context menus'
   appendContextActions(breadcrumb, editor, documentModel.root, 'en', action);
   appendContextActions(contextMenu, editor, documentModel.root, 'en', action, 'menuitem');
   expect(breadcrumb.querySelector('.jigsaw-submenu')).toBeNull();
-  expect(breadcrumb.querySelector('[aria-label="Add: Paragraph"]')).not.toBeNull();
-  contextMenu.querySelector<HTMLButtonElement>('[aria-label="Add: Paragraph"]')!.click();
+  expect(breadcrumb.querySelector('[aria-label="Paragraph"]')).not.toBeNull();
+  expect(contextMenu.querySelector('[aria-label="Paragraph"]')!.textContent).toBe('Paragraph');
+  contextMenu.querySelector<HTMLButtonElement>('[aria-label="Paragraph"]')!.click();
   expect(action).toHaveBeenCalledWith({ type: 'insert', target: documentModel.root, name: 'p' });
   breadcrumb.remove();
   contextMenu.remove();
@@ -1323,11 +1325,11 @@ it('omits toolbar inline actions from breadcrumbs while preserving context menu 
   const contextMenu = document.createElement('div');
   const breadcrumb = document.createElement('div');
   appendContextActions(contextMenu, editor, paragraph, 'en', jest.fn(), 'menuitem');
-  expect(contextMenu.querySelector('[aria-label="Add: Bold"]')).toBeNull();
-  expect(contextMenu.querySelector('[aria-label="Add: Link"]')).not.toBeNull();
+  expect(contextMenu.querySelector('[aria-label="Bold"]')).toBeNull();
+  expect(contextMenu.querySelector('[aria-label="Link"]')).not.toBeNull();
   appendContextActions(breadcrumb, editor, paragraph, 'en', jest.fn());
-  expect(breadcrumb.querySelector('[aria-label="Add: Bold"]')).toBeNull();
-  expect(breadcrumb.querySelector('[aria-label="Add: Link"]')).toBeNull();
+  expect(breadcrumb.querySelector('[aria-label="Bold"]')).toBeNull();
+  expect(breadcrumb.querySelector('[aria-label="Link"]')).toBeNull();
   contextMenu.replaceChildren();
   appendContextActions(contextMenu, editor, bold, 'en', jest.fn(), 'menuitem');
   expect(contextMenu.querySelector('[data-context-action="unwrap"]')).toBeNull();
@@ -1343,7 +1345,7 @@ it('omits toolbar inline actions from breadcrumbs while preserving context menu 
   documentModel.schema.elements = documentModel.schema.elements.filter(element => element.name !== 'b');
   breadcrumb.replaceChildren();
   appendContextActions(breadcrumb, editor, paragraph, 'en', jest.fn());
-  expect(breadcrumb.querySelector('[aria-label="Add: Bold"]')).not.toBeNull();
+  expect(breadcrumb.querySelector('[aria-label="Bold"]')).not.toBeNull();
   breadcrumb.replaceChildren();
   appendContextActions(breadcrumb, editor, bold, 'en', jest.fn());
   expect(breadcrumb.querySelector('[data-context-action="unwrap"]')).not.toBeNull();
@@ -1360,7 +1362,7 @@ it('omits toolbar inline actions from breadcrumbs while preserving context menu 
   editor.getInsertableNames = jest.fn(target => target === paragraph ? ['b'] : []);
   breadcrumb.replaceChildren();
   appendContextActions(breadcrumb, editor, paragraph, 'en', jest.fn());
-  expect(breadcrumb.querySelector('[aria-label="Add: Bold"]')).not.toBeNull();
+  expect(breadcrumb.querySelector('[aria-label="Bold"]')).not.toBeNull();
   otherSchema.name = originalName;
   otherSchema.namespaceURI = originalNamespace;
   controls.dispose();
@@ -1407,7 +1409,7 @@ it('refreshes focused breadcrumbs after deleting ingredients', () => {
   remove.click();
   expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('Recipe');
   expect(host.querySelector('[aria-label="Delete Ingredients"]')).toBeNull();
-  expect(host.querySelector('[aria-label="Add: Ingredients"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Ingredients"]')).not.toBeNull();
   expect(document.activeElement?.textContent).toBe('Recipe');
   controls.dispose();
 });
@@ -1415,7 +1417,7 @@ it('refreshes focused breadcrumbs after deleting ingredients', () => {
 it('offers a direct schema-valid add action when an empty ingredients section opens', () => {
   const { controls, host, documentModel } = recipeControls('<recipe><title>Food</title><ingredients/></recipe>');
   expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('Ingredients');
-  const add = host.querySelector<HTMLButtonElement>('.jigsaw-breadcrumb-path > button[aria-label="Add: Ingredient"]')!;
+  const add = host.querySelector<HTMLButtonElement>('.jigsaw-breadcrumb-path > button[aria-label="Ingredient"]')!;
   expect(add).not.toBeNull();
   add.click();
   expect(documentModel.root.elementChildNodes[1].firstElementChild.name).toBe('ingredient');
@@ -1498,7 +1500,7 @@ it.each([['inline', true], ['block', false]])(
     controls.connect(content);
     name.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     const menu = host.querySelector<HTMLElement>('.jigsaw-context-menu')!;
-    expect(!!menu.querySelector('[aria-label="Add: Ingredient"]')).toBe(includeGrandparent);
+    expect(!!menu.querySelector('[data-context-action="insert"][aria-label="Ingredient"]')).toBe(includeGrandparent);
     expect(menu.querySelector('strong, h2, h3, h4')).toBeNull();
     controls.dispose();
   },
@@ -1647,7 +1649,7 @@ it('restores document selection before revalidated context menu actions', () => 
   paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const menu = host.querySelector('[role=menu]')!;
   const add = Array.from(menu.querySelectorAll<HTMLButtonElement>('button'))
-    .find((button) => button.textContent?.includes('Add: p'))!;
+    .find((button) => button.textContent === 'p')!;
   add.click();
   expect(editor.insertChild).toHaveBeenCalledWith(editor.document.root, 'p');
   expect(document.getSelection()?.toString()).toBe('ell');
@@ -1741,7 +1743,7 @@ it('emits composed toolbar and breadcrumb actions from native controls', () => {
   wrapper.addEventListener('jigsaw-context-action', contextAction);
   toolbar.querySelector<HTMLButtonElement>('[aria-label="Save"]')!.click();
   Array.from(breadcrumbs.querySelectorAll<HTMLButtonElement>('button'))
-    .find((control) => control.textContent === 'Add: p')!.click();
+    .find((control) => control.textContent === 'p')!.click();
   expect(toolbarAction).toHaveBeenCalledWith(expect.objectContaining({
     detail: { type: 'save' }, bubbles: true, composed: true,
   }));

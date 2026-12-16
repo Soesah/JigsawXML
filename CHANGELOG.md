@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Remove the "Add:" prefix from context and breadcrumb insertion actions.
+
 ## 1.1.1 — 2026-12-16
 
 - Preserve single and repeated spaces during typing by preventing editable text from collapsing whitespace.

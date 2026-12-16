@@ -317,6 +317,8 @@ Table structure uses the table-specific commands instead.
 In the context menu, Attributes appears first when available, followed by
 applicable indent, outdent and block-move commands; unavailable commands are
 omitted. The toolbar retains disabled controls with explanations.
+Insertion actions in context and breadcrumb menus show the element name beside
+the add icon.
 
 ## Editing
 

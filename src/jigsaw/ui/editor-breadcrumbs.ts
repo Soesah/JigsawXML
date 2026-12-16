@@ -71,7 +71,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
         more!.panel.setAttribute('aria-label', label('more'));
       });
     }
-    add(() => `${label("add")} ${editor.nodeConfig.getNodePrettyName(name, namespaceURI)}`,
+    add(() => editor.nodeConfig.getNodePrettyName(name, namespaceURI),
       { type: 'insert', target, name }, false, !role && !configured ? more!.panel : insertions);
   }
   if (more) insertions.append(more.container);
@@ -218,7 +218,7 @@ export class EditorBreadcrumbs extends HTMLElement {
     if (context.schema.isComplexType && !context.mixed && !context.elementChildNodes.length &&
         !context.acceptsChildren(context.childNodes)) {
       for (const name of editor.getInsertableNames(context)) {
-        const add = button(`${label("add")} ${editor.nodeConfig.getNodePrettyName(name)}`, () => {
+        const add = button(editor.nodeConfig.getNodePrettyName(name), () => {
           this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', {
             detail: { type: 'insert', target: context, name }, bubbles: true, composed: true,
           }));
