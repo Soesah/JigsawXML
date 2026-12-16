@@ -4,6 +4,7 @@ import { JigsawElement, JigsawXML } from './index';
 import { EditorControls } from './ui/editor-controls';
 
 jest.mock('./jigsaw-xml.css', () => ({}));
+jest.mock('./assets/front-crafter.svg', () => 'logo.svg');
 
 jest.mock('./jigsaw-editor', () => ({
   JigsawEditor: jest.fn().mockImplementation(() => ({
@@ -286,6 +287,7 @@ it('reports initialization errors and does not signal readiness', async () => {
   const event = await error;
   expect(event.detail).toEqual({ message: 'bad stylesheet', error: failure, phase: 'initialize' });
   expect(element.querySelector('[role=alert]')?.textContent).toContain('bad stylesheet');
+  expect(element.querySelector('.jigsaw-loading')).toBeNull();
   expect(ready).not.toHaveBeenCalled();
 });
 
@@ -303,7 +305,70 @@ it('reports an initial rendering failure instead of announcing readiness', async
   document.body.append(element);
   const event = await error;
   expect(event.detail).toEqual({ message: 'transform failed', error: failure, phase: 'render' });
+  expect(element.querySelector('.jigsaw-loading')).toBeNull();
   expect(ready).not.toHaveBeenCalled();
+});
+
+it('shows localized, independent loading statuses until each editor is ready', async () => {
+  const finish: (() => void)[] = [];
+  for (let i = 0; i < 2; i++) {
+    Editor.mockImplementationOnce(() => Object.assign(Object.create(JigsawEditor.prototype) as JigsawEditor, {
+      ready: new Promise<void>(resolve => finish.push(resolve)),
+      document: { root: { attributes: [] }, getXML: () => new DOMParser().parseFromString('<doc/>', 'application/xml') },
+      getXHTML: () => new DOMParser().parseFromString('<html/>', 'text/xml'),
+      on: jest.fn(), handleDomEvent: jest.fn(), handleInput: jest.fn(), handlePaste: jest.fn(),
+      handleBeforeInput: jest.fn(), handleCompositionStart: jest.fn(), handleCompositionEnd: jest.fn(),
+    }));
+  }
+  const first = document.createElement('jigsaw-xml');
+  const second = document.createElement('jigsaw-xml');
+  for (const element of [first, second]) {
+    element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  }
+  const ready = [first, second].map(element =>
+    new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true })));
+  document.body.append(first, second);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(first.querySelector('[role=status]')?.textContent).toBe('Loading...');
+  expect(second.querySelector('[role=status]')?.textContent).toBe('Loading...');
+  expect(first.querySelector('.jigsaw-about-name')?.textContent).toBe('JigsawXML');
+  first.locale = 'nl';
+  expect(first.querySelector('[role=status]')?.textContent).toBe('Laden...');
+  expect(first.querySelector('.jigsaw-about-name')?.textContent).toBe('JigsawXML');
+  first.translations = { nl: { messages: { loading: 'Even wachten' } } };
+  expect(first.querySelector('[role=status]')?.textContent).toBe('Even wachten');
+  expect(second.querySelector('[role=status]')?.textContent).toBe('Loading...');
+  finish[0]();
+  await ready[0];
+  expect(first.querySelector('.jigsaw-loading')).toBeNull();
+  expect(second.querySelector('.jigsaw-loading')).not.toBeNull();
+  finish[1]();
+  await ready[1];
+  expect(second.querySelector('.jigsaw-loading')).toBeNull();
+});
+
+it('does not let a stale initialization remove the replacement loading panel', async () => {
+  const finish: (() => void)[] = [];
+  for (let i = 0; i < 2; i++) {
+    Editor.mockImplementationOnce(() => ({
+      ready: new Promise<void>(resolve => finish.push(resolve)),
+    }) as JigsawEditor);
+  }
+  const element = document.createElement('jigsaw-xml');
+  element.xml = '<first/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
+  document.body.append(element);
+  await Promise.resolve(); await Promise.resolve();
+  element.xml = '<second/>';
+  await Promise.resolve(); await Promise.resolve();
+  expect(finish).toHaveLength(2);
+  const panel = element.querySelector('.jigsaw-loading');
+  finish[0]();
+  await Promise.resolve();
+  expect(element.querySelector('.jigsaw-loading')).toBe(panel);
+  element.remove();
+  expect(element.querySelector('.jigsaw-loading')).toBeNull();
+  finish[1]();
 });
 
 it('attempts initialization and reports an error for an explicitly empty document', async () => {

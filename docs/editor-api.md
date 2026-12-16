@@ -64,8 +64,13 @@ bubbling, composed `CustomEvent<{ message: string, error: unknown, phase:
 'config', status?: number }>`. Resource failures use phase `initialize`, identify
 the resource, and include HTTP status when available. They do not expose request
 headers, URL query strings or response bodies. A `ready` event fires after successful
-initialization and the first render. The `save()` method emits `save`;
-calling it before readiness throws. `saveStatus` (`'saving'`, `'saved'`,
+initialization and the first render. The `save()` method emits `save`; calling
+it before readiness throws.
+
+During initialization, each editor displays a non-modal, localized About-style
+loading status. It disappears when initialization succeeds, fails, is replaced,
+or the element disconnects; errors continue through the existing error event.
+`saveStatus` (`'saving'`, `'saved'`,
 `'error'`, or `null`) is display-only, and `projectUrl` provides an optional
 HTTP(S) About link. Changing document contents, resource URLs, editor config or
 headers reinitializes the editor, aborting pending fetches and suppressing stale

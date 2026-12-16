@@ -12,6 +12,7 @@ import { ChangeHook, normalizeChangeHooks } from './change-hook';
 import { installEditableNavigation } from './ui/editable-navigation';
 import { JigsawPickerCapabilities, JigsawPickerSearchDetail } from './picker';
 import { resolveSchemaResources } from './schema/schema-resources';
+import { createAboutBrand } from './ui/about-brand';
 
 let nextPlaceholderId = 0;
 
@@ -47,6 +48,7 @@ export class JigsawXML extends HTMLElement {
   private headers = new Headers();
   private headersError: Error | null = null;
   private loading: AbortController | null = null;
+  private loadingPanel: { element: HTMLElement; refresh: () => void } | null = null;
   private editor: JigsawEditor | null = null;
   private controls: EditorControls | null = null;
   private content: HTMLElement | null = null;
@@ -150,12 +152,14 @@ export class JigsawXML extends HTMLElement {
     try { this.setAttribute('locale', this.localization.locale); }
     finally { this.reflectingLocale = false; }
     this.relocalizeAttributes();
+    this.loadingPanel?.refresh();
     this.controls?.relocalize();
   }
   get translations(): TranslationCatalog { return this.localization.translations; }
   set translations(value: TranslationCatalog) {
     this.localization.translations = value;
     this.relocalizeAttributes();
+    this.loadingPanel?.refresh();
     this.controls?.relocalize();
   }
 
@@ -273,6 +277,7 @@ export class JigsawXML extends HTMLElement {
   }
 
   private dispose(): void {
+    this.clearLoadingPanel();
     document.removeEventListener('selectionchange', this.selectionListener);
     this.controls?.dispose();
     this.controls = null;
@@ -285,6 +290,35 @@ export class JigsawXML extends HTMLElement {
     this.renderAlert = null;
   }
 
+  private showLoadingPanel(): void {
+    const element = document.createElement('div');
+    element.className = 'jigsaw-loading';
+    const body = document.createElement('div');
+    body.className = 'jigsaw-about-content';
+    const brand = createAboutBrand(this.localization, false);
+    const creator = document.createElement('p');
+    const status = document.createElement('p');
+    status.className = 'jigsaw-loading-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    body.append(brand.element, creator, status);
+    element.append(body);
+    const refresh = () => {
+      element.lang = this.localization.locale;
+      brand.refresh();
+      creator.textContent = this.localization.text('createdByFrontCrafterCarlGiesberts');
+      status.textContent = this.localization.text('loading');
+    };
+    this.loadingPanel = { element, refresh };
+    refresh();
+    this.append(element);
+  }
+
+  private clearLoadingPanel(): void {
+    this.loadingPanel?.element.remove();
+    this.loadingPanel = null;
+  }
+
   private async initialize(generation: number): Promise<void> {
     this.dispose();
     this.replaceChildren();
@@ -294,6 +328,7 @@ export class JigsawXML extends HTMLElement {
     if (resources.some(resource => resource !== 'config' && !this.supplied.has(resource) && !urls[resource].trim())) return;
     const controller = new AbortController();
     this.loading = controller;
+    this.showLoadingPanel();
     try {
       if (this.headersError) throw this.headersError;
       const documents = { ...this.documents, config: this.supplied.has('config') ? this.documents.config : [] as unknown };
@@ -378,19 +413,24 @@ export class JigsawXML extends HTMLElement {
       this.acknowledgedRevision = this.currentRevision;
       this.readyGeneration = generation;
       controls.update();
+      this.clearLoadingPanel();
       this.dispatchEvent(new CustomEvent('ready', { bubbles: true, composed: true }));
     } catch (error) {
       if (controller.signal.aborted || !this.isConnected || generation !== this.generation) return;
       controller.abort();
       this.reportError(error, 'initialize');
     } finally {
-      if (this.loading === controller) this.loading = null;
+      if (this.loading === controller) {
+        this.loading = null;
+        this.clearLoadingPanel();
+      }
     }
   }
 
   private reportError(error: unknown, phase: JigsawErrorDetail['phase']): void {
     const message = error instanceof Error ? error.message : String(error);
     if (phase !== 'edit') {
+      this.clearLoadingPanel();
       const alert = phase === 'render' && this.renderAlert ? this.renderAlert : document.createElement('div');
       alert.setAttribute('role', 'alert');
       alert.textContent = `Editor ${phase} failed: ${message}`;

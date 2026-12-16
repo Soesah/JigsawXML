@@ -285,6 +285,16 @@ jigsaw-xml .jigsaw-about-version {
 }
 jigsaw-xml .jigsaw-about-content a { color: var(--accent); overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-about-content a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+jigsaw-xml > .jigsaw-loading {
+  grid-column: 1; grid-row: 1 / -1; display: flex; justify-content: center; align-items: center;
+  min-height: 200px; padding: 20px; box-sizing: border-box;
+}
+jigsaw-xml .jigsaw-loading .jigsaw-about-content {
+  box-sizing: border-box; width: min(100%, 28rem); padding: 20px;
+  color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: 8px;
+}
+jigsaw-xml .jigsaw-loading .jigsaw-about-brand { padding-inline-end: 0; }
+jigsaw-xml .jigsaw-loading-status { color: var(--muted-text); }
 jigsaw-xml dialog form, jigsaw-xml dialog label { display: grid; gap: 6px; }
 jigsaw-xml dialog form { margin-top: 10px; }
 jigsaw-xml dialog .jigsaw-dialog-form { grid-template-columns: minmax(0, 1fr); gap: 10px; }

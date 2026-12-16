@@ -3,13 +3,12 @@ import { ComplexNode } from '../document/elements/complex-node';
 import { AttributeField, attributeFields, attributeSignature, initialAttributeValue } from '../document/attribute-edit';
 import { countDocumentWords } from '../util/word-count';
 import { countBlockNodes } from '../util/block-node-count';
-import { version } from '../../../package.json';
 import { isText } from '../document/elements/complex-node-base';
 import { button, createIcon, helpToggle, menuActionHelp, node, positionMenu, submenu } from './control-dom';
 import './editor-toolbar';
 import { ToolbarAction, sectionFailureKey, tableFailureKey } from './editor-toolbar';
 import { appendContextActions, ContextAction } from './editor-breadcrumbs';
-import logo from '../assets/front-crafter.svg';
+import { createAboutBrand } from './about-brand';
 import { valueControl } from './value-control';
 import { matchingChoice } from '../node-config/node-configuration';
 import { SchemaType } from '../schema/definition/schema-definition';
@@ -1724,15 +1723,9 @@ export class EditorControls {
     const { dialog, body } = this.dialog("aboutJigsawXML");
     const closeButton = dialog.querySelector<HTMLButtonElement>('.jigsaw-dialog-close')!;
     body.className = 'jigsaw-about-content';
-    const brand = node('div', undefined, 'jigsaw-about-brand');
-    const image = node('img'); image.src = logo; image.alt = 'Front Crafter'; image.width = 56; image.height = 56;
-    const text = node('div', undefined, 'jigsaw-about-brand-text');
-    const versionLabel = node('p', undefined, 'jigsaw-about-version');
-    const refreshVersion = () => { versionLabel.textContent = `${this.label("version")} ${version}`; };
-    this.localized.set(versionLabel, refreshVersion); refreshVersion();
-    text.append(this.translatedNode('h3', "aboutJigsawXML", 'jigsaw-about-name'), versionLabel);
-    brand.append(image, text);
-    body.append(closeButton, brand, this.translatedNode('p',
+    const brand = createAboutBrand(this.localization);
+    this.localized.set(brand.element, brand.refresh);
+    body.append(closeButton, brand.element, this.translatedNode('p',
       "createdByFrontCrafterCarlGiesberts"));
     const addLink = (key: TranslationKey, url: string) => {
       const link = this.translatedNode('a', key);

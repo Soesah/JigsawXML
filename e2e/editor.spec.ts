@@ -1087,6 +1087,56 @@ for (const processor of ['fallback', 'native'] as const) {
       }
     });
 
+    test('shows independent, localized loading while resources are pending, then clears on failure or readiness', async ({ localPage: page }) => {
+      let releaseFailure!: () => void;
+      let releaseSuccess!: () => void;
+      const failure = new Promise<void>(resolve => { releaseFailure = resolve; });
+      const success = new Promise<void>(resolve => { releaseSuccess = resolve; });
+      await page.route('**/delayed-failure.xml', async route => {
+        await failure;
+        await route.fulfill({ status: 503, body: 'unavailable' });
+      });
+      await page.route('**/delayed-success.xml', async route => {
+        await success;
+        await route.fulfill({ contentType: 'application/xml', body: recipe('Loaded content.') });
+      });
+      await page.evaluate(() => {
+        const main = document.querySelector('main')!;
+        const outside = document.createElement('button');
+        outside.textContent = 'Outside editor';
+        main.append(outside);
+        for (const [id, url] of [['first', '../delayed-failure.xml'], ['second', '../delayed-success.xml']]) {
+          const element = document.createElement('jigsaw-xml');
+          element.id = id;
+          element.xmlUrl = url;
+          element.schemaUrl = '../recipe/recipe.xsd';
+          element.stylesheetUrl = '../recipe/recipe.xsl';
+          element.addEventListener('ready', () => { element.dataset.result = 'ready'; });
+          element.addEventListener('error', () => { element.dataset.result = 'error'; });
+          main.append(element);
+        }
+      });
+      const first = page.locator('#first');
+      const second = page.locator('#second');
+      await expect(first.getByRole('status')).toHaveText('Loading...');
+      await expect(second.getByRole('status')).toHaveText('Loading...');
+      await expect(first.locator('.jigsaw-about-name')).toHaveText('JigsawXML');
+      await first.evaluate(element => { (element as JigsawXML).locale = 'nl'; });
+      await expect(first.getByRole('status')).toHaveText('Laden...');
+      await expect(first.locator('.jigsaw-about-name')).toHaveText('JigsawXML');
+      await page.getByRole('button', { name: 'Outside editor' }).focus();
+      await expect(page.getByRole('button', { name: 'Outside editor' })).toBeFocused();
+      releaseFailure();
+      await expect(first).toHaveAttribute('data-result', 'error');
+      await expect(first.locator('.jigsaw-loading')).toHaveCount(0);
+      await expect(first.getByRole('alert')).toContainText('HTTP 503');
+      await expect(second.getByRole('status')).toHaveText('Loading...');
+      releaseSuccess();
+      await expect(second).toHaveAttribute('data-result', 'ready');
+      await expect(second.locator('.jigsaw-loading')).toHaveCount(0);
+      await expect(second.locator('.jigsaw-content')).toContainText('Loaded content.');
+    });
+
     test('loads relative resources with shared headers/config and retains optional config/content overrides', async ({ localPage: page }) => {
       const requests: { file: string; header: string | undefined }[] = [];
       page.on('request', request => {

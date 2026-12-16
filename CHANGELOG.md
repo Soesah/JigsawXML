@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Show a localized About-style loading status while the editor initializes.
 - Gave the demo pages a consistent README-inspired layout without changing the
   rendered documents' styling.
 - Moved the fullscreen viewport toggle from the logo menu to the end of the toolbar,
