@@ -153,7 +153,7 @@ export class JigsawEditor extends EventEmitter {
   private undoStack: EditorSnapshot[] = [];
   private redoStack: EditorSnapshot[] = [];
   private pendingInput: EditorSnapshot | null = null;
-  private expectedWrapperInput: { element: HTMLElement; text: string } | null = null;
+  private expectedTextInput: { element: HTMLElement; text: string } | null = null;
   private rejectedCrossBlockInput: EditorSnapshot | null = null;
   private inputTarget: HTMLElement | null = null;
   private composing = false;
@@ -367,15 +367,16 @@ export class JigsawEditor extends EventEmitter {
 
   private commitInput(el: HTMLElement, inputType: string): void {
     this.hookFailure = false;
-    const expectedInput = this.expectedWrapperInput;
-    this.expectedWrapperInput = null;
+    const expectedInput = this.expectedTextInput;
+    this.expectedTextInput = null;
     if (expectedInput?.element === el && inputType === 'insertText') {
       const actual = el.textContent ?? '';
       const expected = expectedInput.text;
-      // Browsers may replace unchanged spaces with NBSP around nested inline elements.
+      // Browsers may interchange spaces and NBSP while normalizing editable DOM.
       if (actual !== expected && actual.length === expected.length &&
           actual.split('').every((character, index) => character === expected[index] ||
-            (character === '\u00a0' && expected[index] === ' '))) {
+            (character === '\u00a0' && expected[index] === ' ') ||
+            (character === ' ' && expected[index] === '\u00a0'))) {
         const selection = readTextSelection(el);
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         let offset = 0;
@@ -522,7 +523,7 @@ export class JigsawEditor extends EventEmitter {
     evt.stopPropagation();
     this.hookFailure = false;
     this.inputTarget = null;
-    this.expectedWrapperInput = null;
+    this.expectedTextInput = null;
     if (this.composing && /^(format|history)/.test(evt.inputType)) return;
     const format: Partial<Record<string, InlineRole>> = {
       formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strikethrough',
@@ -640,18 +641,19 @@ export class JigsawEditor extends EventEmitter {
     }
     this.inputTarget = element;
     if (evt.inputType === 'insertText' && evt.data !== null && !evt.isComposing && !this.composing &&
-        selection?.rangeCount && Array.from(element.querySelectorAll('*')).some(isApprovedPresentationWrapper)) {
+        selection?.rangeCount) {
       const id = element.getAttribute('data-editor-node-id');
       const node = id && this.document.root.getComplexNode(id);
-      if (node && this.matchesRenderedModel(node, element)) {
-        const range = selection.getRangeAt(0);
+      const range = selection.getRangeAt(0);
+      if (node && element.contains(range.startContainer) && element.contains(range.endContainer) &&
+          this.matchesRenderedModel(node, element)) {
         const prefix = range.cloneRange();
         prefix.selectNodeContents(element);
         prefix.setEnd(range.startContainer, range.startOffset);
         const start = prefix.toString().length;
         const end = start + range.toString().length;
         const text = this.textValue(node);
-        this.expectedWrapperInput = { element, text: text.slice(0, start) + evt.data + text.slice(end) };
+        this.expectedTextInput = { element, text: text.slice(0, start) + evt.data + text.slice(end) };
       }
     }
     if (!this.composing || !this.pendingInput) this.pendingInput = this.snapshot();

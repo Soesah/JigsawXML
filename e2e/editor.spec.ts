@@ -210,15 +210,16 @@ for (const processor of ['fallback', 'native'] as const) {
       await mount(page, { schema, stylesheet: stylesheet('<xsl:apply-templates/>'), config,
         xml: '<doc><paragraph>Hello <b>world</b></paragraph></doc>' });
       const block = page.locator('.jigsaw-content div.paragraph');
-      await expect(block).toHaveAttribute('contenteditable', 'true');
-      await expect(block.locator('p strong')).toHaveText('world');
-      expect(await block.locator('p').evaluate(element =>
+      const surface = block.locator('p');
+      await expect(surface).toHaveAttribute('contenteditable', 'true');
+      await expect(surface.locator('strong')).toHaveText('world');
+      expect(await surface.evaluate(element =>
         element.hasAttributeNS('https://www.front-crafter.nl/jigsaw', 'text-wrapper'))).toBe(false);
-      await block.locator('p').click();
-      await selectText(block, 5, 5);
+      await surface.click();
+      await selectText(surface, 5, 5);
       await page.keyboard.type('!');
       expect(await save(page)).toContain('<paragraph>Hello! <b>world</b></paragraph>');
-      await selectText(block, 0, 5);
+      await selectText(surface, 0, 5);
       await page.keyboard.press('ControlOrMeta+b');
       expect(await save(page)).toContain('<paragraph><b>Hello</b>! <b>world</b></paragraph>');
       await page.keyboard.press('ControlOrMeta+z');
@@ -228,12 +229,12 @@ for (const processor of ['fallback', 'native'] as const) {
 
       await mount(page, { schema, stylesheet: stylesheet('<xsl:apply-templates/>'), config,
         xml: '<doc><paragraph/></doc>' });
-      await expect(block).toHaveAttribute('contenteditable', 'true');
-      await expect(block).toHaveAttribute('data-jigsaw-placeholder-active', '');
-      await block.evaluate(element => {
+      await expect(surface).toHaveAttribute('contenteditable', 'true');
+      await expect(surface).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      await surface.evaluate(element => {
         (element as HTMLElement).focus();
         const range = document.createRange();
-        range.selectNodeContents(element.querySelector('p')!);
+        range.selectNodeContents(element);
         range.collapse(true);
         const selection = document.getSelection()!;
         selection.removeAllRanges();
@@ -244,10 +245,9 @@ for (const processor of ['fallback', 'native'] as const) {
 
       await mount(page, { schema, stylesheet: stylesheet('<xsl:apply-templates/>'), config,
         xml: '<doc><paragraph>Hello</paragraph></doc>' });
-      await selectText(block, 2, 2);
-      const interim = await block.evaluate(element => {
-        const paragraph = element.querySelector('p')!;
-        const text = paragraph.firstChild as Text;
+      await selectText(surface, 2, 2);
+      const interim = await surface.evaluate(element => {
+        const text = element.firstChild as Text;
         element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
         element.dispatchEvent(new InputEvent('beforeinput', {
           inputType: 'insertCompositionText', data: '字', isComposing: true, bubbles: true, cancelable: true,
@@ -259,7 +259,7 @@ for (const processor of ['fallback', 'native'] as const) {
         }));
         (document.querySelector('jigsaw-xml') as JigsawXML).save();
         const xml = window.harness.saves.at(-1)!.xml;
-        if (!element.isConnected || paragraph.firstChild !== text) throw new Error('Composition DOM was replaced');
+        if (!element.isConnected || element.firstChild !== text) throw new Error('Composition DOM was replaced');
         element.dispatchEvent(new CompositionEvent('compositionend', { data: '字', bubbles: true }));
         return xml;
       });
@@ -276,12 +276,96 @@ for (const processor of ['fallback', 'native'] as const) {
         await mount(page, { schema, stylesheet: unsafe, config, xml: '<doc><paragraph>Hello</paragraph></doc>' });
         await expect(block).toHaveAttribute('contenteditable', 'false');
       }
+      await mount(page, { schema, config, xml: '<doc><paragraph/></doc>',
+        stylesheet: stylesheet('<xsl:if test="."><xsl:apply-templates/></xsl:if>') });
+      await expect(block).toHaveAttribute('contenteditable', 'false');
+      await expect(surface).not.toHaveAttribute('contenteditable', 'true');
+      expect(await save(page)).toContain('<paragraph/>');
       await mount(page, { schema, stylesheet: stylesheet('<xsl:value-of select="."/>'), config,
         xml: '<doc><paragraph>Hello</paragraph></doc>' });
-      await expect(block).toHaveAttribute('contenteditable', 'true');
-      await selectText(block, 5, 5);
+      await expect(surface).toHaveAttribute('contenteditable', 'true');
+      await selectText(surface, 5, 5);
       await page.keyboard.type('!');
       expect(await save(page)).toContain('<paragraph>Hello!</paragraph>');
+
+      await mount(page, { schema, stylesheet: stylesheet('<xsl:apply-templates/>'), config,
+        xml: '<doc><paragraph>A&#160;B</paragraph></doc>' });
+      await selectText(surface, 1, 1);
+      await page.keyboard.type('x');
+      const saved = await save(page);
+      expect(await page.evaluate(xml => new DOMParser().parseFromString(xml, 'application/xml')
+        .querySelector('paragraph')?.textContent, saved)).toBe('Ax\u00a0B');
+    });
+
+    test('inserts and edits nested section headings on their presentation surfaces', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:sequence>
+          <xs:element ref="section" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="section"><xs:complexType><xs:sequence>
+          <xs:element name="heading" type="xs:string"/>
+          <xs:element name="paragraph" type="xs:string" maxOccurs="unbounded"/>
+          <xs:element ref="section" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="doc"><main><xsl:apply-templates/></main></xsl:template>
+        <xsl:template match="section"><div class="shell"><div class="section"><xsl:apply-templates/></div></div></xsl:template>
+        <xsl:template match="section/heading"><div class="heading"><h2><xsl:apply-templates/></h2></div></xsl:template>
+        <xsl:template match="section/section/heading"><div class="heading"><h3><xsl:apply-templates/></h3></div></xsl:template>
+        <xsl:template match="section/section/section/heading"><div class="heading"><h4><xsl:value-of select="."/></h4></div></xsl:template>
+        <xsl:template match="paragraph"><p><xsl:apply-templates/></p></xsl:template>
+      </xsl:stylesheet>`;
+      const config = { nodes: [
+        { node: 'doc', name: 'Document' },
+        { node: 'section', name: 'Section', roles: ['section'] },
+        { node: 'heading', name: 'Heading', roles: ['sectionHeading'], placeholder: 'Heading' },
+        { node: 'paragraph', name: 'Paragraph', roles: ['paragraph'] },
+      ] };
+      await mount(page, { schema, stylesheet, config,
+        xml: '<doc><section><heading>Parent</heading><paragraph>Body</paragraph></section>' +
+          '<section><heading>Sibling</heading><paragraph>Other</paragraph></section></doc>' });
+      await expect(page.locator('.jigsaw-content h2')).toHaveText(['Parent', 'Sibling']);
+      await expect(page.locator('.jigsaw-content h2').first()).toHaveAttribute('contenteditable', 'true');
+      await page.locator('.jigsaw-content p').first().click();
+      const insert = page.locator('[data-action="insert"]');
+      await insert.locator('summary').click();
+      await insert.getByRole('button', { name: 'Section (Section)', exact: true }).click();
+      const heading = page.locator('.jigsaw-content h3');
+      await expect(heading).toBeFocused();
+      await expect(heading).toHaveAttribute('data-jigsaw-placeholder-active', '');
+      const empty = await save(page);
+      expect(empty).toContain('<section><heading/><paragraph/></section>');
+      await mount(page, { schema, stylesheet, config, xml: empty });
+      await expect(heading).toHaveAttribute('contenteditable', 'true');
+      await expect(heading).toBeEmpty();
+      await heading.click();
+      await page.keyboard.insertText('Child');
+      expect(await save(page)).toContain('<heading>Child</heading>');
+      await page.locator('.jigsaw-content h2').last().click();
+      await expect(page.locator('.jigsaw-content h2').last()).toHaveText('Sibling');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toContain('<heading/>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<heading>Child</heading>');
+      await heading.click();
+      await page.keyboard.press('End');
+      await page.keyboard.type('!');
+      expect(await save(page)).toContain('<heading>Child!</heading>');
+      await heading.locator('..').locator('..').locator(':scope > p').click();
+      await insert.locator('summary').click();
+      await insert.getByRole('button', { name: 'Section (Section)', exact: true }).first().click();
+      const deepHeading = page.locator('.jigsaw-content h4');
+      await expect(deepHeading).toBeFocused();
+      await page.keyboard.insertText('Grand');
+      expect(await save(page)).toContain('<heading>Grand</heading>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).not.toContain('<heading>Grand</heading>');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<heading>Grand</heading>');
+      await expect(page.locator('.jigsaw-content h2').last()).toHaveText('Sibling');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
     test('edits text in an unused optional wildcard without accepting wildcard elements', async ({ localPage: page }) => {

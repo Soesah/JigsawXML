@@ -5,6 +5,18 @@ const XML = 'http://www.w3.org/XML/1998/namespace';
 const attribute = '@[A-Za-z_][\\w.-]*(?::[A-Za-z_][\\w.-]*)?';
 const attributeUnion = new RegExp(`^\\s*${attribute}(?:\\s*\\|\\s*${attribute})*\\s*$`);
 
+export function isStaticAttributeCopy(node: Element): boolean {
+  if (node.namespaceURI !== XSL || node.localName !== 'copy-of' ||
+      Array.from(node.attributes).some(attribute =>
+        attribute.namespaceURI !== 'http://www.w3.org/2000/xmlns/' && attribute.name !== 'select')) return false;
+  const select = node.getAttribute('select') ?? '';
+  return attributeUnion.test(select) && !select.split('|').some(part => {
+    const name = part.trim().slice(1);
+    const prefix = name.includes(':') ? name.split(':')[0] : null;
+    return prefix !== null && node.lookupNamespaceURI(prefix) === EDITOR_NAMESPACE;
+  });
+}
+
 /** Place the editor marker after statically known leading attribute copies. */
 export function markAttributeCopyOutputs(stylesheet: Document): void {
   if (Array.from(stylesheet.getElementsByTagName('*')).some(element =>
@@ -29,13 +41,7 @@ export function markAttributeCopyOutputs(stylesheet: Document): void {
       const leading: Element[] = [];
       for (const node of Array.from(output.childNodes)) {
         if (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) continue;
-        if (!(node instanceof Element) || node.namespaceURI !== XSL || node.localName !== 'copy-of') break;
-        const select = node.getAttribute('select') ?? '';
-        if (!attributeUnion.test(select) || select.split('|').some(part => {
-          const name = part.trim().slice(1);
-          const prefix = name.includes(':') ? name.split(':')[0] : null;
-          return prefix !== null && node.lookupNamespaceURI(prefix) === EDITOR_NAMESPACE;
-        })) break;
+        if (!(node instanceof Element) || !isStaticAttributeCopy(node)) break;
         leading.push(node);
       }
       if (!leading.length || instructions.some(instruction =>

@@ -1,4 +1,21 @@
 const approvedWrappers = new WeakSet<Element>();
+const surfaceElements = new Set([
+  'address', 'article', 'aside', 'b', 'blockquote', 'cite', 'code', 'dd', 'dfn', 'div', 'dt', 'em',
+  'figcaption', 'figure', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'i',
+  'kbd', 'li', 'main', 'mark', 'p', 'pre', 'q', 's', 'samp', 'section', 'small', 'span', 'strong', 'sub',
+  'sup', 'td', 'th', 'time', 'u', 'var',
+]);
+
+export function isPresentationSurface(element: Element): boolean {
+  return (!element.namespaceURI || element.namespaceURI === 'http://www.w3.org/1999/xhtml') &&
+    surfaceElements.has(element.localName.toLowerCase()) &&
+    !element.hasAttribute('contenteditable') && !element.hasAttribute('hidden') &&
+    !element.hasAttribute('inert') && element.getAttribute('aria-hidden') !== 'true' &&
+    !element.hasAttribute('role') && !element.hasAttribute('tabindex') &&
+    !element.hasAttribute('data-editor-node-id') &&
+    !element.hasAttribute('data-jigsaw-edit-attribute') && !element.hasAttribute('data-jigsaw-auto-source') &&
+    !Array.from(element.attributes).some(attribute => /^on/i.test(attribute.name));
+}
 
 export function approvePresentationWrapper(element: Element): void {
   approvedWrappers.add(element);
@@ -9,13 +26,7 @@ export function isApprovedPresentationWrapper(element: Element): boolean {
 }
 
 export function isPresentationWrapper(element: Element): boolean {
-  return (!element.namespaceURI || element.namespaceURI === 'http://www.w3.org/1999/xhtml') &&
-    ['span', 'div', 'p'].includes(element.localName.toLowerCase()) &&
-    !element.hasAttribute('contenteditable') && !element.hasAttribute('hidden') &&
-    element.getAttribute('aria-hidden') !== 'true' &&
-    !element.hasAttribute('role') && !element.hasAttribute('tabindex') &&
-    !element.hasAttribute('data-editor-node-id') &&
-    !element.hasAttribute('data-jigsaw-edit-attribute') && !element.hasAttribute('data-jigsaw-auto-source');
+  return isPresentationSurface(element);
 }
 
 export function presentationParts(
@@ -23,6 +34,7 @@ export function presentationParts(
   nodeId: (element: Element) => string | null,
   isWrapper: (element: Element) => boolean,
   allowWrappedText: (wrapper: Element) => boolean = () => true,
+  ignoreIdentity: (wrapper: Element) => boolean = () => false,
 ): Array<string | Element> | null {
   const parts: Array<string | Element> = [];
   const appendText = (value: string) => {
@@ -37,7 +49,7 @@ export function presentationParts(
         if (insideWrapper && !allowWrappedText(element) && child.textContent) return false;
         appendText(child.textContent ?? '');
       } else if (child.nodeType === Node.PROCESSING_INSTRUCTION_NODE &&
-          (child as ProcessingInstruction).target === 'editor-id' && element === root) {
+          (child as ProcessingInstruction).target === 'editor-id' && (element === root || ignoreIdentity(element))) {
         continue;
       } else if (child instanceof Element) {
         if (nodeId(child)) parts.push(child);

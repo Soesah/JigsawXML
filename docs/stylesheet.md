@@ -76,17 +76,28 @@ such as `30 min` remain valid; integer schemas enforce integer lexical values.
 ## Editable element mapping
 
 XSL output must map each editable XML element to one rendered element, with
-the same text and XML child order. Unmapped HTML `span`, `div` and `p`
-presentation wrappers around mapped child elements are supported when they
-preserve that structure. A direct wrapper in a template may also contain text
-when it consists solely of an identity `xsl:apply-templates` or
-`xsl:value-of select="."` that the editor can prove safe. For example:
+the same text and XML child order. Noninteractive HTML presentation wrappers
+around mapped child elements are supported when they preserve that structure.
+When a template root contains a single, provably safe content surface, the
+editor maps the XML element to that inner element rather than its outer
+presentation container. The surface may contain text when it consists solely
+of an identity `xsl:apply-templates` or `xsl:value-of select="."` that the
+editor can prove safe. For example, the `p` is the editable element here:
 
 ```xml
 <xsl:template match="paragraph">
   <div><p><xsl:apply-templates/></p></div>
 </xsl:template>
 ```
+
+Headings and other noninteractive text-bearing HTML elements can also serve as
+surfaces. A newly inserted empty text-capable XML element does not need a
+persistent text node or placeholder character: if its stylesheet emits a safe
+empty surface, the editor can focus it and accept typing. A stylesheet that
+omits that surface for empty content cannot make the empty element editable.
+Empty output must also have a provable identity instruction; an empty result
+from conditional or generated content is not enough to establish an editing
+surface. Leading static attribute copies are supported.
 
 Custom text-dispatch rules, generated text, interactive or hidden wrappers,
 duplicate mappings, reordered children and text-transforming output remain

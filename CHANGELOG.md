@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Map provably safe XSL presentation content to its inner editing surface,
+  including empty nested headings, without inserting placeholder text into XML.
 - Reduced repeated document-wide ID scans while planning table edits; complete
   staged plans still receive full schema and ID validation.
 - Reduced allocations during schema validation and staged editing of large tables.

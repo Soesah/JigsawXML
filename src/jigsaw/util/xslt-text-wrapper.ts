@@ -1,4 +1,6 @@
 import { EDITOR_NAMESPACE } from '../core/info';
+import { isPresentationSurface } from './presentation-wrapper';
+import { isStaticAttributeCopy } from './xslt-attribute-copy';
 
 const XSL = 'http://www.w3.org/1999/XSL/Transform';
 const XML = 'http://www.w3.org/XML/1998/namespace';
@@ -21,14 +23,22 @@ export function markTextWrappers(stylesheet: Document, token: string): void {
     }));
 
   for (const wrapper of elements) {
-    if (wrapper.namespaceURI && wrapper.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
-    if (!['p', 'div', 'span'].includes(wrapper.localName.toLowerCase())) continue;
-    const parent = wrapper.parentElement;
-    if (!parent || !parent.parentElement || parent.parentElement.namespaceURI !== XSL ||
-        parent.parentElement.localName !== 'template' ||
-        (parent.namespaceURI && parent.namespaceURI !== 'http://www.w3.org/1999/xhtml')) continue;
+    if (!isPresentationSurface(wrapper)) continue;
+    let parent = wrapper.parentElement;
+    if (!parent) continue;
+    if (parent.namespaceURI !== XSL) {
+      if (!isPresentationSurface(parent)) continue;
+      while (parent.parentElement && parent.parentElement.namespaceURI !== XSL) {
+        parent = parent.parentElement;
+        if (!isPresentationSurface(parent)) break;
+      }
+      if (!isPresentationSurface(parent) || !parent.parentElement) continue;
+      parent = parent.parentElement;
+    }
+    if (parent.namespaceURI !== XSL || parent.localName !== 'template') continue;
     const content = Array.from(wrapper.childNodes).filter(node =>
       node.nodeType !== Node.TEXT_NODE || /\S/.test(node.textContent ?? ''));
+    while (content[0] instanceof Element && isStaticAttributeCopy(content[0])) content.shift();
     if (content.length !== 1 || !(content[0] instanceof Element)) continue;
     const instruction = content[0];
     if (instruction.namespaceURI !== XSL || instruction.childNodes.length) continue;

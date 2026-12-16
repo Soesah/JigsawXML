@@ -5,7 +5,7 @@ import { AttributeField, attributeFields } from '../document/attribute-edit';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { NodeConfiguration } from '../node-config/node-configuration';
 import { directAttribute, DirectAttributeHandlers } from '../ui/direct-attribute';
-import { approvePresentationWrapper, isPresentationWrapper, presentationParts } from '../util/presentation-wrapper';
+import { approvePresentationWrapper, isPresentationSurface, isPresentationWrapper, presentationParts } from '../util/presentation-wrapper';
 import { EDITOR_NAMESPACE } from '../core/info';
 
 export interface DOMRendererHandlers {
@@ -38,13 +38,17 @@ export class DOMRenderer {
     const attributeCounts = new Map<string, number>();
     const occurrences = new Map<string, number>();
     const wrappers = new Set<Element>();
+    const relocated = new Map<Element, string>();
+    const suppressed = new Set<Element>();
+    const nodeId = (element: Element) => relocated.get(element) ??
+      (suppressed.has(element) ? null : this.nodeId(element));
     const owner = (node: Element): ComplexNode | null => {
       if (node.hasAttribute('data-jigsaw-auto-owner')) {
         return findModel(node.getAttribute('data-jigsaw-auto-owner') ?? '');
       }
       let ancestor = node.parentElement;
       while (ancestor) {
-        const id = this.nodeId(ancestor);
+        const id = nodeId(ancestor);
         if (id) return findModel(id);
         ancestor = ancestor.parentElement;
       }
@@ -63,6 +67,30 @@ export class DOMRenderer {
     };
     count(root);
 
+    const relocate = (node: Element): void => {
+      Array.from(node.children).forEach(relocate);
+      const id = this.nodeId(node);
+      const model = id && findModel(id);
+      if (!id || counts.get(id) !== 1 || !model || !this.presentationToken || !isPresentationSurface(node)) return;
+      let current = node;
+      while (true) {
+        const children = Array.from(current.childNodes).filter(child =>
+          !(current === node && child.nodeType === Node.PROCESSING_INSTRUCTION_NODE &&
+            (child as ProcessingInstruction).target === 'editor-id'));
+        if (children.length !== 1 || !(children[0] instanceof Element)) return;
+        const next = children[0];
+        if (nodeId(next) || !isPresentationSurface(next)) return;
+        current = next;
+        if (current.getAttributeNS(EDITOR_NAMESPACE, 'text-wrapper') === this.presentationToken &&
+            this.isContentEditable(model, current, counts, new Set(), nodeId, suppressed)) {
+          suppressed.add(node);
+          relocated.set(current, id);
+          return;
+        }
+      }
+    };
+    relocate(root);
+
     const renderNode = (node: Element): Element => {
       const html = !node.namespaceURI || node.namespaceURI === 'http://www.w3.org/1999/xhtml';
       const element = html ? document.createElement(node.localName)
@@ -72,13 +100,13 @@ export class DOMRenderer {
         if (attr.namespaceURI) element.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
         else element.setAttribute(attr.name, attr.value);
       }
-      const id = this.nodeId(node);
+      const id = nodeId(node);
       if (wrappers.has(node)) approvePresentationWrapper(element);
       let placeholderNode: ComplexNode | undefined;
       if (id) {
         element.setAttribute('data-editor-node-id', id);
         const model = findModel(id);
-        const editable = counts.get(id) === 1 && this.isContentEditable(model, node, counts, wrappers);
+        const editable = counts.get(id) === 1 && this.isContentEditable(model, node, counts, wrappers, nodeId, suppressed);
         element.setAttribute('contenteditable', String(editable));
         if (editable) {
           if (model && config?.hasNodePlaceholder(model.schema.name, model.namespaceURI)) placeholderNode = model;
@@ -162,7 +190,8 @@ export class DOMRenderer {
     return instructions.length === 1 ? instructions[0].textContent || null : null;
   }
 
-  private isContentEditable(model: ComplexNode | null, element: Element, counts: Map<string, number>, wrappers: Set<Element>): boolean {
+  private isContentEditable(model: ComplexNode | null, element: Element, counts: Map<string, number>, wrappers: Set<Element>,
+    nodeId: (element: Element) => string | null, suppressed: Set<Element>): boolean {
     if (!model || (!model.mixed && model.schema.valueType !== SchemaType.String)) return false;
     const candidates = new Set<Element>();
     const matches = (current: ComplexNode, rendered: Element): boolean => {
@@ -176,18 +205,23 @@ export class DOMRenderer {
           else expected.push(child.value);
         } else if (isElement(child)) expected.push(child);
       }
-      const actual = presentationParts(rendered, child => this.nodeId(child), child => {
-        if (!isPresentationWrapper(child)) return false;
+      const actual = presentationParts(rendered, nodeId, child => {
+        if (!isPresentationWrapper(child) ||
+            (!isPresentationSurface(rendered) && !['span', 'div', 'p'].includes(child.localName.toLowerCase()))) return false;
         candidates.add(child);
         return true;
       }, child => !!this.presentationToken &&
-        child.getAttributeNS(EDITOR_NAMESPACE, 'text-wrapper') === this.presentationToken);
-      return !!actual && expected.length === actual.length && expected.every((part, index) => {
-        const output = actual[index];
-        return typeof part === 'string' ? part === output :
-          output instanceof Element && this.nodeId(output) === part.uuid &&
-          counts.get(part.uuid) === 1 && matches(part, output);
-      });
+        child.getAttributeNS(EDITOR_NAMESPACE, 'text-wrapper') === this.presentationToken,
+      child => suppressed.has(child));
+      return !!actual && expected.length === actual.length &&
+        (expected.length !== 0 || !this.presentationToken ||
+          rendered.getAttributeNS(EDITOR_NAMESPACE, 'text-wrapper') === this.presentationToken) &&
+        expected.every((part, index) => {
+          const output = actual[index];
+          return typeof part === 'string' ? part === output :
+            output instanceof Element && nodeId(output) === part.uuid &&
+            counts.get(part.uuid) === 1 && matches(part, output);
+        });
     };
     if (!matches(model, element)) return false;
     candidates.forEach(wrapper => wrappers.add(wrapper));

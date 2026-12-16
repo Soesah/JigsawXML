@@ -27,7 +27,7 @@ function setup() {
   };
   const renderer = new DOMRenderer(model);
   const render = (source: string) => renderer.render(parseXMLDocument(source).documentElement, handlers);
-  return { root, paragraph, bold, handlers, render };
+  return { model, root, paragraph, bold, handlers, render };
 }
 
 it('preserves mapped XHTML text, safe editing and event handlers', () => {
@@ -75,17 +75,87 @@ it('allows structural wrappers only when text and mapped children match in order
     `<strong><?editor-id ${bold.uuid}?>world</strong></span></span></p>`);
   expect(safe.getAttribute('contenteditable')).toBe('true');
   expect(safe.querySelector('strong')?.getAttribute('contenteditable')).toBe('true');
+  expect(render(`<p><?editor-id ${paragraph.uuid}?>Hello <em><strong><?editor-id ${bold.uuid}?>world</strong></em></p>`)
+    .getAttribute('contenteditable')).toBe('true');
 
   for (const body of [
     `Hello world<span><strong><?editor-id ${bold.uuid}?></strong></span>`,
     `Hello <span><strong><?editor-id ${bold.uuid}?>WORLD</strong></span>`,
     `Hello <span contenteditable="false"><strong><?editor-id ${bold.uuid}?>world</strong></span>`,
     `Hello <span><strong><?editor-id ${bold.uuid}?>world</strong></span><strong><?editor-id ${bold.uuid}?>world</strong>`,
-    `Hello <em><strong><?editor-id ${bold.uuid}?>world</strong></em>`,
     `<span>Hello <strong><?editor-id ${bold.uuid}?>world</strong></span>`,
   ]) {
     expect(render(`<p><?editor-id ${paragraph.uuid}?>${body}</p>`).getAttribute('contenteditable')).toBe('false');
   }
+});
+
+it.each(['h2', 'h3', 'h4', 'figcaption'])('moves a unique mapping to a proven %s content surface', tag => {
+  const { model, root, paragraph, bold, handlers } = setup();
+  const transformed = parseXMLDocument(`<main xmlns:editor="https://www.front-crafter.nl/jigsaw">
+    <?editor-id ${root.uuid}?><div class="outer"><?editor-id ${paragraph.uuid}?>
+    <section><${tag} editor:text-wrapper="token">Hello <strong><?editor-id ${bold.uuid}?>world</strong></${tag}></section>
+    </div></main>`.replace(/\n\s*/g, ''));
+  const result = new DOMRenderer(model, 'token').render(transformed.documentElement, handlers);
+  const surface = result.querySelector(tag)!;
+  expect(result.querySelector('.outer')?.hasAttribute('data-editor-node-id')).toBe(false);
+  expect(surface.getAttribute('data-editor-node-id')).toBe(paragraph.uuid);
+  expect(surface.getAttribute('contenteditable')).toBe('true');
+  expect(surface.querySelector('strong')?.getAttribute('data-editor-node-id')).toBe(bold.uuid);
+  expect(surface.hasAttributeNS('https://www.front-crafter.nl/jigsaw', 'text-wrapper')).toBe(false);
+});
+
+it('preserves a mapped parent when a child identity moves through presentation elements', () => {
+  const { model, paragraph, bold, handlers } = setup();
+  const transformed = parseXMLDocument(`<p xmlns:editor="https://www.front-crafter.nl/jigsaw"><?editor-id ${paragraph.uuid}?>Hello ` +
+    `<section><?editor-id ${bold.uuid}?><h3 editor:text-wrapper="token">world</h3></section></p>`);
+  const result = new DOMRenderer(model, 'token').render(transformed.documentElement, handlers);
+  expect(result.getAttribute('contenteditable')).toBe('true');
+  expect(result.querySelector('h3')?.getAttribute('data-editor-node-id')).toBe(bold.uuid);
+  expect(result.querySelector('h3')?.getAttribute('contenteditable')).toBe('true');
+});
+
+it('does not move mappings into interactive, generated, ambiguous or mismatched content', () => {
+  const model = new ComplexDocument(parseXMLDocument('<doc id="one"><p>Hello <b>world</b></p></doc>'), parseXMLDocument(schema));
+  const { handlers } = setup();
+  const p = model.root.firstElementChild;
+  const b = p.firstElementChild;
+  const render = (inner: string) => new DOMRenderer(model, 'token').render(parseXMLDocument(
+    `<div xmlns:editor="https://www.front-crafter.nl/jigsaw"><?editor-id ${p.uuid}?>${inner}</div>`).documentElement, handlers);
+  const text = `Hello <strong><?editor-id ${b.uuid}?>world</strong>`;
+  for (const body of [
+    `<button editor:text-wrapper="token">${text}</button>`,
+    `<h3 role="button" editor:text-wrapper="token">${text}</h3>`,
+    `<h3 onclick="go()" editor:text-wrapper="token">${text}</h3>`,
+    `<h3 editor:text-wrapper="token">changed</h3>`,
+    `<h3>${text}</h3>`,
+    `<h3 editor:text-wrapper="token">${text}</h3><span/>`,
+    `<h3 editor:text-wrapper="token">${text}</h3>generated`,
+  ]) {
+    const result = render(body);
+    expect(result.getAttribute('contenteditable')).toBe('false');
+    expect(result.querySelector('[data-editor-node-id]')?.getAttribute('data-editor-node-id')).not.toBe(p.uuid);
+  }
+});
+
+it('keeps duplicate mapped surfaces noneditable', () => {
+  const { model, paragraph, bold, handlers } = setup();
+  const copy = `<div><?editor-id ${paragraph.uuid}?><h3 editor:text-wrapper="token">Hello ` +
+    `<strong><?editor-id ${bold.uuid}?>world</strong></h3></div>`;
+  const source = parseXMLDocument(`<main xmlns:editor="https://www.front-crafter.nl/jigsaw">${copy}${copy}</main>`);
+  const result = new DOMRenderer(model, 'token').render(source.documentElement, handlers);
+  expect(Array.from(result.querySelectorAll('div')).map(element => element.getAttribute('contenteditable')))
+    .toEqual(['false', 'false']);
+  expect(result.querySelectorAll('h3[contenteditable="true"]')).toHaveLength(0);
+});
+
+it('refuses an empty mapping without a proven identity output surface', () => {
+  const { handlers } = setup();
+  const model = new ComplexDocument(parseXMLDocument('<doc id="one"><p/></doc>'), parseXMLDocument(schema));
+  const id = model.root.firstElementChild.uuid;
+  const render = (attribute: string) => new DOMRenderer(model, 'token').render(parseXMLDocument(
+    `<p xmlns:editor="https://www.front-crafter.nl/jigsaw" ${attribute}><?editor-id ${id}?></p>`).documentElement, handlers);
+  expect(render('').getAttribute('contenteditable')).toBe('false');
+  expect(render('editor:text-wrapper="token"').getAttribute('contenteditable')).toBe('true');
 });
 
 it('rejects reordered mapped children even if their text is identical', () => {

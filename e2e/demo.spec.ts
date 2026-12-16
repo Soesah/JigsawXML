@@ -640,8 +640,8 @@ for (const processor of ['fallback', 'native'] as const) {
       Object.defineProperty(event, 'clipboardData', { value: data });
       element.dispatchEvent(event);
     });
-    const nested = page.locator('.jigsaw-content .section > .section');
-    await expect(nested.locator(':scope > h2')).toHaveText('New heading');
+    const nested = page.locator('.jigsaw-content .section > .section, .jigsaw-content .section > .container > .section');
+    await expect(nested.locator(':scope > :is(h2, h3), :scope > .heading > :is(h2, h3)')).toHaveText('New heading');
     await expect(nested.locator(':scope > p strong')).toHaveText('bold');
     await expect(nested.locator('li')).toHaveCount(2);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -824,7 +824,7 @@ test(`uses host image and link pickers with schema-checked undoable dialogs usin
   test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
     'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
   const editor = page.locator('jigsaw-xml');
-  const heading = page.locator('.jigsaw-content .section > h2').first();
+  const heading = page.locator('.jigsaw-content .section :is(h2, h3, h4)').first();
   await expect(heading).toHaveAttribute('contenteditable', 'true');
   await editor.evaluate(element => {
     (element as HTMLElement & { pickerCapabilities: { link: boolean; image: boolean } })
@@ -948,7 +948,7 @@ test('collects additional schema-required image attributes before insertion', as
     );
     await ready;
   });
-  await page.locator('.jigsaw-content .section > h2').first().click();
+  await page.locator('.jigsaw-content .section :is(h2, h3, h4)').first().click();
   const menu = page.locator('details[data-action="insert"]');
   await menu.locator('summary').click();
   await menu.getByRole('button', { name: 'Image (Section)', exact: true }).click();
@@ -1402,7 +1402,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await page.goto('/article/article-demo.html');
     test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
       'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
-    const heading = page.locator('.jigsaw-content .section > h2').first();
+    const heading = page.locator('.jigsaw-content .section :is(h2, h3, h4)').first();
     await heading.click();
     await expect(page.getByRole('button', { name: 'Indent section', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Outdent section', exact: true })).toBeDisabled();
@@ -1442,40 +1442,43 @@ for (const processor of ['fallback', 'native'] as const) {
     const insert = page.locator('details[data-action="insert"]');
     await insert.locator('summary').click();
     await insert.getByRole('button', { name: 'Section (Article)', exact: true }).click();
-    const top = page.locator('.jigsaw-content .article-container > .section').first();
-    await expect(top.locator(':scope > h2')).toBeFocused();
+    const topSections = page.locator('.jigsaw-content .article-container > .section, .jigsaw-content .article-container > .container > .section');
+    const top = topSections.first();
+    const sectionHeading = ':scope > :is(h2, h3, h4), :scope > .heading > :is(h2, h3, h4)';
+    const nestedSection = ':scope > .section, :scope > .container > .section';
+    await expect(top.locator(sectionHeading)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(top.locator(':scope > p')).toHaveCount(2);
     await expect(top.locator(':scope > p').first()).toBeFocused();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await top.locator(':scope > h2').click();
+    await top.locator(sectionHeading).click();
     await page.keyboard.insertText('Parent');
     await top.locator(':scope > p').click();
     await page.keyboard.press('Enter');
-    const sibling = page.locator('.jigsaw-content .article-container > .section').nth(1);
-    await expect(sibling.locator(':scope > h2')).toBeFocused();
+    const sibling = topSections.nth(1);
+    await expect(sibling.locator(sectionHeading)).toBeFocused();
     await page.keyboard.insertText('Child');
     const indent = page.getByRole('button', { name: 'Indent section', exact: true });
     await expect(indent).toBeEnabled();
     await indent.click();
-    const child = top.locator(':scope > .section');
-    await expect(child.locator(':scope > h2')).toHaveText('Child');
-    await expect(child.locator(':scope > h2')).toBeFocused();
+    const child = top.locator(nestedSection);
+    await expect(child.locator(sectionHeading)).toHaveText('Child');
+    await expect(child.locator(sectionHeading)).toBeFocused();
     await expect(child).toHaveCSS('border-inline-start-width', '2px');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(top.locator(':scope > .section')).toHaveCount(0);
+    await expect(top.locator(nestedSection)).toHaveCount(0);
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
-    await expect(child.locator(':scope > h2')).toHaveText('Child');
-    await child.locator(':scope > h2').click({ button: 'right' });
+    await expect(child.locator(sectionHeading)).toHaveText('Child');
+    await child.locator(sectionHeading).click({ button: 'right' });
     const menu = page.getByRole('menu', { name: 'Document actions' });
     await menu.getByRole('menuitem', { name: 'Outdent section', exact: true }).click();
-    await expect(top.locator(':scope > .section')).toHaveCount(0);
+    await expect(top.locator(nestedSection)).toHaveCount(0);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('#saved-xml')).toHaveValue(/<section><heading>Parent<\/heading><paragraph\/><\/section><section><heading>Child<\/heading><paragraph\/><\/section>/);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(child.locator(':scope > h2')).toHaveText('Child');
+    await expect(child.locator(sectionHeading)).toHaveText('Child');
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
-    await expect(top.locator(':scope > .section')).toHaveCount(0);
+    await expect(top.locator(nestedSection)).toHaveCount(0);
     await expect(page.locator('#demo-error')).toBeEmpty();
   });
 }

@@ -164,13 +164,15 @@ for every schema or document.
 
 ## Presentation wrappers
 
-The renderer accepts unmapped, noninteractive HTML `span`, `div` and `p` wrappers
-inside editable mappings when text and XML child identities match in order.
-The stylesheet instrumentation also marks a direct template wrapper containing
-only provable identity text output; other direct wrapper text stays noneditable.
-Editing checks retain only wrappers approved by the renderer. Duplicate or
-ambiguous mappings, reordered model content and generated text remain
-noneditable. Text-transforming output, such as case conversion, is out of scope.
+The renderer accepts safe noninteractive HTML presentation wrappers inside
+editable mappings when text and XML child identities match in order. When a
+template contains a single provable identity-output surface, the editor maps
+editable content to that surface instead of the outer presentation container.
+The stylesheet instrumentation marks qualifying identity output, including
+empty output; no synthetic XML text is needed. Editing checks retain only
+wrappers approved by the renderer. Duplicate or ambiguous mappings, reordered
+model content and generated text remain noneditable. Text-transforming output,
+such as case conversion, is out of scope.
 
 ## CI and releases
 
