@@ -13,6 +13,24 @@ const nestedArticleSchema = readFileSync(join(process.cwd(), 'demo/article/artic
     <xs:element name="bold" type="inlineContentType"/><xs:element ref="ul"/><xs:element ref="ol"/>
   </xs:choice></xs:complexType></xs:schema>`);
 
+test('describes each demo and navigates back to the full listing', async ({ page }) => {
+  const demos = [
+    { name: 'Recipe demo', description: /ingredients, steps and attributes/ },
+    { name: 'Article demo', description: /nested sections, formatted text and tables/ },
+    { name: 'DITA topic demo', description: /OASIS DITA 1\.3 Base schema/ },
+  ];
+  await page.goto('/');
+  for (const demo of demos) {
+    const link = page.getByRole('link', { name: demo.name, exact: true });
+    await expect(link.locator('..')).toContainText(demo.description);
+    await link.click();
+    const navigation = page.locator('main > p').first();
+    await expect(navigation.getByRole('link')).toHaveCount(1);
+    await navigation.getByRole('link', { name: 'All demos', exact: true }).click();
+    await expect(page).toHaveTitle('JigsawXML demos');
+  }
+});
+
 for (const processor of ['fallback', 'native'] as const) {
   for (const fixture of clipboardFixtures) {
     for (const nested of [false, true]) {
@@ -1908,6 +1926,7 @@ for (const processor of ['fallback', 'native'] as const) {
       'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     await page.getByRole('link', { name: 'Recipe demo' }).click();
     await expect(page.locator('.jigsaw-content li.ingredient').first()).toBeVisible();
+    await page.getByRole('link', { name: 'All demos' }).click();
     await page.getByRole('link', { name: 'Article demo' }).click();
     await expect(page).toHaveTitle('Article demo');
     const title = page.locator('.jigsaw-content h1');
@@ -1918,7 +1937,7 @@ for (const processor of ['fallback', 'native'] as const) {
     await expect(page.locator('.jigsaw-content td').first()).toHaveAttribute('rowspan', '2');
     await expect(page.locator('.jigsaw-content pre')).toHaveAttribute('contenteditable', 'true');
     await expect(page.locator('#demo-error')).toBeEmpty();
-    await expect(page.getByRole('link', { name: 'Recipe demo' })).toHaveAttribute('href', '../recipe/recipe-demo.html');
+    await expect(page.getByRole('link', { name: 'All demos' })).toHaveAttribute('href', '../');
     await title.evaluate(element => {
       element.focus(); const range = document.createRange(); range.selectNodeContents(element);
       const selection = document.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
