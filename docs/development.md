@@ -189,10 +189,21 @@ and `develop` never publish. Nothing deploys the demo.
 The public package is **`@soesah/jigsaw-xml`** on npm and GitHub Packages.
 The workflow creates a GitHub Release/tag `v<package.json version>` and publishes
 the same tarball to both registries. Stable versions use `latest`; prereleases
-use `next`. Versions must be SemVer without build metadata. Bump the version
-explicitly, for example `npm version patch --no-git-tag-version`, and commit both
-package manifests before merging to `main`; the workflow never bumps versions
-or creates version commits.
+use `next`. Versions must be SemVer without build metadata.
+
+To prepare a release before merging to `main`:
+
+1. Choose the intended version and bump it explicitly, for example with
+   `npm version patch --no-git-tag-version`.
+2. Move the included entries from `CHANGELOG.md`'s `Unreleased` section into a
+   new `## <version> — YYYY-MM-DD` section for that version. Keep `Unreleased`
+   for subsequent changes and any entries not included in the release.
+3. Review the release contents and commit `CHANGELOG.md`, `package.json` and
+   `package-lock.json` together in the same version-bump commit.
+
+The workflow never bumps versions, updates the changelog or creates version
+commits; a successful `main` push can publish the checked artifact, subject to
+the destination checks described below.
 
 Before enabling releases, configure npm trusted publishing for
 `Soesah/JigsawXML`, workflow **`ci-release.yml`**, for this package and its
