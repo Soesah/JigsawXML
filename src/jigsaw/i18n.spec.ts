@@ -1,4 +1,15 @@
-import { Localization } from './i18n';
+import { englishMessages, Localization } from './i18n';
+
+it('provides an immutable, complete English template for translation catalogs', () => {
+  const i18n = new Localization();
+  expect(Object.isFrozen(englishMessages)).toBe(true);
+  expect(englishMessages.editName).toContain('{name}');
+  const messages = { ...englishMessages, save: 'Enregistrer' };
+  i18n.translations = { fr: { messages } };
+  i18n.locale = 'fr';
+  expect(i18n.text('save')).toBe('Enregistrer');
+  expect(i18n.text('editName', { name: 'ID' })).toBe(englishMessages.editName.replace('{name}', 'ID'));
+});
 
 it('resolves canonical locale catalogs with language and English fallback', () => {
   const i18n = new Localization();

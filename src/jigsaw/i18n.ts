@@ -157,6 +157,9 @@ const english = Object.freeze({
 
 export type TranslationKey = keyof typeof english;
 
+/** Immutable English source messages, including interpolation placeholders. */
+export const englishMessages: Readonly<Record<TranslationKey, string>> = english;
+
 const dutch: Readonly<Record<TranslationKey, string>> = Object.freeze({
   system: "Systeem",
   light: "Licht",

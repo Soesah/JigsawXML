@@ -22,7 +22,7 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
       assert.equal(existsSync(join(packageDir, 'docs', `${name}.md`)), true, `missing ${name} guide`);
     }
     writeFileSync(join(dir, 'consumer.ts'), `
-      import { JigsawXML, JigsawElement, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration,
+      import { JigsawXML, JigsawElement, englishMessages, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration,
         type TranslationCatalog, type TranslationKey, type ChangeHook, type JigsawPickerCapabilities,
         type JigsawPickerSearchDetail, type JigsawChangeDetail, type JigsawDirtyChangeDetail } from '@soesah/jigsaw-xml';
       const editor: JigsawXML = document.createElement('jigsaw-xml');
@@ -47,7 +47,7 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
       ] }] };
       editor.config = config;
       const key: TranslationKey = 'save';
-      const translations: TranslationCatalog = { 'nl-BE': { messages: { [key]: 'Bewaren' } } };
+      const translations: TranslationCatalog = { 'nl-BE': { messages: { ...englishMessages, [key]: 'Bewaren' } } };
       editor.translations = translations;
       editor.locale = 'nl-BE';
       const hook: ChangeHook = {

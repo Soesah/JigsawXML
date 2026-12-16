@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Exported the immutable English message catalog as a translation template.
 - Added schema-checked fixed values for supported simple element and attribute
   types, preserving optional attribute absence and equivalent value spellings.
 

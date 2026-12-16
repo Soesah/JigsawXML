@@ -176,7 +176,18 @@ applicable, and finally custom or bundled English. Other messages use English
 until supplied. Locale tags are canonicalized; invalid tags, unknown keys and
 missing or extra interpolation placeholders are rejected. Exported
 `TranslationCatalog` and `TranslationKey` types describe the catalog; the
-[message dictionaries](https://github.com/Soesah/JigsawXML/blob/develop/src/jigsaw/i18n.ts) list keys and placeholders.
+exported immutable `englishMessages` object lists all keys, default text and
+interpolation placeholders. It can be copied as a starting point:
+
+```js
+import { englishMessages } from '@soesah/jigsaw-xml';
+
+editor.translations = {
+  fr: { messages: { ...englishMessages, save: 'Enregistrer' } },
+};
+```
+
+Translate the remaining messages or supply only the keys you want to override.
 Direction is inferred from common RTL scripts, which a custom catalog
 may override with `direction: 'ltr'` or `'rtl'`.
 

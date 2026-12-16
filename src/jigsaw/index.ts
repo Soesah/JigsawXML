@@ -4,6 +4,7 @@ export type { JigsawSaveDetail, JigsawChangeDetail, JigsawDirtyChangeDetail, Jig
 export type { EditorConfiguration, NodeConfig, AttributeConfig, ValueChoice, ValueConfiguration,
   EditorRole, TextEditorRole, TableRole, SectionRole } from './node-config/node-configuration';
 export type { TranslationCatalog, TranslationDictionary, TranslationKey } from './i18n';
+export { englishMessages } from './i18n';
 export type { ExpandedName, ChangeAttribute, ChangeSnapshot, ChangeOperation, ChangeHook } from './change-hook';
 export type { JigsawPickerKind, JigsawPickerItem, JigsawPickerCapabilities, JigsawPickerSearchDetail } from './picker';
 /** @deprecated Use JigsawXML. */
