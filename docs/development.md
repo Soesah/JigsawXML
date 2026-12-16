@@ -46,15 +46,19 @@ CI runs the unit tests, typecheck, complete build and all three browser projects
 Run `npm run build && node scripts/benchmark-large.mjs` with Playwright's
 Chromium installed. The script serves the production library and article
 schema, stylesheet, CSS and configuration locally, creates articles with
-formatted paragraphs, and checks both typed characters in serialized XML. After a
+formatted paragraphs or tables, and checks both typed characters in serialized XML. After a
 20-paragraph warmup it reports three samples and their medians for initialization
 to `ready`, the first keystroke after selecting a caret, a subsequent keystroke
 after two animation frames, and
 `getCurrentXML()` serialization. It also collects separate Chromium CPU
-profiles for initialization and editing at 1,000 paragraphs. Keystroke timings
+profiles for initialization and editing at 1,000 paragraphs and for typing
+and adding a row in a 25-by-20 table. Table cases also measure adding a row
+after the selected cell and verify the resulting XML. Use
+`node scripts/benchmark-large.mjs --match=table-25x20` to run a subset without
+profiling. Keystroke and row-insertion timings
 run from the request to type through the first animation frame after the
-document-change event, including browser automation and any pending selection/UI
-updates.
+document-change event (for row insertion, from the click request), including
+browser automation and any pending selection/UI updates.
 
 On 2026-12-16, headless Chromium 160 with the XSLT polyfill on an Apple M4 Pro
 (Node 24.23.0, macOS arm64) produced these warm medians in milliseconds before
@@ -76,6 +80,32 @@ positions while rechecking IDs and selection-dependent alternatives, and
 indexes model nodes for each render. The post-change profile still includes
 table-plan validation and other selection-driven UI work. These are not
 measurements of typing alone.
+
+#### Table and edit-location measurements
+
+On the same machine and date, a later baseline (`00ddbc3`) and the allocation
+optimization were measured with three samples each. Table dimensions are body
+rows by columns, plus one header row. The merged-cell case includes one 2-by-2
+span; the first/last labels identify the edited cell or paragraph. Times are
+milliseconds; initialization, typing, and row-insertion values are medians.
+
+| Workload | XML bytes | DOM elements | Init before / after | First key before / after | Next key before / after | Add row before / after |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,000 paragraphs, first | 114,982 | 2,008 | 52.1 / 48.1 | 78.3 / 60.5 | 79.4 / 58.9 | N/A |
+| 1,000 paragraphs, last | 114,982 | 2,008 | 53.1 / 50.1 | 85.8 / 63.8 | 81.2 / 61.2 | N/A |
+| 10 x 10 table, last | 4,426 | 232 | 11.1 / 11.4 | 60.0 / 35.8 | 58.8 / 34.4 | 99.6 / 75.8 |
+| 25 x 20 table, first | 21,026 | 1,057 | 28.9 / 28.2 | 276.7 / 168.0 | 275.6 / 164.0 | 332.9 / 218.2 |
+| 25 x 20 table, last | 21,026 | 1,057 | 27.0 / 28.0 | 276.4 / 168.1 | 279.5 / 165.4 | 332.2 / 216.7 |
+| 25 x 20 table with span, last | 20,933 | 1,051 | 29.2 / 28.6 | 282.1 / 164.3 | 281.2 / 167.8 | 343.5 / 218.5 |
+| 40 x 25 table, last | 41,641 | 2,077 | 48.1 / 49.3 | 578.7 / 362.1 | 581.9 / 365.2 | 651.6 / 424.8 |
+
+The span baseline was measured in a separate run. Profiles showed repeated
+full-document validation and UUID creation in staged table plans. Validation
+now reuses the same content-model matcher without constructing temporary model
+nodes, and snapshots reuse existing node IDs without generating unused ones.
+The profile still shows repeated table-plan validation and document-wide ID
+checks; these measurements are specific to this generated article and
+headless Chromium fallback, not a general latency guarantee.
 
 ## Presentation wrappers
 

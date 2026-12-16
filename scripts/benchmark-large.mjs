@@ -52,8 +52,26 @@ const xmlFor = count => '<article><title>Benchmark</title><section><heading>Docu
     `<paragraph>Paragraph ${index + 1} has <bold>formatted text</bold> and enough words for a representative article.</paragraph>`).join('') +
   '</section></article>';
 
-async function initialize(count) {
-  const xml = xmlFor(count);
+const tableXmlFor = (rows, columns, spans) => '<article><title>Benchmark</title><section><heading>Document</heading><table><thead><row>' +
+  Array.from({ length: columns }, (_, column) => `<thcell>Header ${column + 1}</thcell>`).join('') +
+  '</row></thead><tbody>' +
+  Array.from({ length: rows }, (_, row) => '<row>' +
+    Array.from({ length: columns }, (_, column) => {
+      if (spans && (row === 0 && column === 1 || row === 1 && column < 2)) return '';
+      const attributes = spans && row === 0 && column === 0 ? ' colspan="2" rowspan="2"' : '';
+      return `<cell${attributes}>Cell ${row + 1}-${column + 1} <bold>text</bold></cell>`;
+    }).join('') + '</row>').join('') +
+  '</tbody></table></section></article>';
+
+const paragraphs = (count, location = 'first') => ({ name: `paragraph-${count}-${location}`,
+  xml: xmlFor(count), selector: '.jigsaw-content .section > p', location,
+  expected: `XYParagraph ${location === 'first' ? 1 : count}` });
+const table = (rows, columns, location = 'last', spans = false) => ({ name: `table-${rows}x${columns}${spans ? '-spans' : ''}-${location}`,
+  xml: tableXmlFor(rows, columns, spans), selector: '.jigsaw-content tbody td', location, rows, columns,
+  expected: `XYCell ${location === 'first' ? '1-1' : `${rows}-${columns}`}` });
+
+async function initialize(workload) {
+  const { xml } = workload;
   const ms = await page.evaluate(async ({ xml, schema, stylesheet, config }) => {
     document.querySelector('main').replaceChildren();
     const element = document.createElement('jigsaw-xml');
@@ -73,9 +91,10 @@ async function initialize(count) {
   return { ms, bytes: Buffer.byteLength(xml) };
 }
 
-async function editAndSave() {
-  const paragraph = page.locator('.jigsaw-content .section > p').first();
-  await paragraph.evaluate(element => {
+async function editAndSave(workload) {
+  const matches = page.locator(workload.selector);
+  const target = workload.location === 'first' ? matches.first() : matches.last();
+  await target.evaluate(element => {
     element.focus();
     const range = document.createRange();
     range.setStart(element.firstChild, 0);
@@ -98,15 +117,42 @@ async function editAndSave() {
   const firstEdit = await typeAndMeasure('X');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const subsequentEdit = await typeAndMeasure('Y');
-  return page.evaluate(() => {
+  const result = await page.evaluate(expected => {
     const element = document.querySelector('jigsaw-xml');
     const start = performance.now();
     const xml = element.getCurrentXML();
     const save = performance.now() - start;
-    if (!xml.includes('<paragraph>XYParagraph 1')) throw new Error('The benchmark edits were not saved.');
+    if (!xml.includes(expected)) throw new Error('The benchmark edits were not saved.');
     return { save,
       domNodes: element.querySelectorAll('.jigsaw-content *').length };
-  }).then(result => ({ ...result, firstEdit, subsequentEdit }));
+  }, workload.expected);
+  return { ...result, firstEdit, subsequentEdit };
+}
+
+async function addTableRow(workload) {
+  await page.locator('[data-action="table"] summary').click();
+  const action = page.locator('[data-action="table"] [data-table-action="addRowAfter"]');
+  if (!await action.isEnabled()) throw new Error('Add row after is unavailable in the benchmark table.');
+  await page.evaluate(() => {
+    window.benchmarkEdit = { start: performance.now(), end: null };
+    document.querySelector('jigsaw-xml').addEventListener('documentchange', () => {
+      requestAnimationFrame(() => { window.benchmarkEdit.end = performance.now(); });
+    }, { once: true });
+  });
+  await action.click();
+  await page.waitForFunction(() => window.benchmarkEdit?.end !== null);
+  return page.evaluate(({ rows, columns, expected, location }) => {
+    const element = document.querySelector('jigsaw-xml');
+    const xml = element.getCurrentXML();
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const body = doc.querySelector('tbody');
+    const inserted = body?.children[location === 'first' ? 1 : rows];
+    if (!xml.includes(expected) || body?.children.length !== rows + 1 ||
+        inserted?.children.length !== columns || inserted.textContent !== '') {
+      throw new Error('The benchmark row insertion was not saved in the expected position.');
+    }
+    return window.benchmarkEdit.end - window.benchmarkEdit.start;
+  }, workload);
 }
 
 const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
@@ -115,29 +161,42 @@ try {
   await page.evaluate(() => customElements.whenDefined('jigsaw-xml'));
   console.log(`Node ${process.version}; Chromium ${browser.version()}; ${process.platform}/${process.arch}; ${cpus()[0]?.model}`);
   console.log(`XSLT processor: ${await page.evaluate(() => typeof XSLTProcessor === 'function' ? 'native' : 'xslt-polyfill fallback')}`);
-  await initialize(20);
-  await editAndSave();
-  for (const count of [100, 500, 1000, 2000]) {
+  const warmup = paragraphs(20);
+  await initialize(warmup);
+  await editAndSave(warmup);
+  const filter = process.argv.find(argument => argument.startsWith('--match='))?.slice('--match='.length);
+  const workloads = [paragraphs(100), paragraphs(500), paragraphs(1000), paragraphs(1000, 'last'),
+    paragraphs(2000), table(10, 10), table(25, 20, 'first'), table(25, 20),
+    table(25, 20, 'last', true), table(40, 25)];
+  const selected = filter ? workloads.filter(workload => workload.name.includes(filter)) : workloads;
+  if (!selected.length) throw new Error(`No benchmark workload matches '${filter}'.`);
+  for (const workload of selected) {
     const samples = [];
     for (let iteration = 0; iteration < 3; iteration++) {
-      const initialization = await initialize(count);
-      samples.push({ ...initialization, ...await editAndSave() });
+      const initialization = await initialize(workload);
+      const edits = await editAndSave(workload);
+      const addRow = workload.rows ? await addTableRow(workload) : undefined;
+      samples.push({ ...initialization, ...edits, addRow });
     }
     if (failures.length) throw new Error(failures.join('\n'));
-    console.log(JSON.stringify({ paragraphs: count, xmlBytes: samples[0].bytes, domNodes: samples[0].domNodes,
+    console.log(JSON.stringify({ workload: workload.name, xmlBytes: samples[0].bytes, domNodes: samples[0].domNodes,
       medianInitializationMs: median(samples.map(sample => sample.ms)),
       medianFirstEditToFrameMs: median(samples.map(sample => sample.firstEdit)),
       medianSubsequentEditToFrameMs: median(samples.map(sample => sample.subsequentEdit)),
-      medianGetCurrentXMLMs: median(samples.map(sample => sample.save)), samples }));
+      medianGetCurrentXMLMs: median(samples.map(sample => sample.save)),
+      ...(workload.rows ? { medianAddRowToFrameMs: median(samples.map(sample => sample.addRow)) } : {}), samples }));
   }
 
   const client = await page.context().newCDPSession(page);
   await client.send('Profiler.enable');
-  for (const phase of ['initialization', 'edit']) {
-    if (phase === 'edit') await initialize(1000);
+  for (const phase of filter ? [] : ['initialization', 'edit', 'table-edit', 'table-add-row']) {
+    const workload = phase.startsWith('table') ? table(25, 20) : paragraphs(1000);
+    if (phase !== 'initialization') await initialize(workload);
+    if (phase === 'table-add-row') await editAndSave(workload);
     await client.send('Profiler.start');
-    if (phase === 'initialization') await initialize(1000);
-    else await editAndSave();
+    if (phase === 'initialization') await initialize(workload);
+    else if (phase === 'table-add-row') await addTableRow(workload);
+    else await editAndSave(workload);
     const { profile } = await client.send('Profiler.stop');
     const nodes = new Map(profile.nodes.map(node => [node.id, node]));
     const parents = new Map(profile.nodes.flatMap(node => (node.children ?? []).map(child => [child, node.id])));

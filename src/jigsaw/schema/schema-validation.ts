@@ -1,9 +1,8 @@
-import { ComplexNode } from '../document/elements/complex-node';
 import { SchemaAttributeUse, SchemaType } from './definition/schema-definition';
 import { SchemaElement } from './definition/schema-element';
 import { validateElementValue, validateFixedValue, validateSimpleValue } from './definition/schema-simple-type';
 import { SchemaDocument } from './schema-document';
-import { hasUnsupportedContent } from './definition/schema-complex-type';
+import { acceptsSchemaChildren, hasUnsupportedContent } from './definition/schema-complex-type';
 
 const XMLNS = 'http://www.w3.org/2000/xmlns/';
 const XML = 'http://www.w3.org/XML/1998/namespace';
@@ -71,18 +70,14 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
     if (!definition.complexType?.mixed && /[^ \t\r\n]/.test(text)) {
       throw new Error(`Element '${node.nodeName}' does not allow text`);
     }
-    const parent = new ComplexNode(node.nodeName, null, definition, 0, node.namespaceURI);
-    const childNodes = children.map((child, index) => {
-      const childDefinition = schema.getChildElement(definition, child.localName, child.namespaceURI);
-      return new ComplexNode(child.nodeName, parent, childDefinition, index, child.namespaceURI);
-    });
-    if (!parent.acceptsChildren(childNodes)) {
+    const childDefinitions = children.map(child => schema.getChildElement(definition, child.localName, child.namespaceURI));
+    if (!acceptsSchemaChildren(definition.complexType, childDefinitions)) {
       if (hasUnsupportedContent(definition.complexType)) {
         throw new Error(`Unsupported schema wildcard or invalid child order on '${node.nodeName}'`);
       }
       throw new Error(`Invalid child order or occurrences in '${node.nodeName}'`);
     }
-    children.forEach((child, index) => validate(child, childNodes[index].schema));
+    children.forEach((child, index) => validate(child, childDefinitions[index]));
   };
   validate(root, definition ?? schema.getElement(root.localName, root.namespaceURI));
 }

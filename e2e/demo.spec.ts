@@ -65,6 +65,47 @@ for (const processor of ['fallback', 'native'] as const) {
 }
 
 for (const processor of ['fallback', 'native'] as const) {
+  test(`edits a large table with merged cells and history using ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/article/article-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    const header = `<row>${'<thcell>Header</thcell>'.repeat(12)}</row>`;
+    const rows = Array.from({ length: 20 }, (_, row) => '<row>' +
+      Array.from({ length: 12 }, (_, column) => {
+        if (row === 0 && column === 1 || row === 1 && column < 2) return '';
+        const spans = row === 0 && column === 0 ? ' colspan="2" rowspan="2"' : '';
+        return `<cell${spans}>${row}-${column}<bold>text</bold></cell>`;
+      }).join('') + '</row>').join('');
+    await page.locator('jigsaw-xml').evaluate(async (element, xml) => {
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      (element as HTMLElement & { xml: string }).xml = xml;
+      await ready;
+    }, `<article><title>A</title><section><heading>H</heading><table><thead>${header}</thead><tbody>${rows}</tbody></table></section></article>`);
+    const table = page.locator('.jigsaw-content table');
+    const cell = table.locator('tbody td').first();
+    await cell.click();
+    await page.locator('[data-action="table"] summary').click();
+    await page.getByRole('button', { name: 'Add row after', exact: true }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(21);
+    await expect(table.locator('tbody td').first()).toHaveAttribute('rowspan', '3');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const saved = await page.locator('#saved-xml').inputValue();
+    expect(await page.evaluate(xml => {
+      const cell = new DOMParser().parseFromString(xml, 'application/xml').querySelector('tbody row cell');
+      return [cell?.getAttribute('colspan'), cell?.getAttribute('rowspan'),
+        cell?.textContent, cell?.querySelector('bold')?.textContent];
+    }, saved)).toEqual(['2', '3', '0-0text', 'text']);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(20);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(saved);
+  });
+
   test(`DITA topic demo edits, saves and reloads with ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

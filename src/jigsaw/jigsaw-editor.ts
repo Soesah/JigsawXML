@@ -2963,8 +2963,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private cloneNode(node: ComplexNode, parent: ComplexNode | null): ComplexNode {
-    const copy = new ComplexNode(node.name, parent, node.schema, node.index, node.namespaceURI);
-    copy.uuid = node.uuid;
+    const copy = new ComplexNode(node.name, parent, node.schema, node.index, node.namespaceURI, node.uuid);
     copy.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
     copy.setChildNodes(node.childNodes.map((child) => isText(child)
       ? new ComplexText(child.value, copy, child.index, child.cdata)

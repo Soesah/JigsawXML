@@ -19,6 +19,35 @@ const setup = (xml = fixture('article.xml')) => {
 };
 
 describe('table operations', () => {
+  it('preserves spans and history when inserting a row into a large table', () => {
+    const columns = 12;
+    const rows = 20;
+    const header = `<row>${'<thcell>Header</thcell>'.repeat(columns)}</row>`;
+    const body = Array.from({ length: rows }, (_, row) => '<row>' +
+      Array.from({ length: columns }, (_, column) => {
+        if (row === 0 && column === 1 || row === 1 && column < 2) return '';
+        const spans = row === 0 && column === 0 ? ' colspan="2" rowspan="2"' : '';
+        return `<cell${spans}>${row}-${column}<bold>text</bold></cell>`;
+      }).join('') + '</row>').join('');
+    const { editor, document } = setup(`<article><title>A</title><section><heading>H</heading>
+      <table><thead>${header}</thead><tbody>${body}</tbody></table></section></article>`);
+    const table = document.root.elementChildNodes[1].elementChildNodes[1];
+    const cell = table.elementChildNodes[1].firstElementChild.firstElementChild;
+    const original = serialize(document);
+    expect(editor.editTable('addRowAfter', cell)).toBeNull();
+    expect(table.elementChildNodes[1].elementChildNodes).toHaveLength(rows + 1);
+    expect(table.elementChildNodes[1].elementChildNodes[1].elementChildNodes).toHaveLength(columns - 2);
+    expect(cell.attributes.find(attribute => attribute.name === 'rowspan')?.value).toBe('3');
+    expect(cell.firstElementChild.name).toBe('bold');
+    validateDocument(document.getXML(), document.schema);
+    const changed = serialize(document);
+    editor.undo();
+    expect(serialize(document)).toBe(original);
+    editor.redo();
+    expect(serialize(document)).toBe(changed);
+    validateDocument(document.getXML(), document.schema);
+  });
+
   it('inserts a table near a caret inside a section and restores it with history', () => {
     const { editor, document } = setup('<article><title>A</title><section><heading>Title</heading><paragraph>Text</paragraph><paragraph>Next</paragraph></section></article>');
     const section = document.root.elementChildNodes[1];

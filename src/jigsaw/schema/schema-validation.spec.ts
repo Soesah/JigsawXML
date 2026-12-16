@@ -74,6 +74,21 @@ describe('document schema validation', () => {
     expect(() => check(xsd, doc('<t:c/><t:c/><t:c/>'))).toThrow();
   });
 
+  it('enforces IDs across nested branches while validating repeated content models', () => {
+    const xsd = schema(`
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="group" maxOccurs="unbounded"><xs:complexType><xs:sequence>
+          <xs:element name="item" maxOccurs="unbounded"><xs:complexType>
+            <xs:attribute name="id" type="xs:ID" use="required"/>
+          </xs:complexType></xs:element>
+        </xs:sequence></xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element>`);
+    const valid = '<doc><group><item id="a"/><item id="b"/></group><group><item id="c"/></group></doc>';
+    expect(() => check(xsd, valid)).not.toThrow();
+    expect(() => check(xsd, valid.replace('id="c"', 'id="a"'))).toThrow(/duplicate.*ID/i);
+    expect(() => check(xsd, valid.replace('<group><item id="c"/></group>', '<group/>'))).toThrow(/child order/i);
+  });
+
   it.each([
     '<xs:group name="A"><xs:sequence><xs:group ref="A"/></xs:sequence></xs:group>',
     '<xs:group name="A"><xs:choice><xs:group ref="B"/></xs:choice></xs:group><xs:group name="B"><xs:sequence><xs:group ref="A"/></xs:sequence></xs:group>',
