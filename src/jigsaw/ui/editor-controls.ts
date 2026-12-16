@@ -12,7 +12,7 @@ import { createAboutBrand } from './about-brand';
 import { valueControl } from './value-control';
 import { matchingChoice } from '../node-config/node-configuration';
 import { SchemaType } from '../schema/definition/schema-definition';
-import { attributePanelTargets, attributeSectionLabel } from './attribute-targets';
+import { attributePanelTargets, attributeSectionLabel, visibleAttributeFields } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
 import { JigsawPickerItem, JigsawPickerKind } from '../picker';
 import { PointerSelection } from './pointer-selection';
@@ -80,6 +80,7 @@ export class EditorControls {
   private popupAnchor = { x: 0, y: 0 };
   private readonly popupPointers = new WeakSet<Event>();
   private attributePanel: HTMLElement | null = null;
+  private attributeShowMore = false;
   private attributeTarget: ComplexNode | null = null;
   private attributeOpener: HTMLElement | null = null;
   private attributeSections = new Map<string, AttributeSectionState>();
@@ -899,6 +900,7 @@ export class EditorControls {
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     panel.remove();
     this.attributePanel = null;
+    this.attributeShowMore = false;
     this.attributeTarget = null;
     this.attributeSections.clear();
     this.element.parentElement?.removeAttribute('data-attributes-open');
@@ -979,23 +981,36 @@ export class EditorControls {
     const header = node('header');
     const closeButton = this.button(this.label("close"), close, false, 'close');
     closeButton.className = 'jigsaw-dialog-close';
-    header.append(node('h3', this.label("attributes")), closeButton);
+    const moreButton = this.button(this.label('moreAttributes'), () => {
+      this.attributeShowMore = !this.attributeShowMore;
+      this.refreshAttributeMore();
+    });
+    moreButton.className = 'jigsaw-attribute-more-toggle';
+    const actions = node('div', undefined, 'jigsaw-attribute-header-actions');
+    actions.append(moreButton, closeButton);
+    header.append(node('h3', this.label("attributes")), actions);
     this.localized.set(panel, () => {
       const title = this.label("attributes");
       panel.setAttribute('aria-label', title);
       header.querySelector('h3')!.textContent = title;
       closeButton.title = this.label("close");
       closeButton.setAttribute('aria-label', closeButton.title);
+      moreButton.textContent = this.label('moreAttributes');
+      moreButton.title = this.label('moreAttributes');
     });
     const body = node('div');
+    body.id = `jigsaw-attribute-body-${++nextAttributeInputId}`;
+    moreButton.setAttribute('aria-controls', body.id);
     panel.append(header, body);
     panel.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     });
     this.dialogs.append(panel);
     const focusInput = this.renderAttributeSections(body, target, focus);
-    const initial = (focusInput && !focusInput.disabled ? focusInput : null) ??
-      body.querySelector<HTMLInputElement | HTMLSelectElement>('input:not(:disabled), select:not(:disabled)') ?? closeButton;
+    const availableInput = Array.from(body.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+      'input:not(:disabled), select:not(:disabled)')).find(input => !input.closest('[hidden]'));
+    const initial = (focusInput && !focusInput.disabled ? focusInput : null) ?? availableInput ??
+      (!moreButton.hidden ? moreButton : closeButton);
     initial.focus();
     if (initial === focusInput && focusInput instanceof HTMLInputElement && focusInput.type === 'text') focusInput.select();
   }
@@ -1156,8 +1171,10 @@ export class EditorControls {
     });
     const cancel = this.button(this.label('close'), close);
     this.localized.set(cancel, () => { cancel.textContent = this.label('close'); });
-    if (target && attributeFields(target, this.editor.nodeConfig).some(item =>
-      !item.hidden && (item.name !== attribute.name || item.namespaceURI !== attribute.namespaceURI))) {
+    if (target && attributePanelTargets(this.editor, target).some(owner => owner !== target ||
+      !!this.editor.nodeConfig.getNodeValues(owner.name, owner.namespaceURI) ||
+      visibleAttributeFields(this.editor, owner).some(item =>
+        item.name !== attribute.name || item.namespaceURI !== attribute.namespaceURI))) {
       const other = this.button(this.label('attributes'), () => {
         dialog.close();
         dialog.remove();
@@ -1271,12 +1288,29 @@ export class EditorControls {
     if (!sections.length) sections.push(node('p', this.label("noAttributesAvailable")));
     if (body.childNodes.length !== sections.length ||
         sections.some((section, index) => body.childNodes[index] !== section)) body.replaceChildren(...sections);
+    this.refreshAttributeMore();
     return focusInput;
+  }
+
+  private refreshAttributeMore(): void {
+    const panel = this.attributePanel;
+    const button = panel?.querySelector<HTMLButtonElement>('.jigsaw-attribute-more-toggle');
+    if (!panel || !button) return;
+    const groups = Array.from(panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-extra-fields'));
+    button.hidden = !groups.some(group => group.childElementCount > 0);
+    button.setAttribute('aria-expanded', String(this.attributeShowMore));
+    for (const group of groups) group.hidden = !this.attributeShowMore || !group.childElementCount;
+    for (const section of panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-section')) {
+      const main = section.querySelector<HTMLElement>('.jigsaw-attribute-fields:not(.jigsaw-attribute-extra-fields)');
+      const extra = section.querySelector<HTMLElement>('.jigsaw-attribute-extra-fields');
+      section.hidden = !section.querySelector('[data-attribute-node-value]') && !main?.childElementCount &&
+        !(this.attributeShowMore && extra?.childElementCount);
+    }
   }
 
   private renderAttributeSection(body: HTMLElement, target: ComplexNode,
     state: AttributeSectionState, focus?: Pick<AttributeField, 'name' | 'namespaceURI'>): HTMLInputElement | HTMLSelectElement | null {
-    const fields = attributeFields(target, this.editor.nodeConfig).filter(field => !field.hidden).sort((left, right) => {
+    const fields = visibleAttributeFields(this.editor, target).sort((left, right) => {
       const index = (field: AttributeField) => this.editor.nodeConfig.getAttributeOrder(
         target.name, target.namespaceURI, field.name, field.namespaceURI);
       const a = index(left);
@@ -1286,6 +1320,8 @@ export class EditorControls {
     });
     if (!fields.length) body.append(node('p', this.label("noAttributesAvailable")));
     const form = node('form');
+    const mainFields = node('div', undefined, 'jigsaw-attribute-fields');
+    const moreFields = node('div', undefined, 'jigsaw-attribute-fields jigsaw-attribute-extra-fields');
     const error = node('p');
     error.setAttribute('role', 'alert');
     const errors = new Map<string, string>();
@@ -1325,6 +1361,8 @@ export class EditorControls {
         state.signature = attributeSignature(target);
         errors.delete(key);
         controls.get(changed)?.forEach((control) => control.removeAttribute('aria-invalid'));
+        place(changed);
+        this.refreshAttributeMore();
       }
       error.textContent = [...errors.values()].join(' ');
       if (source.isConnected && !source.disabled) {
@@ -1337,6 +1375,7 @@ export class EditorControls {
     const nodeOptions = this.editor.nodeConfig.getNodeValues(target.name, target.namespaceURI);
     if (nodeOptions) {
       const label = node('label');
+      label.dataset.attributeNodeValue = '';
       label.append(node('span', this.label("value")));
       const { control, extra, refresh, setValue, relocalize } = valueControl(nodeOptions, this.editor.textValue(target),
         target.schema.valueType, this.localization.text.bind(this.localization));
@@ -1355,6 +1394,36 @@ export class EditorControls {
       label.append(control);
       form.append(label, extra);
     }
+    form.append(mainFields, moreFields);
+    const entries = new Map<string, { element: HTMLElement; order: number }>();
+    const place = (field: AttributeField) => {
+      const key = `${field.namespaceURI ?? ''}\0${field.name}`;
+      const entry = entries.get(key)!;
+      const configured = this.editor.nodeConfig.getAttributeOrder(
+        target.name, target.namespaceURI, field.name, field.namespaceURI) !== undefined;
+      const destination = configured || field.present ? mainFields : moreFields;
+      if (entry.element.parentElement !== destination) {
+        const root = entry.element.getRootNode();
+        const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+        const restore = active instanceof HTMLElement && entry.element.contains(active) ? active : null;
+        const selection = restore instanceof HTMLInputElement && restore.type === 'text' ?
+          [restore.selectionStart, restore.selectionEnd] as const : null;
+        if (restore && destination === moreFields) {
+          this.attributeShowMore = true;
+          moreFields.hidden = false;
+          body.hidden = false;
+        }
+        const following = Array.from(destination.children).find(child => {
+          const other = [...entries.values()].find(item => item.element === child);
+          return other && other.order > entry.order;
+        });
+        destination.insertBefore(entry.element, following ?? null);
+        restore?.focus({ preventScroll: true });
+        if (restore instanceof HTMLInputElement && selection?.[0] != null && selection[1] != null) {
+          restore.setSelectionRange(selection[0], selection[1]);
+        }
+      }
+    };
     for (const field of fields) {
       const label = node('label');
       const prettyName = this.editor.nodeConfig.getAttributePrettyName(target.name, target.namespaceURI,
@@ -1494,12 +1563,15 @@ export class EditorControls {
       wrapper.append(heading);
       if (!booleanInput) wrapper.append(input);
       if (helpContent) wrapper.append(helpContent);
-      form.append(wrapper, extra);
-      if (field.namespaceURI) form.append(node('small', field.namespaceURI));
-      if (field.reason && !configurationReadOnly) form.append(node('small', field.reason));
+      const entry = node('div', undefined, 'jigsaw-attribute-entry');
+      entry.append(wrapper, extra);
+      if (field.namespaceURI) entry.append(node('small', field.namespaceURI));
+      if (field.reason && !configurationReadOnly) entry.append(node('small', field.reason));
       if (field.editable && input instanceof HTMLInputElement && input.type === 'text' && /[\r\n]/.test(field.value)) {
-        form.append(node('small', this.label("attributeLineBreakNotice")));
+        entry.append(node('small', this.label("attributeLineBreakNotice")));
       }
+      entries.set(fieldKey, { element: entry, order: entries.size });
+      place(field);
       synchronize.set(fieldKey, (current) => {
         const baseline = baselines.get(fieldKey)!;
         const changed = baseline.present !== current.present || baseline.value !== current.value;
@@ -1515,11 +1587,15 @@ export class EditorControls {
           updateDisabled();
           baselines.set(fieldKey, { present: current.present, value: current.value });
         }
+        place(field);
       });
-      if (focus?.name === field.name && focus.namespaceURI === field.namespaceURI) focusInput = input;
+      if (focus?.name === field.name && focus.namespaceURI === field.namespaceURI) {
+        if (entry.parentElement === moreFields) this.attributeShowMore = true;
+        focusInput = input;
+      }
     }
     state.reconcile = (owner) => {
-      const current = attributeFields(owner, this.editor.nodeConfig).filter(field => !field.hidden);
+      const current = visibleAttributeFields(this.editor, owner);
       if (current.length !== fields.length || current.some(field => !synchronize.has(`${field.namespaceURI ?? ''}\0${field.name}`))) {
         return false;
       }

@@ -417,6 +417,13 @@ mapped formatting controls for inline text.
 
 The Attributes toolbar button and context menus open one panel containing
 separately labeled sections for the focused element and eligible ancestors.
+Configured attributes and unconfigured attributes actually present in XML are
+shown directly; the panel-wide **More attributes** toggle reveals other
+eligible unconfigured fields in all sections, including sections hidden because
+they had no visible fields. Schema defaults alone do not
+count as present, while explicitly present empty values and values equal to
+defaults do. Attributes explicitly marked hidden remain hidden. Fields behind
+the toggle also make the Attributes action available.
 The editor is limited to the viewport height; long documents and the Attributes
 panel scroll independently while the toolbar and breadcrumbs remain available.
 While the panel is open, it follows document focus and retains unchanged

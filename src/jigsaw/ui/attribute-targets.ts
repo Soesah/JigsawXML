@@ -2,8 +2,13 @@ import { attributeFields } from '../document/attribute-edit';
 import { ComplexNode } from '../document/elements/complex-node';
 import { JigsawEditor } from '../jigsaw-editor';
 
+export function visibleAttributeFields(editor: JigsawEditor, target: ComplexNode) {
+  return attributeFields(target, editor.nodeConfig).filter(field => !field.hidden &&
+    (field.editable || field.present || field.readOnly));
+}
+
 export function hasAttributePanel(editor: JigsawEditor, target: ComplexNode): boolean {
-  return attributeFields(target, editor.nodeConfig).some(field => !field.hidden && (field.editable || field.present || field.readOnly)) ||
+  return visibleAttributeFields(editor, target).length > 0 ||
     !!editor.nodeConfig.getNodeValues(target.name, target.namespaceURI);
 }
 

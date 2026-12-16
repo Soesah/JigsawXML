@@ -9,6 +9,7 @@ earlier dated sections describe pre-release development and use commit dates.
 - Added schema-checked block movement in the toolbar and context menu with undo and selection preservation.
 - Put Attributes first in the context menu and group applicable movement and indentation actions.
 - Omitted inline formatting actions from the context menu; toolbar and shortcuts remain available.
+- Group absent unconfigured attributes behind a panel-wide More toggle while showing configured and present attributes without materializing defaults.
 - Added schema-checked preferred first/last insertion positions per parent and child.
 - Retain the original empty paragraph when Enter creates a following section.
 - Added an opt-in, multi-element `blockContainer` role for safe block editing

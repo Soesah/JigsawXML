@@ -35,9 +35,16 @@ Grouping uses the element's expanded name, including wildcard namespace entries,
 does not change insertion eligibility or XML validation.
 Use an attribute's local name and optional `namespaceURI` to distinguish
 namespaced attributes, and optionally set the node's `namespaceURI` to target
-a namespaced element. Unconfigured attributes retain their XML names.
-Configured attributes appear in declaration order in the `attributes` array,
-followed by unconfigured fields in their original schema/metadata order.
+a namespaced element. The Attributes panel shows visible configured attributes
+in configuration order, followed by unconfigured attributes actually present in
+the XML. One panel-wide **More attributes** toggle reveals other eligible
+unconfigured attributes in every section. Sections with no visible fields are
+hidden until the toggle reveals their fields. A schema default alone does not count
+as present or create an XML attribute; an explicit empty value or a value equal
+to the default does. Attributes marked `hidden` are omitted, even when present.
+The Attributes command is available when the current element or an ancestor has
+a visible field in either group or a configured node value. Stylesheet-provided
+attribute editing surfaces and dedicated link/image dialogs are separate.
 Ordering distinguishes attribute namespaces and is display-only: it never
 reorders or changes XML attributes. Explicit node namespaces take precedence over
 wildcard entries, as with labels and values.

@@ -27,7 +27,8 @@ function setup(restoreSelection?: (selection: EditorSelection) => boolean) {
   const editor = Object.assign(Object.create(JigsawEditor.prototype) as JigsawEditor, {
     document: documentModel,
     nodeConfig: new NodeConfiguration([{ node: 'doc', name: 'Document',
-      attributes: [{ attribute: 'id', name: 'Identifier' }] }]),
+      attributes: [{ attribute: 'id', name: 'Identifier' }, { attribute: 'note', name: 'note' },
+        { attribute: 'count', name: 'count' }, { attribute: 'flag', name: 'flag' }] }]),
     save: jest.fn(), insertChild: jest.fn(() => false), emit: jest.fn(),
     getInsertableNames: jest.fn((node) => node === documentModel.root ? ['p'] : []),
   });
@@ -184,6 +185,7 @@ it('adjusts integer fields precisely with arrow keys, constraints, and history',
 
 it('keeps the panel open and document focus when the new context has no attributes', () => {
   const { editor, controls, host, paragraph } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'p', name: 'p', attributes: [{ attribute: 'id', name: 'id' }] }]);
   editor.document = new ComplexDocument(parseXMLDocument('<doc><p id="a">hello</p></doc>'),
     parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
@@ -398,6 +400,7 @@ it('uses labeled selects for restricted integer attributes and preserves unknown
   const { editor, controls, host, documentModel } = setup();
   editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
     { attribute: 'count', name: 'Count', values: [{ name: 'Two', value: 2 }, { name: 'Three', value: 3 }] },
+    { attribute: 'id', name: 'Identifier' },
   ] }]);
   controls.openAttributes(documentModel.root, { name: 'count', namespaceURI: null });
   const select = host.querySelector<HTMLSelectElement>('.jigsaw-attribute-panel select')!;
@@ -451,6 +454,146 @@ it('orders panel fields by configuration declaration without changing serialized
   expect(labels).toEqual(['Count', 'Identifier', 'note']);
   expect(new XMLSerializer().serializeToString(documentModel.getXML())).toBe(before);
   expect(editor.canUndo).toBe(false);
+  controls.dispose();
+});
+
+it('preserves present unconfigured attributes through visible edits', () => {
+  const { editor, controls, host, documentModel, paragraph } = setup();
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'count', name: 'Count' },
+  ] }]);
+  controls.setContext(documentModel.root);
+  controls.openAttributes(documentModel.root);
+  const panel = host.querySelector<HTMLElement>('.jigsaw-attribute-panel')!;
+  expect(panel.querySelectorAll('.jigsaw-attribute-field')).toHaveLength(3);
+  expect(panel.textContent).toContain('Count');
+  expect(panel.textContent).not.toContain('Identifier');
+  const input = panel.querySelector<HTMLInputElement>('input[type=text]')!;
+  input.value = '7';
+  input.dispatchEvent(new Event('input'));
+  let xml = editor.document.getXML().documentElement;
+  expect(xml.getAttribute('id')).toBe('99999999999999999999');
+  expect(xml.getAttribute('note')).toBe('first\nsecond');
+  expect(xml.getAttribute('count')).toBe('7');
+  editor.undo();
+  expect(editor.document.getXML().documentElement.getAttribute('count')).toBe('4');
+  editor.redo();
+  xml = editor.document.getXML().documentElement;
+  expect(xml.getAttribute('count')).toBe('7');
+  expect(xml.getAttribute('note')).toBe('first\nsecond');
+  panel.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
+
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document' }]);
+  controls.setContext(editor.document.root);
+  expect(host.querySelector<HTMLButtonElement>('[data-action="attributes"]')!.disabled).toBe(false);
+  paragraph.dataset.editorNodeId = editor.document.root.firstElementChild.uuid;
+  paragraph.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  expect(host.querySelector('[role=menu] [data-context-action="attributes"]')).not.toBeNull();
+  expect(host.querySelector('.jigsaw-breadcrumbs [data-context-action="attributes"]')).not.toBeNull();
+  controls.dispose();
+});
+
+it('groups configured and present attributes while keeping absent unconfigured fields behind one toggle', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(
+    parseXMLDocument('<doc equal="default" empty="" secret="kept" locked="read"/>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType>
+        <xs:attribute name="configured" type="xs:string"/>
+        <xs:attribute name="equal" type="xs:string" default="default"/>
+        <xs:attribute name="empty" type="xs:string"/>
+        <xs:attribute name="defaulted" type="xs:string" default="default"/>
+        <xs:attribute name="optional" type="xs:string"/>
+        <xs:attribute name="secret" type="xs:string"/>
+        <xs:attribute name="locked" type="xs:string"/>
+      </xs:complexType></xs:element></xs:schema>`));
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'configured', name: 'Configured' },
+    { attribute: 'secret', name: 'Secret', hidden: true },
+    { attribute: 'locked', name: 'Locked', readOnly: true },
+  ] }]);
+  const before = new XMLSerializer().serializeToString(editor.document.getXML());
+  controls.openAttributes(editor.document.root);
+  const panel = host.querySelector<HTMLElement>('.jigsaw-attribute-panel')!;
+  const main = panel.querySelector<HTMLElement>('form > .jigsaw-attribute-fields:not(.jigsaw-attribute-extra-fields)')!;
+  const more = panel.querySelector<HTMLElement>('.jigsaw-attribute-extra-fields')!;
+  const toggle = panel.querySelector<HTMLButtonElement>('.jigsaw-attribute-more-toggle')!;
+  const labels = (container: HTMLElement) => Array.from(container.querySelectorAll('.jigsaw-attribute-field-heading > label span'))
+    .map(label => label.textContent);
+  expect(labels(main)).toEqual(['Configured', 'Locked', 'equal', 'empty']);
+  expect(labels(more)).toEqual(['defaulted', 'optional']);
+  expect(more.hidden).toBe(true);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(panel.textContent).not.toContain('Secret');
+  expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(before);
+  expect(editor.canUndo).toBe(false);
+  expect(main.querySelector<HTMLInputElement>('[aria-label="Presence of Locked"]')).toBeNull();
+  toggle.click();
+  expect(more.hidden).toBe(false);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  const presence = more.querySelector<HTMLInputElement>('[aria-label="Presence of defaulted"]')!;
+  presence.focus();
+  presence.click();
+  controls.update();
+  expect(main.contains(presence)).toBe(true);
+  expect(document.activeElement).toBe(presence);
+  expect(editor.document.getXML().documentElement.getAttribute('defaulted')).toBe('');
+  editor.undo();
+  controls.update();
+  expect(more.contains(presence)).toBe(true);
+  expect(editor.document.getXML().documentElement.hasAttribute('defaulted')).toBe(false);
+  editor.redo();
+  controls.update();
+  expect(main.contains(presence)).toBe(true);
+  expect(editor.document.getXML().documentElement.getAttribute('defaulted')).toBe('');
+  expect(editor.document.getXML().documentElement.getAttribute('secret')).toBe('kept');
+  controls.dispose();
+});
+
+it('toggles unconfigured fields in every ancestor section together', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<root><child/></root>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="root"><xs:complexType><xs:sequence><xs:element ref="child"/></xs:sequence>
+        <xs:attribute name="rootOptional" type="xs:string"/></xs:complexType></xs:element>
+      <xs:element name="child"><xs:complexType><xs:attribute name="childOptional" type="xs:string"/>
+      </xs:complexType></xs:element></xs:schema>`));
+  editor.nodeConfig = new NodeConfiguration([]);
+  controls.openAttributes(editor.document.root.firstElementChild);
+  const panel = host.querySelector<HTMLElement>('.jigsaw-attribute-panel')!;
+  const groups = Array.from(panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-extra-fields'));
+  const sections = Array.from(panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-section'));
+  expect(groups).toHaveLength(2);
+  expect(sections.every(section => section.hidden)).toBe(true);
+  expect(groups.every(group => group.hidden)).toBe(true);
+  expect(panel.querySelectorAll('.jigsaw-attribute-more-toggle')).toHaveLength(1);
+  const toggle = panel.querySelector<HTMLButtonElement>('.jigsaw-attribute-more-toggle')!;
+  toggle.click();
+  expect(groups.every(group => !group.hidden)).toBe(true);
+  expect(sections.every(section => !section.hidden)).toBe(true);
+  controls.update();
+  expect(groups.every(group => !group.hidden)).toBe(true);
+  toggle.click();
+  expect(groups.every(group => group.hidden)).toBe(true);
+  expect(sections.every(section => section.hidden)).toBe(true);
+  controls.dispose();
+});
+
+it('offers a focusable toggle when all available attributes are unconfigured and absent', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<doc/>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:attribute name="optional" type="xs:string"/>
+      </xs:complexType></xs:element></xs:schema>`));
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document' }]);
+  controls.setContext(editor.document.root);
+  expect(host.querySelector<HTMLButtonElement>('[data-action="attributes"]')!.disabled).toBe(false);
+  controls.openAttributes(editor.document.root);
+  const toggle = host.querySelector<HTMLButtonElement>('.jigsaw-attribute-more-toggle')!;
+  expect(toggle.hidden).toBe(false);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(toggle);
+  expect(toggle.textContent).toBe('More attributes');
   controls.dispose();
 });
 
@@ -1414,7 +1557,9 @@ it('positions grouped context menus inside viewport edges and readjusts on resiz
 
 it('navigates grouped context menus with the keyboard inside a shadow root', () => {
   const { controls, editor, paragraph, host } = setup();
-  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document' }, { node: 'p', name: 'p' }]);
+  editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
+    { attribute: 'id', name: 'Identifier' },
+  ] }, { node: 'p', name: 'p' }]);
   const wrapper = document.createElement('div');
   const shadow = wrapper.attachShadow({ mode: 'closed' });
   shadow.append(host);

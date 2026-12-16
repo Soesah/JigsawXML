@@ -2278,6 +2278,59 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toBe('<value code="B2">text</value>');
     });
 
+    test('toggles unconfigured attributes across ancestor sections without materializing defaults', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="root"><xs:complexType><xs:sequence><xs:element ref="section"/></xs:sequence>
+          <xs:attribute name="empty" type="xs:string"/><xs:attribute name="hidden" type="xs:string"/>
+          <xs:attribute name="rootOptional" type="xs:string"/></xs:complexType></xs:element>
+        <xs:element name="section"><xs:complexType><xs:sequence><xs:element name="p" type="xs:string"/></xs:sequence>
+          <xs:attribute name="defaulted" type="xs:string" default="original"/>
+          <xs:attribute name="sectionOptional" type="xs:string"/></xs:complexType></xs:element>
+      </xs:schema>`;
+      const stylesheet = `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+        <xsl:template match="root"><article><xsl:apply-templates/></article></xsl:template>
+        <xsl:template match="section"><section><xsl:apply-templates/></section></xsl:template>
+        <xsl:template match="p"><p><xsl:value-of select="."/></p></xsl:template>
+      </xsl:stylesheet>`;
+      const config = [
+        { node: 'root', name: 'Root', attributes: [{ attribute: 'hidden', name: 'Hidden', hidden: true }] },
+        { node: 'section', name: 'Section' }, { node: 'p', name: 'Paragraph' },
+      ];
+      const xml = '<root empty="" hidden="preserved"><section><p>Text</p></section></root>';
+      await mount(page, { schema, stylesheet, config, xml });
+      await selectText(page.locator('.jigsaw-content p[contenteditable="true"]'), 0, 0);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const section = panel.getByRole('group', { name: 'Section' });
+      const root = panel.getByRole('group', { name: 'Root' });
+      const toggle = panel.getByRole('button', { name: 'More attributes' });
+      await expect(root.getByLabel('empty', { exact: true })).toBeVisible();
+      await expect(section).toHaveCount(0);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(await save(page)).toBe(xml);
+      await toggle.focus();
+      await toggle.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(section.getByLabel('defaulted', { exact: true })).toBeVisible();
+      await expect(root.getByLabel('rootOptional', { exact: true })).toBeVisible();
+      await expect(panel.getByLabel('Hidden', { exact: true })).toHaveCount(0);
+      await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).locale = 'nl'; });
+      await expect(page.getByRole('button', { name: 'Meer attributen' })).toHaveAttribute('aria-expanded', 'true');
+      await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).locale = 'en'; });
+      const presence = section.getByRole('checkbox', { name: 'Presence of defaulted' });
+      await presence.check();
+      await expect(presence).toBeFocused();
+      expect(await save(page)).toContain('<section defaulted="">');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).toBe(xml);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('<section defaulted="">');
+      await toggle.click();
+      await expect(section.getByLabel('defaulted', { exact: true })).toBeVisible();
+      await expect(section.getByLabel('sectionOptional', { exact: true })).toBeHidden();
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
     test('offers eligible ancestor attributes in document, breadcrumb, choice menus and toolbar', async ({ localPage: page }) => {
       await page.setViewportSize({ width: 320, height: 600 });
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
@@ -2797,6 +2850,7 @@ for (const processor of ['fallback', 'native'] as const) {
       await mount(page, { schema, stylesheet, config: [], xml: '<root amount="+12345678901234567890.0001">Text</root>' });
       await page.getByRole('button', { name: 'Attributes', exact: true }).click();
       const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      await panel.getByRole('button', { name: 'More attributes' }).click();
       for (const [name, initial] of [['rate', '0'], ['duration', 'P0D'], ['time', '00:00:00'],
         ['date', ''], ['datetime', '']] as const) {
         await panel.getByRole('checkbox', { name: `Presence of ${name}`, exact: true }).check();

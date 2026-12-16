@@ -203,11 +203,16 @@ jigsaw-xml .jigsaw-attribute-panel {
 }
 jigsaw-xml .jigsaw-attribute-panel header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
 jigsaw-xml .jigsaw-attribute-panel header h3 { margin: 0; }
+jigsaw-xml .jigsaw-attribute-header-actions { display: flex; align-items: center; gap: 8px; }
+jigsaw-xml .jigsaw-attribute-more-toggle[hidden], jigsaw-xml .jigsaw-attribute-extra-fields[hidden] { display: none; }
 jigsaw-xml .jigsaw-attribute-section { margin-block: 16px; }
 jigsaw-xml .jigsaw-attribute-section h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-attribute-panel label { display: grid; gap: 6px; margin: 0; font-weight: normal; }
 jigsaw-xml .jigsaw-attribute-panel .jigsaw-attribute-boolean { display: flex; align-items: center; gap: 8px; }
 jigsaw-xml .jigsaw-attribute-panel form { display: grid; gap: 10px; }
+jigsaw-xml .jigsaw-attribute-fields { display: grid; gap: 10px; }
+jigsaw-xml .jigsaw-attribute-fields:empty { display: none; }
+jigsaw-xml .jigsaw-attribute-entry { display: grid; gap: 4px; }
 jigsaw-xml .jigsaw-attribute-field { display: grid; min-width: 0; gap: 4px; }
 jigsaw-xml .jigsaw-attribute-field-heading { position: relative; min-width: 0; }
 jigsaw-xml .jigsaw-attribute-field-heading[data-actions="1"] { padding-inline-end: 30px; }
