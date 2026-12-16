@@ -403,8 +403,8 @@ is separate from its checkbox value. Configured boolean choices restrict which
 checkbox changes are available; a current value outside the choices is preserved
 until changed. Unconfigured boolean output opens the Attributes panel instead of
 allowing free-text editing. Integers must use XSD integer syntax. Existing `xml:lang` can also be edited. Namespace declarations
-and undeclared XML metadata are read-only. Fixed declarations remain
-unsupported; unsupported schema types and facets are rejected. Supported restrictions are checked
+and undeclared XML metadata are read-only. Fixed attributes must match their
+declared value; unsupported schema types and facets are rejected. Supported restrictions are checked
 for edited string/integer/boolean values. Declared `xs:language` values are
 checked; an undeclared `xml:lang` retains its existing permissive handling. Attribute changes are
 undoable, and opening the panel retains the document selection. Valid changes
@@ -418,7 +418,8 @@ When adding an absent attribute, the editor chooses an initial value accepted by
 its supported restrictions and configured choices when one can be determined
 (such as `0` for an unconstrained integer, decimal or float, `false` for a boolean,
 `P0D` for a duration, or local date and midnight for dates and dateTimes without
-a timezone). This does not materialize XSD defaults or support fixed declarations.
+a timezone). Fixed attributes use their declared value; XSD defaults are not
+materialized.
 Its tooltip states whether the attribute is set in the document. Help opens below the field.
 Required and read-only attributes cannot be removed.
 

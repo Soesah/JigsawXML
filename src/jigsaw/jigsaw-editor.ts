@@ -40,7 +40,7 @@ import { resolveSchemaIncludes } from './schema/schema-includes';
 import type { ResolvedSchemas } from './schema/schema-resources';
 import editorStylesheet from './assets/editor-xsl-transform.xsl?raw';
 import { validateDocument } from './schema/schema-validation';
-import { validateSimpleValue } from './schema/definition/schema-simple-type';
+import { validateElementValue } from './schema/definition/schema-simple-type';
 import { ChangeHook, ChangeOperation, ChangeSnapshot, ExpandedName, normalizeChangeHooks } from './change-hook';
 
 export interface JigsawDocuments {
@@ -2715,7 +2715,7 @@ export class JigsawEditor extends EventEmitter {
     const type = node.schema.valueType;
     const simpleType = node.schema.simpleType ??
       (type === SchemaType.String || type === SchemaType.Number ? { type, restrictions: [] } : undefined);
-    const schemaError = simpleType && validateSimpleValue(value, simpleType);
+    const schemaError = simpleType && validateElementValue(value, simpleType, node.schema.fixedValue);
     if (schemaError) return schemaError;
     const original = this.document.root.getComplexNode(node.uuid);
     return validateConfiguredValue(this.nodeConfig?.getNodeValues(node.name, node.namespaceURI),

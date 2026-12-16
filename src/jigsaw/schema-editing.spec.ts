@@ -22,6 +22,28 @@ it('rejects invalid supplied documents through ready before attempting XSLT', as
   await expect(editor.ready).rejects.toThrow('length at most 4');
 });
 
+it('enforces fixed simple-content values on input, replacement, and undo', () => {
+  const fixedSchema = schema.replace('<xs:element name="value">', '<xs:element name="value" fixed="good">');
+  const model = new ComplexDocument(parseXMLDocument('<value code="A">good</value>'), parseXMLDocument(fixedSchema));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document: model, subscribers: [] });
+  const element = document.createElement('span');
+  element.dataset.editorNodeId = model.root.uuid;
+  element.addEventListener('input', event => editor.handleInput(event));
+  element.textContent = 'best';
+  element.dispatchEvent(new InputEvent('input', { inputType: 'insertText' }));
+  expect(model.getXML().documentElement.textContent).toBe('good');
+  expect(editor.replaceAllText('good', 'best')).toBe(0);
+  expect(editor.setNodeValue(model.root, 'best', null)).toMatch(/fixed/);
+  expect(editor.canUndo).toBe(false);
+  expect(editor.setNodeValue(model.root, '', null)).toBeNull();
+  expect(model.getXML().documentElement.textContent).toBe('');
+  editor.undo();
+  expect(model.getXML().documentElement.textContent).toBe('good');
+  editor.redo();
+  expect(model.getXML().documentElement.textContent).toBe('');
+});
+
 it('edits simpleContent with facets consistently through DOM input, attributes, replacement and history', () => {
   const model = new ComplexDocument(parseXMLDocument('<value code="A">good</value>'), parseXMLDocument(schema));
   const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
@@ -67,6 +89,20 @@ it('does not offer insertions that cannot initialize a valid constrained value',
   const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
   Object.assign(editor, { document: model, nodeConfig: new NodeConfiguration([]) });
   expect(editor.getInsertableNames(model.root)).toEqual([]);
+});
+
+it('allows insertion of an empty fixed integer without inserting a schema default', () => {
+  const model = new ComplexDocument(parseXMLDocument('<doc/>'), parseXMLDocument(
+    `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="number" type="xs:integer" fixed="42" minOccurs="0"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>`));
+  const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+  Object.assign(editor, { document: model, subscribers: [], nodeConfig: new NodeConfiguration([]) });
+  expect(editor.getInsertableNames(model.root)).toContain('number');
+  expect(editor.insertChild(model.root, 'number')).toBe(true);
+  expect(new XMLSerializer().serializeToString(model.getXML())).toBe('<doc><number/></doc>');
 });
 
 it('allows transient invalid composition text but validates the complete value before committing', () => {

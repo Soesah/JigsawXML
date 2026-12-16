@@ -5,6 +5,9 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Added schema-checked fixed values for supported simple element and attribute
+  types, preserving optional attribute absence and equivalent value spellings.
+
 - Rich paste recognizes Google Docs, Word and Pages list structures and
   flattens unsupported nesting into separate list items when needed.
 

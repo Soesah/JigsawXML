@@ -1,7 +1,7 @@
 import { ComplexNode } from '../document/elements/complex-node';
 import { SchemaAttributeUse, SchemaType } from './definition/schema-definition';
 import { SchemaElement } from './definition/schema-element';
-import { validateSimpleValue } from './definition/schema-simple-type';
+import { validateElementValue, validateFixedValue, validateSimpleValue } from './definition/schema-simple-type';
 import { SchemaDocument } from './schema-document';
 import { hasUnsupportedContent } from './definition/schema-complex-type';
 
@@ -44,7 +44,8 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
       const type = def.simpleType ?? (def.type === SchemaType.String || def.type === SchemaType.Number
         ? { type: def.type, restrictions: [] } : undefined);
       if (!type) throw new Error(`Unsupported type for attribute '${attribute.name}'`);
-      const error = validateSimpleValue(attribute.value, type);
+      const error = def.fixedValue === undefined ? validateSimpleValue(attribute.value, type)
+        : validateFixedValue(attribute.value, def.fixedValue, type);
       if (error) throw new Error(`Attribute '${attribute.name}' ${error}`);
       if (type.lexical === 'ID') {
         const id = attribute.value.replace(/[ \t\r\n]+/g, ' ').trim();
@@ -59,7 +60,7 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
       const type = definition.simpleType ?? (definition.type === SchemaType.String || definition.type === SchemaType.Number
         ? { type: definition.type, restrictions: [] } : undefined);
       if (!type) throw new Error(`Unsupported type for element '${node.nodeName}'`);
-      const error = validateSimpleValue(node.textContent ?? '', type);
+      const error = validateElementValue(node.textContent ?? '', type, definition.fixedValue);
       if (error) throw new Error(`Element '${node.nodeName}' ${error}`);
       return;
     }

@@ -99,6 +99,30 @@ for (const processor of ['fallback', 'native'] as const) {
         'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
     });
 
+    test('enforces fixed element values through typing and undo', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:sequence>
+          <xs:element name="p" type="xs:string" fixed="fixed"/>
+        </xs:sequence></xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><main><xsl:apply-templates/></main></xsl:template>
+        <xsl:template match="doc"><xsl:apply-templates/></xsl:template>
+        <xsl:template match="p"><p><xsl:apply-templates/></p></xsl:template>
+      </xsl:stylesheet>`;
+      await mount(page, { schema, stylesheet, config: [], xml: '<doc><p>fixed</p></doc>' });
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+      await selectText(paragraph, 5, 5);
+      await page.keyboard.type('x');
+      expect(await save(page)).toContain('<p>fixed</p>');
+      await selectText(paragraph, 0, 5);
+      await page.keyboard.press('Backspace');
+      expect(await save(page)).toContain('<p/>');
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await save(page)).toContain('<p>fixed</p>');
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect(await save(page)).toContain('<p/>');
+    });
+
     test('edits and formats text through safe presentation wrappers', async ({ localPage: page }) => {
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
         <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
@@ -2597,6 +2621,32 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(published).not.toBeChecked();
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       expect(await save(page)).not.toContain('published=');
+      expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+    });
+
+    test('validates fixed boolean attributes while allowing optional presence changes', async ({ localPage: page }) => {
+      const schema = await page.evaluate(async () => (await fetch('/recipe/recipe.xsd')).text());
+      await mount(page, {
+        schema: schema.replace('<xs:attribute name="published" type="xs:boolean"/>',
+          '<xs:attribute name="published" type="xs:boolean" fixed="true"/>'),
+        xml: recipe('Fresh.').replace('category_id="4"', 'category_id="4" published="1"'),
+      });
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      const value = panel.getByRole('checkbox', { name: 'Published', exact: true });
+      const presence = panel.getByRole('checkbox', { name: 'Presence of Published', exact: true });
+      await expect(value).toBeChecked();
+      await value.focus();
+      await page.keyboard.press('Space');
+      expect(await save(page)).toContain('published="1"');
+      await presence.uncheck();
+      expect(await save(page)).not.toContain('published=');
+      await presence.check();
+      expect(await save(page)).toContain('published="true"');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await save(page)).not.toContain('published=');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await save(page)).toContain('published="true"');
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 

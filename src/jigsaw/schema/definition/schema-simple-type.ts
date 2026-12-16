@@ -27,6 +27,49 @@ export function parseBooleanValue(value: string): boolean | undefined {
   return undefined;
 }
 
+/** Compares supported fixed values in their XSD value space, not their lexical spelling. */
+export function fixedValueEquals(value: string, fixed: string, type: SchemaSimpleType): boolean {
+  if (type.union) {
+    const member = (text: string) => type.union!.find(candidate => !validateSimpleValue(text, candidate));
+    const left = member(value);
+    const right = member(fixed);
+    if (!left || !right) return false;
+    const normalize = (text: string, selected: SchemaSimpleType) => selected.whitespace === 'collapse'
+      ? text.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '') : text;
+    return normalize(value, left) === normalize(fixed, right);
+  }
+  if (type.type === SchemaType.Number) return BigInt(value.trim()) === BigInt(fixed.trim());
+  if (type.type === SchemaType.Boolean) return parseBooleanValue(value) === parseBooleanValue(fixed);
+  if (type.type === SchemaType.Decimal) {
+    const canonical = (text: string) => {
+      const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(text.trim())!;
+      const integer = (match[2] || '0').replace(/^0+/, '') || '0';
+      const fraction = (match[3] || '').replace(/0+$/, '');
+      return `${match[1] === '-' && (integer !== '0' || fraction) ? '-' : ''}${integer}.${fraction}`;
+    };
+    return canonical(value) === canonical(fixed);
+  }
+  const normalize = (text: string) => type.whitespace === 'collapse'
+    ? text.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '') : text;
+  return normalize(value) === normalize(fixed);
+}
+
+export function supportsFixedValue(type: SchemaSimpleType): boolean {
+  return [SchemaType.String, SchemaType.Number, SchemaType.Boolean, SchemaType.Decimal].includes(type.type) &&
+    (!type.union || type.union.every(supportsFixedValue));
+}
+
+export function validateFixedValue(value: string, fixed: string, type: SchemaSimpleType): string | null {
+  const error = validateSimpleValue(value, type);
+  if (error) return error;
+  return fixedValueEquals(value, fixed, type) ? null : 'must match its fixed value';
+}
+
+export function validateElementValue(value: string, type: SchemaSimpleType, fixed?: string): string | null {
+  if (fixed !== undefined && value === '') return null;
+  return fixed === undefined ? validateSimpleValue(value, type) : validateFixedValue(value, fixed, type);
+}
+
 function validTimezone(value: string | undefined): boolean {
   if (!value || value === 'Z') return true;
   const hour = Number(value.slice(1, 3));

@@ -8,7 +8,7 @@ import { ComplexProcessingInstruction } from './complex-processing-instruction';
 import { UUIDUtil } from '../../util/uuid.util';
 import { SchemaElement } from '../../schema/definition/schema-element';
 import { SchemaType } from '../../schema/definition/schema-definition';
-import { validateSimpleValue } from '../../schema/definition/schema-simple-type';
+import { validateElementValue } from '../../schema/definition/schema-simple-type';
 import { hasDuplicateIds } from '../id-validation';
 import {
   isSchemaElementOccurance,
@@ -128,8 +128,8 @@ export class ComplexNode extends ComplexNodeBase {
     if (hasDuplicateIds(this, undefined, children)) return false;
     const names = children.filter(isElement).map((child) => child.schema);
     if (this.schema.simpleType) {
-      return !names.length && validateSimpleValue(children.filter(isText).map((child) => child.value).join(''),
-        this.schema.simpleType) === null;
+      return !names.length && validateElementValue(children.filter(isText).map((child) => child.value).join(''),
+        this.schema.simpleType, this.schema.fixedValue) === null;
     }
     const type = this.schema.complexType;
     if (!type || type.type === SchemaContentTypes.Empty) return names.length === 0;

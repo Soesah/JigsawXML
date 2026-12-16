@@ -15,6 +15,7 @@ export class SchemaElement {
   public root: boolean = false;
   public namespaceURI: string | null;
   public simpleType?: SchemaSimpleType;
+  public fixedValue?: string;
 
   constructor(name: string, type: SchemaType, namespaceURI: string | null = null) {
     this.name = name;

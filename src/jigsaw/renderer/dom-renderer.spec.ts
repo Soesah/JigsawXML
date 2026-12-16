@@ -139,7 +139,7 @@ it('allows an empty string element but rejects duplicated mappings', () => {
   expect(output.querySelector('span')?.getAttribute('contenteditable')).toBe('true');
 });
 
-it('does not expose fixed or unknown attributes as interactive controls', () => {
+it('exposes fixed attributes for schema-checked editing but not unknown attributes', () => {
   const { handlers } = setup();
   const attrSchema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
     <xs:element name="doc"><xs:complexType>
@@ -155,7 +155,7 @@ it('does not expose fixed or unknown attributes as interactive controls', () => 
   const output = new DOMRenderer(model).render(transformed.documentElement, handlers);
   const [valid, fixed, missing] = Array.from(output.querySelectorAll('span'));
   expect(valid.getAttribute('role')).toBe('button');
-  expect(fixed.hasAttribute('role')).toBe(false);
+  expect(fixed.getAttribute('role')).toBe('button');
   expect(missing.hasAttribute('role')).toBe(false);
   valid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   expect(handlers.editAttribute).toHaveBeenCalledWith(model.root, expect.objectContaining({ name: 'servings', value: '4' }));

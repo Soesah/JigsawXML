@@ -58,7 +58,7 @@ Advisory value suggestions remain available in the attribute panel. Keep units,
 labels and generated text outside the marker. Duplicate manual markers,
 transformed or nested manual displays retain the attribute-panel button instead
 of guessing how to reverse the transformation. Missing/read-only attributes remain
-noninteractive; fixed declarations are still unsupported at load.
+noninteractive; supported fixed attributes can only be changed to an equivalent value.
 
 Valid input updates the XML immediately, preserving namespaces and lexical
 values. Schema/configuration-invalid intermediate input stays local, is marked

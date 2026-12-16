@@ -1,7 +1,7 @@
 import { ComplexNode } from './elements/complex-node';
 import { SchemaDocument } from '../schema/schema-document';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
-import { validateSimpleValue } from '../schema/definition/schema-simple-type';
+import { validateElementValue } from '../schema/definition/schema-simple-type';
 import { ElementMapping } from '../node-config/node-configuration';
 import {
   isSchemaElementOccurance,
@@ -24,14 +24,15 @@ export function createInsertableNode(
   const definition = definitions.length === 1 ? definitions[0] : undefined;
   const key = `${namespaceURI ?? ''}|${name}`;
   if (!definition || ancestors.includes(key) || ancestors.length >= 32 ||
-      definition.valueType === SchemaType.Number ||
-      (definition.simpleType && validateSimpleValue('', definition.simpleType) !== null) ||
+      (definition.valueType === SchemaType.Number && definition.fixedValue === undefined) ||
+      (definition.simpleType && validateElementValue('', definition.simpleType, definition.fixedValue) !== null) ||
       definition.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required)) return null;
 
   const prefix = namespaceURI && namespaceURI === parent.namespaceURI && parent.name.includes(':')
     ? `${parent.name.split(':')[0]}:` : '';
   const node = new ComplexNode(`${prefix}${name}`, parent, definition, 0, namespaceURI);
-  if (definition.valueType === SchemaType.String) return node;
+  if (definition.valueType === SchemaType.String ||
+      (definition.valueType === SchemaType.Number && definition.fixedValue !== undefined)) return node;
   const type = definition.complexType;
   if (!type) return null;
   if (type.type === SchemaContentTypes.Empty) return node;

@@ -38,6 +38,7 @@ export interface SchemaElementDefinition {
   maxOccurs: number;
   complexNode?: Element;
   simpleType?: SchemaSimpleType;
+  fixedValue?: string;
 }
 
 export interface SchemaAttributeDefinition {
@@ -48,6 +49,7 @@ export interface SchemaAttributeDefinition {
   use: SchemaAttributeUse;
   unsupportedReason: string | null;
   simpleType?: SchemaSimpleType;
+  fixedValue?: string;
 }
 
 export interface AbstractElement {

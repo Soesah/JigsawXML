@@ -15,7 +15,7 @@ import {
   SchemaComplexTypeStructure,
 } from '../definition/schema-complex-type';
 import { SchemaDocument } from '../schema-document';
-import { SchemaSimpleType, SchemaValueFacets, validateSimpleValue } from '../definition/schema-simple-type';
+import { fixedValueEquals, SchemaSimpleType, SchemaValueFacets, supportsFixedValue, validateSimpleValue } from '../definition/schema-simple-type';
 
 const SCHEMA_NAMESPACE_URI = 'http://www.w3.org/2001/XMLSchema';
 
@@ -267,6 +267,7 @@ export class SchemaParser {
     element.setRoot(root);
     this.parsedElements.set(el, element);
     element.simpleType = def.simpleType;
+    element.fixedValue = def.fixedValue;
     if (element.type === SchemaType.Complex && def.complexNode) {
       let parsed = this.parsedTypes.get(def.complexNode);
       if (parsed) {
@@ -285,6 +286,14 @@ export class SchemaParser {
         parsed.attributes.push(...result.attributes);
         parsed.simpleType = result.simpleType;
         parsed.consumers.forEach(consumer => { consumer.simpleType = result.simpleType; });
+      }
+    }
+    if (element.fixedValue !== undefined) {
+      if (!element.simpleType || !supportsFixedValue(element.simpleType)) {
+        throw new Error(`Unsupported fixed value type on element '${element.name}'`);
+      }
+      if (validateSimpleValue(element.fixedValue, element.simpleType)) {
+        throw new Error(`Invalid fixed value on element '${element.name}'`);
       }
     }
     this.document.addElement(element);
@@ -515,6 +524,7 @@ export class SchemaParser {
         const def = this.parseAttributeDefinition(el);
         const attribute = new SchemaAttribute(def.name, def.type, def.use, def.namespaceURI, def.unsupportedReason);
         attribute.simpleType = def.simpleType;
+        attribute.fixedValue = def.fixedValue;
         attributes.push(attribute);
       } else if (tag === 'xs:attributeGroup') {
         const ref = el.getAttribute('ref');
@@ -551,9 +561,10 @@ export class SchemaParser {
     const definitions = this.getChildElements(el).filter((child) => this.schemaTag(child) !== 'xs:annotation');
     const inline = definitions.find((child) => ['xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child)));
     if (definitions.some((child) => child !== inline)) this.document.validationIssues.push(`Unsupported declaration on element '${name}'`);
-    if (['default', 'fixed', 'nillable'].some((attr) => el.hasAttribute(attr))) {
-      this.document.validationIssues.push(`Default, fixed or nillable element '${name}' is not supported`);
+    if (['default', 'nillable'].some((attr) => el.hasAttribute(attr))) {
+      this.document.validationIssues.push(`Default or nillable element '${name}' is not supported`);
     }
+    if (ref && el.hasAttribute('fixed')) throw new Error(`Fixed value on element reference '${ref}' is not supported`);
     const complexType = !!inline && this.schemaTag(inline) === 'xs:complexType';
 
     const resolvedName = ref ? this.qname(el, ref) :
@@ -568,6 +579,7 @@ export class SchemaParser {
       isRef: !!ref,
       minOccurs,
       maxOccurs,
+      fixedValue: el.getAttribute('fixed') ?? undefined,
     };
 
     const namedSimple = resolvedType && resolvedType.namespaceURI !== SCHEMA_NAMESPACE_URI
@@ -743,12 +755,24 @@ export class SchemaParser {
       simpleType = this.resolveSimpleType(typeContext, type, [], true);
     } else if (!type) simpleType = { type: SchemaType.String, restrictions: [] };
     if (simpleType) parsedType = simpleType.type;
-    const fixed = [el, typeContext].some((declaration) => declaration.hasAttribute('fixed'));
-    if (fixed) this.document.validationIssues.push(`Fixed attribute '${resolvedName.name}' is not supported`);
+    const ownFixed = el.getAttribute('fixed');
+    const globalFixed = typeContext.getAttribute('fixed');
+    const fixed = ownFixed ?? globalFixed;
     const defaultValue = el.getAttribute('default') ?? typeContext.getAttribute('default');
+    if (fixed !== null && defaultValue !== null) throw new Error(`Conflicting value constraints on attribute '${resolvedName.name}'`);
     if (defaultValue !== null && (use === 'required' || !simpleType || simpleType.lexical === 'ID' ||
         validateSimpleValue(defaultValue, simpleType))) {
       throw new Error(`Invalid default for attribute '${resolvedName.name}'`);
+    }
+    if (fixed !== null) {
+      if (!simpleType || !supportsFixedValue(simpleType) || simpleType.lexical === 'ID') {
+        throw new Error(`Unsupported fixed value type on attribute '${resolvedName.name}'`);
+      }
+      if (validateSimpleValue(fixed, simpleType)) throw new Error(`Invalid fixed value on attribute '${resolvedName.name}'`);
+      if (ownFixed !== null && globalFixed !== null && typeContext !== el &&
+          (validateSimpleValue(globalFixed, simpleType) || !fixedValueEquals(ownFixed, globalFixed, simpleType))) {
+        throw new Error(`Conflicting fixed values on attribute '${resolvedName.name}'`);
+      }
     }
 
     return {
@@ -756,8 +780,9 @@ export class SchemaParser {
       namespaceURI: resolvedName.namespaceURI,
       type: parsedType,
       simpleType,
-      unsupportedReason: fixed || parsedType === SchemaType.Complex
-        ? 'Fixed/default values or this attribute type are not supported for editing.' : null,
+      fixedValue: fixed ?? undefined,
+      unsupportedReason: parsedType === SchemaType.Complex
+        ? 'This attribute type is not supported for editing.' : null,
       isRef: !!ref,
       use:
         use === SchemaConstants.Required

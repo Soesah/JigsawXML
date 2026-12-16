@@ -30,6 +30,25 @@ const values = (editor: JigsawEditor): AttributeValue[] =>
     .map(({ name, namespaceURI, present, value }) => ({ name, namespaceURI, present, value }));
 
 describe('attribute editing', () => {
+  it('validates fixed attribute edits, allows optional removal, and restores them through history', () => {
+    const editor = make('<d:doc xmlns:d="urn:doc" d:id="3" xml:lang="nl" fixed="constant"/>');
+    let node = editor.document.root;
+    const fixed = attributeFields(node).find(field => field.name === 'fixed')!;
+    expect(initialAttributeValue(node, { ...fixed, present: false, value: '' })).toBe('constant');
+    const selection = { id: node.uuid, offset: 0 };
+    expect(editor.setAttributeValue(node, fixed, 'other', selection, selection)).toMatch(/fixed/);
+    expect(editor.canUndo).toBe(false);
+    const updates = values(editor);
+    updates.find(field => field.name === 'fixed')!.present = false;
+    expect(editor.editAttributes(node, updates, attributeSignature(node), null)).toBeNull();
+    expect(editor.document.getXML().documentElement.hasAttribute('fixed')).toBe(false);
+    editor.undo();
+    node = editor.document.root;
+    expect(editor.document.getXML().documentElement.getAttribute('fixed')).toBe('constant');
+    editor.redo();
+    expect(editor.document.getXML().documentElement.hasAttribute('fixed')).toBe(false);
+  });
+
   it('refuses duplicate IDs in attribute edits and proposed insertions', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="doc"><xs:complexType><xs:sequence>
@@ -250,7 +269,7 @@ describe('attribute editing', () => {
     const editor = make(xml);
     const node = editor.document.root;
     const fields = attributeFields(node);
-    expect(fields.find((field) => field.name === 'fixed')?.editable).toBe(false);
+    expect(fields.find((field) => field.name === 'fixed')?.editable).toBe(true);
     expect(fields.find((field) => field.name === 'other')?.editable).toBe(true);
     expect(fields.find((field) => field.name === 'lang')?.required).toBe(true);
     expect(fields.find((field) => field.namespaceURI === 'http://www.w3.org/2000/xmlns/')?.editable).toBe(false);

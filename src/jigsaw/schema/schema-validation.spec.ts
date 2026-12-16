@@ -265,11 +265,44 @@ describe('simple types', () => {
     const fixed = schema(`<xs:element name="doc"><xs:complexType>
       <xs:attribute name="flag" type="xs:boolean" fixed="false"/>
       </xs:complexType></xs:element>`);
-    expect(() => check(fixed, '<doc/>')).toThrow(/fixed/i);
+    expect(() => check(fixed, '<doc/>')).not.toThrow();
+    expect(() => check(fixed, '<doc flag="0"/>')).not.toThrow();
+    expect(() => check(fixed, '<doc flag="true"/>')).toThrow(/fixed/i);
     const facets = schema(`<xs:element name="doc"><xs:complexType><xs:attribute name="flag">
       <xs:simpleType><xs:restriction base="xs:boolean"><xs:enumeration value="true"/></xs:restriction></xs:simpleType>
       </xs:attribute></xs:complexType></xs:element>`);
     expect(() => check(facets, '<doc flag="true"/>')).toThrow(/unsupported boolean facet/i);
+  });
+
+  it('validates fixed elements and attributes in their supported value spaces', () => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element name="number" type="xs:integer" fixed="+001"/>
+      <xs:element name="text" type="xs:string" fixed="hello"/>
+      <xs:element name="uri" type="xs:anyURI" fixed="a b"/>
+      </xs:sequence><xs:attribute name="amount" type="xs:decimal" fixed="001.200"/>
+      <xs:attribute name="flag" type="xs:boolean" fixed="true" use="required"/>
+      </xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc flag="1" amount="+1.2"><number>1</number><text>hello</text><uri> a  b </uri></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc flag="true"><number/><text/><uri/></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc flag="0"><number/><text/><uri/></doc>')).toThrow(/fixed/);
+    expect(() => check(xsd, '<doc flag="1" amount="1.2001"><number/><text/><uri/></doc>')).toThrow(/fixed/);
+    expect(() => check(xsd, '<doc flag="1"><number>2</number><text/><uri/></doc>')).toThrow(/fixed/);
+    expect(() => check(xsd, '<doc flag="1"><number/><text> hello </text><uri/></doc>')).toThrow(/fixed/);
+    expect(() => check(xsd, '<doc><number/><text/><uri/></doc>')).toThrow(/required/);
+  });
+
+  it('resolves fixed values on global references and rejects invalid or unsupported constraints', () => {
+    const xsd = schema(`<xs:attribute name="a" type="xs:integer" fixed="01"/>
+      <xs:element name="item" type="xs:string" fixed="yes"/>
+      <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="item"/></xs:sequence>
+      <xs:attribute ref="a" fixed="+1"/></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc a="1"><item>yes</item></doc>')).not.toThrow();
+    expect(() => check(xsd, '<doc a="2"><item/></doc>')).toThrow(/fixed/);
+    expect(() => check(xsd, '<doc><item>no</item></doc>')).toThrow(/fixed/);
+    expect(() => check(schema('<xs:element name="doc" type="xs:integer" fixed="bad"/>'), '<doc/>')).toThrow(/fixed/);
+    expect(() => check(schema('<xs:element name="doc"><xs:complexType><xs:attribute name="a" type="xs:date" fixed="2025-01-01"/></xs:complexType></xs:element>'), '<doc/>')).toThrow(/unsupported fixed/i);
+    expect(() => check(schema('<xs:element name="doc"><xs:complexType><xs:attribute name="a" type="xs:string" fixed="a" default="b"/></xs:complexType></xs:element>'), '<doc/>')).toThrow(/conflicting/i);
+    expect(() => check(schema('<xs:attribute name="a" type="xs:integer" fixed="1"/><xs:element name="doc"><xs:complexType><xs:attribute ref="a" fixed="2"/></xs:complexType></xs:element>'), '<doc/>')).toThrow(/conflicting fixed/i);
   });
 
   it('validates XML name types, language unions and document-wide IDs', () => {

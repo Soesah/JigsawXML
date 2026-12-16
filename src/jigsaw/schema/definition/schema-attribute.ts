@@ -8,6 +8,7 @@ export class SchemaAttribute {
   public namespaceURI: string | null;
   public unsupportedReason: string | null;
   public simpleType?: SchemaSimpleType;
+  public fixedValue?: string;
 
   constructor(name: string, type: SchemaType, use: SchemaAttributeUse, namespaceURI: string | null = null,
     unsupportedReason: string | null = null) {

@@ -2,7 +2,7 @@ import { ComplexAttribute } from './elements/complex-attribute';
 import { ComplexNode } from './elements/complex-node';
 import { SchemaAttribute } from '../schema/definition/schema-attribute';
 import { SchemaAttributeUse, SchemaType } from '../schema/definition/schema-definition';
-import { validateSimpleValue } from '../schema/definition/schema-simple-type';
+import { validateFixedValue, validateSimpleValue } from '../schema/definition/schema-simple-type';
 import { NodeConfiguration, ResolvedValues, validateConfiguredValue } from '../node-config/node-configuration';
 import { hasDuplicateIds } from './id-validation';
 
@@ -73,7 +73,8 @@ export function initialAttributeValue(node: ComplexNode, field: AttributeField):
   const simpleType = schema?.simpleType ?? (field.type === SchemaType.String || field.type === SchemaType.Number ||
     field.type === SchemaType.Boolean ? { type: field.type, restrictions: [] } : undefined);
   if (!simpleType) return undefined;
-  const candidates = [field.value, ...(field.valueOptions?.values.map((choice) => choice.value) ?? [])];
+  const candidates = [...(schema?.fixedValue !== undefined ? [schema.fixedValue] : []),
+    field.value, ...(field.valueOptions?.values.map((choice) => choice.value) ?? [])];
   if (field.type === SchemaType.Boolean) candidates.push('false', 'true');
   if (field.type === SchemaType.Decimal || field.type === SchemaType.Float) candidates.push('0');
   if (field.type === SchemaType.Duration) candidates.push('P0D');
@@ -95,7 +96,8 @@ export function initialAttributeValue(node: ComplexNode, field: AttributeField):
   }
   return candidates.find((candidate) =>
     !/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(candidate) &&
-    !validateSimpleValue(candidate, simpleType) &&
+    !(schema?.fixedValue === undefined ? validateSimpleValue(candidate, simpleType)
+      : validateFixedValue(candidate, schema.fixedValue, simpleType)) &&
     !validateConfiguredValue(field.valueOptions, candidate, field.type));
 }
 
@@ -137,9 +139,11 @@ export function buildAttributes(node: ComplexNode, values: AttributeValue[], con
     if (field.type === SchemaType.Number && !/^[ \t\r\n]*[+-]?[0-9]+[ \t\r\n]*$/.test(value.value)) {
       return { error: `Attribute '${field.qualifiedName}' must be an integer.` };
     }
-    const simpleType = node.schema.attributes.find((schema) =>
-      schema.name === field.name && schema.namespaceURI === field.namespaceURI)?.simpleType;
-    const error = simpleType && validateSimpleValue(value.value, simpleType);
+    const schema = node.schema.attributes.find((schema) =>
+      schema.name === field.name && schema.namespaceURI === field.namespaceURI);
+    const simpleType = schema?.simpleType;
+    const error = simpleType && (schema?.fixedValue === undefined ? validateSimpleValue(value.value, simpleType)
+      : validateFixedValue(value.value, schema.fixedValue, simpleType));
     if (error) return { error: `Attribute '${field.qualifiedName}' ${error}.` };
     const configuredError = validateConfiguredValue(field.valueOptions, value.value, field.type,
       field.present ? field.value : undefined);
