@@ -2004,7 +2004,7 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toBe(changed);
     });
 
-    test('removes inline formatting from its breadcrumb without deleting content', async ({ localPage: page }) => {
+    test('omits toolbar formatting from breadcrumbs and preserves toolbar undo and redo', async ({ localPage: page }) => {
       const xml = recipe('Before <strong>ab<emphasis>cd</emphasis>ef</strong> after');
       await mount(page, { xml });
       const paragraph = page.locator('.description p');
@@ -2014,9 +2014,9 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(menu.getByRole('menuitem', { name: 'Remove Strong', exact: true })).toHaveCount(0);
       await page.keyboard.press('Escape');
       await selectText(paragraph, 8, 8);
-      const crumb = page.locator('.jigsaw-breadcrumbs details').filter({ has: page.getByText('Strong', { exact: true }) });
-      await crumb.locator('summary').click();
-      await crumb.getByRole('button', { name: 'Remove Strong', exact: true }).click();
+      await expect(page.locator('.jigsaw-breadcrumbs [data-context-action="unwrap"]')).toHaveCount(0);
+      await expect(page.locator('.jigsaw-breadcrumbs [aria-current="location"]')).toHaveText('Strong');
+      await page.getByRole('button', { name: 'Bold', exact: true }).click();
       const changed = await save(page);
       expect(changed).toContain('<paragraph>Before ab<emphasis>cd</emphasis>ef after</paragraph>');
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -2027,10 +2027,7 @@ for (const processor of ['fallback', 'native'] as const) {
       const protectedXml = recipe('<strong xml:lang="en">Keep</strong>');
       await mount(page, { xml: protectedXml });
       await selectText(page.locator('.description p'), 1, 1);
-      const protectedCrumb = page.locator('.jigsaw-breadcrumbs details').filter({ has: page.getByText('Strong', { exact: true }) });
-      await protectedCrumb.locator('summary').click();
-      await protectedCrumb.getByRole('button', { name: 'Remove Strong', exact: true }).click();
-      await expect(page.locator('.jigsaw-edit-notification')).toContainText('cannot be removed');
+      await expect(page.locator('.jigsaw-breadcrumbs [data-context-action="unwrap"]')).toHaveCount(0);
       expect(await save(page)).toBe(protectedXml);
     });
 

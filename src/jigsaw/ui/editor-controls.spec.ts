@@ -1272,9 +1272,9 @@ it('groups unconfigured breadcrumb insertions and omits them from context menus'
   controls.dispose();
 });
 
-it('omits inline format insertion and removal only from document context menus', () => {
+it('omits toolbar inline actions from breadcrumbs while preserving context menu behavior', () => {
   const { editor, controls } = setup();
-  const documentModel = new ComplexDocument(parseXMLDocument('<doc><p>A<b>bold</b></p></doc>'),
+  const documentModel = new ComplexDocument(parseXMLDocument('<doc><p>A<b>bold</b><a>link</a></p></doc>'),
     parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
       <xs:element name="p"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
@@ -1294,11 +1294,44 @@ it('omits inline format insertion and removal only from document context menus',
   appendContextActions(contextMenu, editor, paragraph, 'en', jest.fn(), 'menuitem');
   expect(contextMenu.querySelector('[aria-label="Add: Bold"]')).toBeNull();
   expect(contextMenu.querySelector('[aria-label="Add: Link"]')).not.toBeNull();
+  appendContextActions(breadcrumb, editor, paragraph, 'en', jest.fn());
+  expect(breadcrumb.querySelector('[aria-label="Add: Bold"]')).toBeNull();
+  expect(breadcrumb.querySelector('[aria-label="Add: Link"]')).toBeNull();
   contextMenu.replaceChildren();
   appendContextActions(contextMenu, editor, bold, 'en', jest.fn(), 'menuitem');
   expect(contextMenu.querySelector('[data-context-action="unwrap"]')).toBeNull();
+  breadcrumb.replaceChildren();
+  appendContextActions(breadcrumb, editor, bold, 'en', jest.fn());
+  expect(breadcrumb.querySelector('[data-context-action="unwrap"]')).toBeNull();
+
+  const linkNode = paragraph.elementChildNodes[1];
+  breadcrumb.replaceChildren();
+  appendContextActions(breadcrumb, editor, linkNode, 'en', jest.fn());
+  expect(breadcrumb.querySelector('[data-context-action="link"]')).toBeNull();
+
+  documentModel.schema.elements = documentModel.schema.elements.filter(element => element.name !== 'b');
+  breadcrumb.replaceChildren();
+  appendContextActions(breadcrumb, editor, paragraph, 'en', jest.fn());
+  expect(breadcrumb.querySelector('[aria-label="Add: Bold"]')).not.toBeNull();
+  breadcrumb.replaceChildren();
   appendContextActions(breadcrumb, editor, bold, 'en', jest.fn());
   expect(breadcrumb.querySelector('[data-context-action="unwrap"]')).not.toBeNull();
+
+  const otherSchema = documentModel.schema.elements.find(element => element.name === 'a')!;
+  const originalName = otherSchema.name;
+  const originalNamespace = otherSchema.namespaceURI;
+  otherSchema.name = 'b';
+  otherSchema.namespaceURI = 'urn:other';
+  editor.nodeConfig = new NodeConfiguration([
+    { node: 'b', namespaceURI: 'urn:other', name: 'Other Bold', roles: ['bold'] },
+    { node: 'b', name: 'Bold' },
+  ]);
+  editor.getInsertableNames = jest.fn(target => target === paragraph ? ['b'] : []);
+  breadcrumb.replaceChildren();
+  appendContextActions(breadcrumb, editor, paragraph, 'en', jest.fn());
+  expect(breadcrumb.querySelector('[aria-label="Add: Bold"]')).not.toBeNull();
+  otherSchema.name = originalName;
+  otherSchema.namespaceURI = originalNamespace;
   controls.dispose();
 });
 

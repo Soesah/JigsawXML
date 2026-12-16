@@ -28,6 +28,20 @@ export const sectionFailureKey: Record<SectionFailure, TranslationKey> = {
   context: 'sectionContext', boundary: 'sectionBoundary', schema: 'sectionSchema',
 };
 
+function mappedSchema(editor: JigsawEditor, role: TextEditorRole) {
+  const mapping = editor.nodeConfig.getMapping(role);
+  return mapping && editor.document.schema.elements.find((element) =>
+    element.name === mapping.name && element.namespaceURI === mapping.namespaceURI);
+}
+
+export function hasInlineToolbarControl(editor: JigsawEditor, name: string, namespaceURI: string | null): boolean {
+  return [...inlineRoles, 'link' as const].some(role => {
+    const mapping = editor.nodeConfig.getMapping(role);
+    return mapping?.name === name && mapping.namespaceURI === namespaceURI &&
+      (role === 'link' || !!mappedSchema(editor, role));
+  });
+}
+
 export class EditorToolbar extends HTMLElement {
   private readonly toolbar = node('nav', undefined, 'jigsaw-toolbar');
   private readonly tableHelp = new WeakMap<HTMLButtonElement, ReturnType<typeof menuActionHelp>>();
@@ -39,13 +53,8 @@ export class EditorToolbar extends HTMLElement {
     this.locale = locale;
     this.localization.locale = locale;
     this.translator = translate;
-    const mappedSchema = (role: TextEditorRole) => {
-      const mapping = editor.nodeConfig.getMapping(role);
-      return mapping && editor.document.schema.elements.find((element) =>
-        element.name === mapping.name && element.namespaceURI === mapping.namespaceURI);
-    };
     const canCreateMappedNode = (role: TextEditorRole) => {
-      const schema = mappedSchema(role);
+      const schema = mappedSchema(editor, role);
       return !!schema && !schema.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required);
     };
     this.toolbar.replaceChildren();
@@ -76,7 +85,7 @@ export class EditorToolbar extends HTMLElement {
     this.toolbar.append(menu);
     const formatting = node('div', undefined, 'jigsaw-toolbar-group');
     for (const role of inlineRoles) {
-      if (!mappedSchema(role)) continue;
+      if (!mappedSchema(editor, role)) continue;
       const control = button(this.roleLabel(role), () => this.action({ type: 'inline', role }), true, role);
       control.dataset.inline = role;
       formatting.append(control);

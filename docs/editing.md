@@ -135,9 +135,10 @@ formats. A selection wholly inside the requested format removes it, including
 across adjacent inline wrappers; other selections apply the format without
 redundant wrappers where the schema permits. With a collapsed caret inside an
 active inline format, its toolbar button removes the whole matching wrapper.
-Breadcrumb menus offer Remove rather than Delete for inline formats, preserving
-text and nested markup. Inline formatting actions are omitted from the context
-menu; use the toolbar or shortcuts instead. Removal is refused if the wrapper has attributes or XML
+Breadcrumb menus omit inline and link actions represented by toolbar buttons;
+other inline formats offer Remove rather than Delete, preserving text and nested
+markup. Inline formatting actions are omitted from the context menu; use the
+toolbar or shortcuts instead. Removal is refused if the wrapper has attributes or XML
 metadata, or if the resulting document violates the schema. Typing and plain-text paste across
 inline nodes use their shared editable block. Unsafe selections and unwrapping
 elements with attributes are rejected rather than losing XML. Selections across

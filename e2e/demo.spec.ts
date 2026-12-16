@@ -468,6 +468,7 @@ for (const processor of ['fallback', 'native'] as const) {
       document.getSelection()!.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
     });
+    await expect(page.locator('.jigsaw-breadcrumbs [data-context-action="unwrap"]')).toHaveCount(0);
     await page.keyboard.press('Control+b');
     const unwrapped = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
     expect(unwrapped).not.toContain('<b>dry</b>');

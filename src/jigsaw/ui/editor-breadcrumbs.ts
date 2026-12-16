@@ -5,7 +5,7 @@ import { attributePanelTargets } from './attribute-targets';
 import { Localization, TranslationKey } from '../i18n';
 import { TableAction } from '../document/table-edit';
 import { inlineRoles } from '../node-config/node-configuration';
-import { tableFailureKey } from './editor-toolbar';
+import { hasInlineToolbarControl, tableFailureKey } from './editor-toolbar';
 
 export type ContextAction =
   | { type: 'attributes' | 'delete' | 'unwrap' | 'link'; target: ComplexNode }
@@ -43,7 +43,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
       attributePanelTargets(editor, target).length) {
     add(() => label("attributes"), { type: 'attributes', target }, false, attributes);
   }
-  if (editor.isLinkNode(target)) {
+  if (editor.isLinkNode(target) && (role || !hasInlineToolbarControl(editor, target.schema.name, target.namespaceURI))) {
     add(() => label("editLink"), { type: 'link', target }, false, attributes);
   } else if (editor.isImageNode(target)) {
     add(() => label("editImage"), { type: 'attributes', target }, false, attributes);
@@ -57,6 +57,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   let more: ReturnType<typeof submenu> | undefined;
   for (const { name, namespaceURI, configured } of insertable) {
     if (role && !configured) continue;
+    if (!role && hasInlineToolbarControl(editor, name, namespaceURI)) continue;
     if (role && inlineRoles.some(inlineRole => {
       const mapping = editor.nodeConfig.getMapping(inlineRole);
       return mapping?.name === name && mapping.namespaceURI === namespaceURI;
@@ -75,7 +76,9 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   }
   if (more) insertions.append(more.container);
   if (editor.isInlineNode(target)) {
-    if (!role) add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'unwrap', target }, false, removal);
+    if (!role && !hasInlineToolbarControl(editor, target.schema.name, target.namespaceURI)) {
+      add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI)}`, { type: 'unwrap', target }, false, removal);
+    }
   } else if (editor.canRemoveNode(target)) {
     add(() => `${label("delete")} ${editor.nodeConfig.getNodePrettyName(target.name)}`, { type: 'delete', target }, false, removal);
   }
