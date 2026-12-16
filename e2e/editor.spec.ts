@@ -2478,6 +2478,42 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await save(page)).toContain('<step duration="8">');
     });
 
+    test('fills the space between toolbars with a short attributes panel at normal and fullscreen sizes', async ({ localPage: page }) => {
+      const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="root"><xs:complexType><xs:sequence><xs:element name="p" type="xs:string"/></xs:sequence>
+          <xs:attribute name="id" type="xs:string"/></xs:complexType></xs:element></xs:schema>`;
+      const stylesheet = `<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0">
+        <xsl:template match="root"><article><xsl:apply-templates/></article></xsl:template>
+        <xsl:template match="p"><p><xsl:value-of select="."/></p></xsl:template></xsl:stylesheet>`;
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await mount(page, { schema, stylesheet, xml: '<root id="kept"><p>Text</p></root>',
+        config: [{ node: 'root', name: 'Root', attributes: [{ attribute: 'id', name: 'ID' }] }] });
+      await selectText(page.locator('.jigsaw-content p[contenteditable="true"]'), 0, 0);
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const host = page.locator('jigsaw-xml');
+      const checkGeometry = async () => {
+        const bounds = await host.evaluate(element => {
+          const box = (selector: string) => element.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+          const panel = box('.jigsaw-attribute-panel');
+          const content = box('.jigsaw-content');
+          return { panelTop: panel.top, panelBottom: panel.bottom, contentTop: content.top,
+            contentBottom: content.bottom, toolbarBottom: box('.jigsaw-controls').bottom,
+            breadcrumbsTop: box('jigsaw-editor-breadcrumbs').top };
+        });
+        expect(Math.abs(bounds.panelTop - bounds.contentTop)).toBeLessThan(1);
+        expect(Math.abs(bounds.panelBottom - bounds.contentBottom)).toBeLessThan(1);
+        expect(bounds.panelTop).toBeGreaterThanOrEqual(bounds.toolbarBottom - 1);
+        expect(bounds.panelBottom).toBeLessThanOrEqual(bounds.breadcrumbsTop + 1);
+      };
+      await checkGeometry();
+      await page.setViewportSize({ width: 320, height: 480 });
+      await checkGeometry();
+      await page.getByRole('button', { name: 'Enter fullscreen' }).click();
+      await expect(host).toHaveAttribute('data-jigsaw-viewport', '');
+      await checkGeometry();
+      expect(await save(page)).toBe('<root id="kept"><p>Text</p></root>');
+    });
+
     test('limits editor height and independently scrolls the document and attributes panel', async ({ localPage: page }) => {
       await page.setViewportSize({ width: 320, height: 480 });
       await mount(page);
