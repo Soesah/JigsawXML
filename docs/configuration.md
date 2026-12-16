@@ -1,7 +1,7 @@
 # Editor configuration
 
 The optional fourth input accepts either a node-entry array or an object with a
-`nodes` array and optional `splitItems`. It supplies editor metadata; it does
+`nodes` array and optional `splitItems` and `insertPositions`. It supplies editor metadata; it does
 not replace or relax the schema. See [semantic roles](roles.md) for mappings.
 
 ## Mapping text-editor controls
@@ -123,6 +123,26 @@ child; split text is appended to that child's defaults. If it cannot be
 combined safely, the split is refused. Insertion and its defaults are one
 undoable change. Focus moves to the first text-editable template element.
 The demo creates an empty `amount` alongside `name` for new ingredients.
+
+### Preferred insertion positions
+
+The object form can specify preferred positions for a parent and child by
+expanded XML name:
+
+```json
+{ "nodes": [], "insertPositions": [
+  { "parent": { "name": "section" }, "child": { "name": "title" }, "position": "first" }
+] }
+```
+
+Each name is local; add `namespaceURI` to match a namespace (omitted means no
+namespace). `position` is `first` or `last`. The preference takes precedence
+over caret-based placement for that parent/child pair, but never overrides the
+schema: if the preferred position is invalid, the nearest valid position is
+used. Existing XML content and non-element nodes are preserved. Duplicate,
+malformed or undeclared parent/child rules fail initialization. Fully selected
+block replacement retains its existing behavior. Unconfigured insertions keep
+their normal caret-based placement.
 
 ### Placeholders
 

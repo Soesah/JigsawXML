@@ -2051,7 +2051,12 @@ export class JigsawEditor extends EventEmitter {
       return true;
     }
     const child = this.createInsertionNode(parent, name, schema.namespaceURI);
-    const index = child && insertionIndex(parent, child, this.preferredInsertionIndex(parent, this.captureSelection()),
+    const position = this.nodeConfig?.getInsertPosition(
+      { name: parent.schema.name, namespaceURI: parent.namespaceURI },
+      { name: schema.name, namespaceURI: schema.namespaceURI });
+    const preferred = position === 'first' ? 0 : position === 'last' ? parent.childNodes.length
+      : this.preferredInsertionIndex(parent, this.captureSelection());
+    const index = child && insertionIndex(parent, child, preferred,
       this.isBlockContainer(parent));
     if (!child || index === null) return refuse();
     const children = [...parent.childNodes];

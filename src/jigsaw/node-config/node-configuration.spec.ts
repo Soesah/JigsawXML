@@ -63,6 +63,17 @@ describe('editor configuration', () => {
     expect(config.getMapping('paragraph')).toEqual({ name: 'p', namespaceURI: null });
   });
 
+  it('validates namespace-specific insertion position rules', () => {
+    const rule = { parent: { name: 'doc' }, child: { name: 'value' }, position: 'first' };
+    const config = new NodeConfiguration({ nodes: [], insertPositions: [rule] });
+    expect(config.getInsertPosition({ name: 'doc', namespaceURI: null }, { name: 'value', namespaceURI: null })).toBe('first');
+    expect(config.getInsertPosition({ name: 'doc', namespaceURI: 'urn:other' }, { name: 'value', namespaceURI: null }))
+      .toBeUndefined();
+    expect(() => new NodeConfiguration({ nodes: [], insertPositions: [rule, rule] })).toThrow(/Duplicate/);
+    expect(() => new NodeConfiguration({ nodes: [], insertPositions: [{ ...rule, position: 'middle' }] })).toThrow(/position/);
+    expect(() => config.validateSchema(valueSchema())).toThrow(/parent and child/);
+  });
+
   it('allows blockContainer on multiple expanded names without weakening unique command roles', () => {
     const config = new NodeConfiguration({ nodes: [
       { node: 'section', name: 'Section', roles: ['blockContainer'] },

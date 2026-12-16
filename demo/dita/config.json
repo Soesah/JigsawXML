@@ -17,5 +17,8 @@
     { "node": "b", "name": "Bold", "roles": ["bold"] },
     { "node": "i", "name": "Italic", "roles": ["italic"] },
     { "node": "u", "name": "Underline", "roles": ["underline"] }
+  ],
+  "insertPositions": [
+    { "parent": { "name": "section" }, "child": { "name": "title" }, "position": "first" }
   ]
 }

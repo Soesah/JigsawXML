@@ -60,6 +60,11 @@ export interface SplitItemMapping {
 }
 
 type InputMapping = { name: string; namespaceURI?: string | null };
+export interface InsertPositionConfiguration {
+  parent: InputMapping;
+  child: InputMapping;
+  position: 'first' | 'last';
+}
 export interface TableMapping {
   table: ElementMapping;
   header: ElementMapping;
@@ -71,6 +76,7 @@ export interface TableMapping {
 export interface EditorConfiguration {
   nodes: NodeConfig[];
   splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping }>;
+  insertPositions?: InsertPositionConfiguration[];
 }
 
 export function matchingChoice(options: ResolvedValues, value: string, type: SchemaType): number {
@@ -96,6 +102,7 @@ export class NodeConfiguration {
   private roles: Partial<Record<EditorRole, ElementMapping>> = {};
   private blockContainers: ElementMapping[] = [];
   private splitItems: SplitItemMapping[] = [];
+  private insertPositions: Array<{ parent: ElementMapping; child: ElementMapping; position: 'first' | 'last' }> = [];
 
   constructor(config: unknown) {
     const object = !Array.isArray(config) && config !== null && typeof config === 'object'
@@ -223,6 +230,35 @@ export class NodeConfiguration {
         return { container: element(mapping.container), item: element(mapping.item), content: element(mapping.content) };
       });
     }
+    if (object?.insertPositions !== undefined) {
+      if (!Array.isArray(object.insertPositions)) throw new Error('Editor insertPositions must be an array.');
+      const keys = new Set<string>();
+      this.insertPositions = object.insertPositions.map((entry: unknown) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          throw new Error('Each editor insertPositions entry requires parent, child and position.');
+        }
+        const value = entry as Record<string, unknown>;
+        const mapping = (input: unknown): ElementMapping => {
+          if (!input || typeof input !== 'object' || Array.isArray(input)) {
+            throw new Error('Editor insertPositions requires local element names and optional namespaceURI.');
+          }
+          const { name, namespaceURI } = input as Record<string, unknown>;
+          if (typeof name !== 'string' || !name || name.includes(':') ||
+              (namespaceURI !== undefined && namespaceURI !== null && typeof namespaceURI !== 'string')) {
+            throw new Error('Editor insertPositions requires local element names and optional namespaceURI.');
+          }
+          return { name, namespaceURI: namespaceURI || null };
+        };
+        const parent = mapping(value.parent), child = mapping(value.child);
+        if (value.position !== 'first' && value.position !== 'last') {
+          throw new Error("Editor insertPositions position must be 'first' or 'last'.");
+        }
+        const key = JSON.stringify([parent.name, parent.namespaceURI, child.name, child.namespaceURI]);
+        if (keys.has(key)) throw new Error('Duplicate editor insertPositions for the same parent and child.');
+        keys.add(key);
+        return { parent, child, position: value.position };
+      });
+    }
     if (tableRoles.some(role => this.roles[role]) && !tableRoles.every(role => this.roles[role])) {
       throw new Error('Editor table roles must include table, tableHeader, tableBody, tableRow, tableHeaderCell and tableCell.');
     }
@@ -259,6 +295,12 @@ export class NodeConfiguration {
   }
 
   public getMappedRoles(): EditorRole[] { return Object.keys(this.roles) as EditorRole[]; }
+
+  public getInsertPosition(parent: ElementMapping, child: ElementMapping): 'first' | 'last' | undefined {
+    return this.insertPositions.find(entry => entry.parent.name === parent.name &&
+      entry.parent.namespaceURI === parent.namespaceURI && entry.child.name === child.name &&
+      entry.child.namespaceURI === child.namespaceURI)?.position;
+  }
 
   public getBlockContainers(): readonly ElementMapping[] { return this.blockContainers.map(mapping => ({ ...mapping })); }
 
@@ -377,6 +419,14 @@ export class NodeConfiguration {
   }
 
   public validateSchema(schema: SchemaDocument): void {
+    for (const entry of this.insertPositions) {
+      const parents = schema.elements.filter(element =>
+        element.name === entry.parent.name && element.namespaceURI === entry.parent.namespaceURI);
+      if (!parents.length || !parents.some(parent => schema.childElements(parent).some(child =>
+        child.name === entry.child.name && child.namespaceURI === entry.child.namespaceURI))) {
+        throw new Error('Editor insertPositions must reference a declared parent and child in the schema.');
+      }
+    }
     const validate = (config: ValueConfiguration, type: SchemaType,
       simpleType: Parameters<typeof validateSimpleValue>[1] | undefined, description: string, unsupported?: string | null) => {
       const resolved = this.resolveValues(config)!;

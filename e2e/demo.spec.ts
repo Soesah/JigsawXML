@@ -299,6 +299,40 @@ for (const processor of ['fallback', 'native'] as const) {
     expect(await page.locator('jigsaw-xml').evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
   });
 
+  test(`DITA inserts a missing section title first with ${processor} XSLT`, async ({ page }) => {
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/dita/dita-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This browser does not provide native XSLTProcessor; forced fallback is tested separately.');
+    await expect(page.locator('.jigsaw-content h1')).toHaveText('Caring for houseplants');
+    const editor = page.locator('jigsaw-xml');
+    await editor.evaluate(async element => {
+      const component = element as JigsawXML;
+      const ready = new Promise<void>(resolve => element.addEventListener('ready', () => resolve(), { once: true }));
+      component.xml = component.getCurrentXML().replace('<title>Water thoughtfully</title>', '');
+      await ready;
+    });
+    const before = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+    await page.locator('.jigsaw-content .section').first().locator(':scope > p').last().click();
+    const insert = page.locator('details[data-action="insert"]');
+    await insert.locator('summary').click();
+    await insert.getByRole('button', { name: 'Title (Section)', exact: true }).click();
+    const after = await editor.evaluate(element => (element as JigsawXML).getCurrentXML());
+    const children = await editor.evaluate(element => {
+      const xml = new DOMParser().parseFromString((element as JigsawXML).getCurrentXML(), 'application/xml');
+      return Array.from(xml.querySelector('section')!.children).map(child => child.localName);
+    });
+    expect(children).toEqual(['title', 'p', 'ul', 'p']);
+    await expect(page.locator('.jigsaw-content .section').first().locator('h2')).toBeFocused();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(before);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await editor.evaluate(element => (element as JigsawXML).getCurrentXML())).toBe(after);
+  });
+
   test(`DITA mixed text fallback updates nested placeholders with ${processor} XSLT`, async ({ page }) => {
     await page.addInitScript(forceFallback => {
       window.hadNativeXslt = typeof window.XSLTProcessor === 'function';

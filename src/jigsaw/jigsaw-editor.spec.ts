@@ -159,6 +159,33 @@ describe('Jigsaw editor regressions', () => {
     expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(original);
   });
 
+  it.each([
+    ['first', '<doc><a>alpha</a><b/><!--keep--><b>beta</b><c>gamma</c></doc>'],
+    ['last', '<doc><a>alpha</a><!--keep--><b>beta</b><b/><c>gamma</c></doc>'],
+  ] as const)('uses the nearest valid %s configured position without losing metadata', (position, expected) => {
+    const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="c" type="xs:string"/>
+      </xs:sequence></xs:complexType></xs:element></xs:schema>`;
+    const original = '<doc><a>alpha</a><!--keep--><b>beta</b><c>gamma</c></doc>';
+    const doc = new ComplexDocument(parseXMLDocument(original), parseXMLDocument(schema));
+    const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
+    const nodeConfig = new NodeConfiguration({ nodes: [], insertPositions: [
+      { parent: { name: 'doc' }, child: { name: 'b' }, position },
+    ] });
+    nodeConfig.validateSchema(doc.schema);
+    Object.assign(editor, { document: doc, subscribers: [], nodeConfig });
+    jest.spyOn(editor, 'captureSelection').mockReturnValue({ id: doc.root.firstElementChild.uuid, offset: 0 });
+    expect(editor.insertChild(doc.root, 'b')).toBe(true);
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(expected);
+    editor.undo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(original);
+    editor.redo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(expected);
+  });
+
   it('uses the parent declaration for same-named insertion templates and history', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="doc"><xs:complexType><xs:sequence>

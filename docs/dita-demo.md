@@ -55,7 +55,8 @@ paragraph editing despite their mixed XSD type. Sections containing direct text
 or other non-block content retain mixed-content behavior. This does not change
 the DITA schema or imply support for all mixed DITA elements. Enter in a final
 empty paragraph can create a following section containing a new empty paragraph,
-which receives focus. The unmodified OASIS
+which receives focus. The demo also prefers inserting a section title first.
+The unmodified OASIS
 schema and its relative dependencies are stored under
 `demo/dita/oasis-dita-1.3/base/xsd/`.
 
