@@ -58,13 +58,10 @@ export class EditorToolbar extends HTMLElement {
     summary.append(brand); menu.append(summary);
     const menuActions = node('div', undefined, 'jigsaw-menu-actions');
     for (const [key, type] of [
-      ['settings', 'settings'], ['enterFullscreen', 'viewport'], ['editorHelp', 'help'],
+      ['settings', 'settings'], ['editorHelp', 'help'],
       ['documentInfo', 'info'], ['about', 'about'],
     ] as const) {
-      const control = button(this.label(key), () => { menu.open = false; this.action({ type }); }, type === 'viewport', type, true);
-      if (type === 'viewport') {
-        control.dataset.action = 'viewport';
-      }
+      const control = button(this.label(key), () => { menu.open = false; this.action({ type }); }, false, type, true);
       menuActions.append(control);
     }
     menu.append(menuActions);
@@ -127,7 +124,12 @@ export class EditorToolbar extends HTMLElement {
     save.className = 'jigsaw-save';
     save.setAttribute('aria-label', this.label("save"));
     save.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-    this.toolbar.append(save);
+    const viewport = button(this.label('enterFullscreen'), () => this.action({ type: 'viewport' }), true, 'viewport');
+    viewport.dataset.action = 'viewport';
+    viewport.setAttribute('aria-pressed', 'false');
+    const end = node('div', undefined, 'jigsaw-toolbar-end');
+    end.append(save, viewport);
+    this.toolbar.append(end);
     this.toolbar.querySelectorAll<HTMLDetailsElement>('details.jigsaw-menu').forEach((current) => {
       current.querySelector('summary')?.addEventListener('click', () => {
         if (!current.open) this.toolbar.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((other) => {
@@ -248,7 +250,8 @@ export class EditorToolbar extends HTMLElement {
     control.disabled = unavailable;
     const label = this.label(active ? 'exitFullscreen' : 'enterFullscreen');
     control.setAttribute('aria-label', label);
-    control.querySelector('span')!.textContent = label;
+    control.setAttribute('aria-pressed', String(active));
+    control.replaceChildren(createIcon(active ? 'viewportExit' : 'viewport'));
     control.title = unavailable ? this.label('fullscreenUnavailable') : label;
     if (unavailable) control.setAttribute('aria-description', this.label('fullscreenUnavailable'));
     else control.removeAttribute('aria-description');

@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Moved the fullscreen viewport toggle from the logo menu to the end of the toolbar,
+  with distinct enter and exit icons.
 - Map provably safe XSL presentation content to its inner editing surface,
   including empty nested headings, without inserting placeholder text into XML.
 - Reduced repeated document-wide ID scans while planning table edits; complete

@@ -145,6 +145,7 @@ export function createIcon(name: string): SVGSVGElement {
     search: 'm14 14 6 6M7 10h6',
     settings: 'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4',
     viewport: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+    viewportExit: 'M4 9h5V4m6 0v5h5m0 6h-5v5M9 20v-5H4',
     help: 'M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 4m0 3h.01',
     lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
     info: 'M5 3h10l4 4v14H5zM15 3v4h4M8 11h8M8 14h8M8 17h5',

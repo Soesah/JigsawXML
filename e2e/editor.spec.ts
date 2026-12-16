@@ -2491,13 +2491,11 @@ for (const processor of ['fallback', 'native'] as const) {
         after: document.querySelector('#after-editor')!.getBoundingClientRect().top + window.scrollY,
         height: document.documentElement.scrollHeight,
       }));
-      const openMenu = async () => {
-        await page.locator('summary[aria-label="Editor menu"]').click();
-      };
-      await openMenu();
-      const toggle = page.locator('.jigsaw-brand-menu [data-action="viewport"]');
+      const toggle = page.locator('.jigsaw-toolbar [data-action="viewport"]');
       await expect(toggle).toBeEnabled();
       await expect(toggle).toHaveAccessibleName('Enter fullscreen');
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      const enterIcon = await toggle.locator('path').getAttribute('d');
       await toggle.focus();
       await page.keyboard.press('Enter');
       const editor = page.locator('jigsaw-xml');
@@ -2513,12 +2511,14 @@ for (const processor of ['fallback', 'native'] as const) {
         height: document.documentElement.scrollHeight,
       }))).toEqual({ after: layout.after, height: layout.height });
       await page.evaluate(() => window.scrollTo(0, 1100));
-      await openMenu();
       await expect(toggle).toHaveAccessibleName('Exit fullscreen');
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(await toggle.locator('path').getAttribute('d')).not.toBe(enterIcon);
       await toggle.click();
       await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      expect(await toggle.locator('path').getAttribute('d')).toBe(enterIcon);
       expect(await page.evaluate(() => window.scrollY)).toBe(layout.scroll);
-      await openMenu();
       await toggle.click();
       await expect(editor).toHaveAttribute('data-jigsaw-viewport', '');
       await page.keyboard.press('Escape');
@@ -2547,7 +2547,6 @@ for (const processor of ['fallback', 'native'] as const) {
         main.append(after);
         main.scrollTop = 500;
       });
-      await page.locator('summary[aria-label="Editor menu"]').click();
       const scroll = await page.locator('main').evaluate(element => element.scrollTop);
       await page.getByRole('button', { name: 'Enter fullscreen' }).click();
       const editor = page.locator('jigsaw-xml');
@@ -2556,8 +2555,65 @@ for (const processor of ['fallback', 'native'] as const) {
       await editor.evaluate(element => (element as HTMLElement).hidePopover());
       await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
       expect(await page.locator('main').evaluate(element => element.scrollTop)).toBe(scroll);
-      await page.locator('summary[aria-label="Editor menu"]').click();
       await expect(page.getByRole('button', { name: 'Enter fullscreen' })).toBeVisible();
+    });
+
+    test('keeps the fullscreen button at the toolbar end in narrow LTR and RTL layouts', async ({ localPage: page }) => {
+      await page.setViewportSize({ width: 360, height: 640 });
+      await mount(page);
+      const editor = page.locator('jigsaw-xml');
+      const toggle = editor.getByRole('button', { name: 'Enter fullscreen' });
+      const checkLayout = async (direction: 'ltr' | 'rtl') => {
+        const bounds = await toggle.evaluate(element => {
+          const button = element.getBoundingClientRect();
+          const group = element.parentElement!.getBoundingClientRect();
+          const toolbar = element.closest('.jigsaw-toolbar')!.getBoundingClientRect();
+          return { left: button.left, right: button.right, groupLeft: group.left, groupRight: group.right,
+            toolbarLeft: toolbar.left, toolbarRight: toolbar.right };
+        });
+        expect(bounds.left).toBeGreaterThanOrEqual(0);
+        expect(bounds.right).toBeLessThanOrEqual(360);
+        if (direction === 'ltr') {
+          expect(bounds.right).toBeCloseTo(bounds.groupRight, 0);
+          expect(bounds.toolbarRight - bounds.right).toBeLessThan(12);
+        } else {
+          expect(bounds.left).toBeCloseTo(bounds.groupLeft, 0);
+          expect(bounds.left - bounds.toolbarLeft).toBeLessThan(12);
+        }
+      };
+      await checkLayout('ltr');
+      await editor.evaluate(element => {
+        const instance = element as JigsawXML;
+        instance.translations = { ar: { direction: 'rtl', messages: {} } };
+        instance.locale = 'ar';
+      });
+      await checkLayout('rtl');
+      await toggle.focus();
+      await page.keyboard.press('Space');
+      await expect(editor).toHaveAttribute('data-jigsaw-viewport', '');
+      await page.keyboard.press('Escape');
+      await expect(editor).not.toHaveAttribute('data-jigsaw-viewport', '');
+    });
+
+    test('does not restore another editor instance selection when toggling fullscreen', async ({ localPage: page }) => {
+      await mount(page);
+      await page.locator('jigsaw-xml').evaluate(async element => {
+        const first = element as JigsawXML;
+        const second = document.createElement('jigsaw-xml') as JigsawXML;
+        const ready = new Promise<void>(resolve => second.addEventListener('ready', () => resolve(), { once: true }));
+        Object.assign(second, { xml: first.xml, schema: first.schema, stylesheet: first.stylesheet, config: first.config });
+        document.querySelector('main')!.append(second);
+        await ready;
+      });
+      const editors = page.locator('jigsaw-xml');
+      const paragraph = editors.first().locator('.jigsaw-content p[contenteditable="true"]').first();
+      await selectText(paragraph, 0, 0);
+      const toggle = editors.nth(1).getByRole('button', { name: 'Enter fullscreen' });
+      await toggle.click();
+      await expect(editors.nth(1)).toHaveAttribute('data-jigsaw-viewport', '');
+      await expect(editors.nth(1).getByRole('button', { name: 'Exit fullscreen' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(editors.nth(1)).not.toHaveAttribute('data-jigsaw-viewport', '');
     });
 
     test('updates the open Settings dialog when switching language', async ({ localPage: page }) => {

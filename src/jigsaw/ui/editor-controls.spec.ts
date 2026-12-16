@@ -478,7 +478,7 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
 it('shows icons alongside the logo menu labels', () => {
   const { controls, host } = setup();
   const items = Array.from(host.querySelectorAll('.jigsaw-brand-menu .jigsaw-menu-actions button'));
-  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Enter fullscreen', 'Editor help', 'Document info', 'About']);
+  expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Editor help', 'Document info', 'About']);
   expect(items.every((item) => item.querySelector('svg[aria-hidden="true"]'))).toBe(true);
   controls.dispose();
 });
@@ -556,15 +556,24 @@ it('restores viewport layout on exit and reports failed requests', () => {
   const toggle = () => host.querySelector<HTMLButtonElement>('[data-action="viewport"]')!;
   try {
     expect(toggle().disabled).toBe(false);
+    expect(toggle().parentElement?.lastElementChild).toBe(toggle());
+    expect(toggle().parentElement?.parentElement?.lastElementChild).toBe(toggle().parentElement);
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    const enterIcon = toggle().querySelector('path')?.getAttribute('d');
     toggle().click();
     expect(host.hasAttribute('data-jigsaw-viewport')).toBe(true);
     expect(host.previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
     expect(toggle().getAttribute('aria-label')).toBe('Exit fullscreen');
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(toggle().querySelector('path')?.getAttribute('d')).not.toBe(enterIcon);
     controls.relocalize();
     expect(toggle().getAttribute('aria-label')).toBe('Exit fullscreen');
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
     toggle().click();
     expect(host.hasAttribute('data-jigsaw-viewport')).toBe(false);
     expect(host.previousElementSibling).toBeNull();
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(toggle().querySelector('path')?.getAttribute('d')).toBe(enterIcon);
     expect(scroll).toHaveBeenCalled();
     host.showPopover = jest.fn(() => { throw new Error('Permission denied'); });
     toggle().click();

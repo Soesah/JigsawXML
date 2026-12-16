@@ -6,7 +6,7 @@ The interface includes schema-aware insertion and deletion, an attribute
 side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls use explicit roles on configured schema
 nodes; structured item splitting requires an explicit configuration.
-The logo menu's **Enter fullscreen** action expands the editor to the browser
+The toolbar's **Enter fullscreen** button expands the editor to the browser
 viewport while keeping browser controls visible. Use **Exit fullscreen** or Escape to exit; availability
 depends on browser popover support and the host page.
 The paragraph role resolves a required choice when exactly one viable branch
@@ -94,7 +94,7 @@ paths. A document change clears the list; pass an empty list to clear it explici
 The toolbar provides undo, redo, schema-aware insertion and removal, find and
 replace, document word count and block-level XML node counts, and settings for
 light/dark/system appearance, English/Dutch interface language, spellcheck and
-an optional live word count. The logo menu's **Enter fullscreen** action expands
+an optional live word count. The toolbar's **Enter fullscreen** button expands
 the editor to the browser viewport without hiding browser controls. Use
 **Exit fullscreen** or Escape to
 exit. This requires browser popover support and an editor host not already used

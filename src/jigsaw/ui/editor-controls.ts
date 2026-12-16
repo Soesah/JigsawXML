@@ -66,6 +66,14 @@ export class EditorControls {
     const host = this.content?.parentElement;
     if (this.viewportPlaceholder && host && !host.matches(':popover-open')) this.leaveViewport();
   };
+  private lastContentSelection: { selection: EditorSelection; range: Range } | null = null;
+  private viewportSelectionHandler = () => {
+    const selection = document.getSelection();
+    if (!selection?.rangeCount || !this.content?.contains(selection.anchorNode) ||
+        !this.content.contains(selection.focusNode)) return;
+    const modelSelection = this.editor.captureSelection();
+    if (modelSelection) this.lastContentSelection = { selection: modelSelection, range: selection.getRangeAt(0).cloneRange() };
+  };
   private savedRange: Range | null = null;
   private savedSelection: EditorSelection | null = null;
   private popup: HTMLElement | null = null;
@@ -159,12 +167,21 @@ export class EditorControls {
     const context = this.context ?? this.editor.document.root;
     switch (action.type) {
       case 'settings': this.openSettings(); break;
-      case 'viewport':
-        this.rememberSelection();
+      case 'viewport': {
+        const selection = document.getSelection();
+        if (selection?.rangeCount && this.content?.contains(selection.anchorNode) &&
+            this.content.contains(selection.focusNode)) this.rememberSelection();
+        else {
+          const previous = this.lastContentSelection;
+          this.savedSelection = previous?.range.startContainer.isConnected && previous.range.endContainer.isConnected
+            ? previous.selection : null;
+          this.savedRange = this.savedSelection && previous ? previous.range.cloneRange() : null;
+        }
         if (this.viewportPlaceholder) this.leaveViewport();
         else this.enterViewport();
-        if (!this.restoreSelection()) this.toolbar.querySelector<HTMLElement>('.jigsaw-brand-menu summary')?.focus({ preventScroll: true });
+        if (!this.restoreSelection()) this.toolbar.querySelector<HTMLElement>('[data-action="viewport"]')?.focus({ preventScroll: true });
         break;
+      }
       case 'help': this.openHelp(); break;
       case 'info': this.openInfo(); break;
       case 'about': this.openAbout(); break;
@@ -248,6 +265,7 @@ export class EditorControls {
     document.addEventListener('pointerdown', this.outsideHandler);
     document.addEventListener('scroll', this.scrollHandler, true);
     document.addEventListener('keydown', this.viewportKeyHandler, true);
+    document.addEventListener('selectionchange', this.viewportSelectionHandler);
     content.parentElement?.addEventListener('toggle', this.viewportToggleHandler);
     window.addEventListener('resize', this.resizeHandler);
     this.colorPreference = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
@@ -268,6 +286,7 @@ export class EditorControls {
     document.removeEventListener('pointerdown', this.outsideHandler);
     document.removeEventListener('scroll', this.scrollHandler, true);
     document.removeEventListener('keydown', this.viewportKeyHandler, true);
+    document.removeEventListener('selectionchange', this.viewportSelectionHandler);
     this.content?.parentElement?.removeEventListener('toggle', this.viewportToggleHandler);
     window.removeEventListener('resize', this.resizeHandler);
     this.colorPreference?.removeEventListener('change', this.colorListener);
@@ -275,6 +294,7 @@ export class EditorControls {
     this.closePopup();
     this.closeAttributePanel(false);
     this.leaveViewport();
+    this.lastContentSelection = null;
     this.content = null;
   }
 
