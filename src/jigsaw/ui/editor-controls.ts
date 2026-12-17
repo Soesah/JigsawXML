@@ -134,7 +134,7 @@ export class EditorControls {
     } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.shiftKey &&
         ['Digit7', 'Digit8', 'KeyX'].includes(event.code)) {
       const role = event.code === 'Digit7' ? 'orderedList' : event.code === 'Digit8' ? 'bulletList' : 'strikethrough';
-      if (!this.editor.nodeConfig.getMapping(role)) return;
+      if (!this.editor.nodeConfig.getMappings(role).length) return;
       handled();
       if (role === 'strikethrough') this.editor.applyInline(role);
       else this.editor.convertBlock(role, this.context ?? this.editor.document.root);
@@ -478,8 +478,10 @@ export class EditorControls {
   private performContextAction(action: ContextAction): void {
     if (action.type === 'attributes') { this.openAttributes(action.target); return; }
     if (action.type === 'link') { this.openLink(action.target); return; }
-    if (action.type === 'insert' && this.editor.nodeConfig.getMapping('image')?.name === action.name) {
-      this.openImage(null, action.target);
+    const inserted = action.type === 'insert' && this.editor.document.schema.childElements(action.target.schema)
+      .find(child => child.name === action.name);
+    if (inserted && this.editor.nodeConfig.hasRole(inserted.name, inserted.namespaceURI, 'image')) {
+      this.openImage(null, action.target, inserted.name);
       return;
     }
     const active = this.activeElement;
@@ -660,7 +662,7 @@ export class EditorControls {
     for (const movement of movementGroups.values()) { this.labelContextGroup(movement); popup.append(movement); }
     const inline = getComputedStyle(mapped).display.startsWith('inline') ||
       (model.parentNode?.mixed && !this.editor.isBlockContainer(model.parentNode));
-    const tableMapping = this.editor.nodeConfig.getTableMapping();
+    const tableMapping = this.editor.tableMapping(model);
     const cell = tableMapping && [...model.getPath()].reverse().find(item =>
       [tableMapping.cell, tableMapping.headerCell].some(mapping =>
         item.name.split(':').pop() === mapping.name && item.namespaceURI === mapping.namespaceURI));
@@ -1054,7 +1056,8 @@ export class EditorControls {
       this.editor.emit('editError', 'Select plain text in a supported location to insert a link.');
       return;
     }
-    const attribute = this.editor.nodeConfig.getLinkAttribute();
+    const link = target ?? insertion?.link;
+    const attribute = this.editor.nodeConfig.getLinkAttribute(link && { name: link.schema.name, namespaceURI: link.namespaceURI });
     const field = target && attributeFields(target, this.editor.nodeConfig).find(candidate =>
       candidate.name === attribute?.name && candidate.namespaceURI === attribute.namespaceURI);
     if (target && (!field || field.hidden)) {
@@ -1126,17 +1129,20 @@ export class EditorControls {
     (picker.querySelector<HTMLInputElement>('input:not(:disabled)') ?? (url.disabled ? text : url)).focus();
   }
 
-  private openImage(target: ComplexNode | null, parent?: ComplexNode): void {
+  private openImage(target: ComplexNode | null, parent?: ComplexNode, name?: string): void {
     if (target && this.editor.document.root.getComplexNode(target.uuid) !== target) {
       this.editor.emit('editError', 'This image is no longer available.');
       return;
     }
-    const insertion = target ? null : parent && this.editor.prepareImageInsertion(parent);
+    const definition = parent && name && this.editor.document.schema.childElements(parent.schema).find(child => child.name === name);
+    const insertion = target ? null : parent && this.editor.prepareImageInsertion(parent,
+      definition ? { name: definition.name, namespaceURI: definition.namespaceURI } : undefined);
     if (!target && !insertion) {
       this.editor.emit('editError', 'An image is not allowed at this location.');
       return;
     }
-    const attribute = this.editor.nodeConfig.getImageAttribute();
+    const image = target ?? insertion?.image;
+    const attribute = this.editor.nodeConfig.getImageAttribute(image && { name: image.schema.name, namespaceURI: image.namespaceURI });
     const field = target && attributeFields(target, this.editor.nodeConfig).find(candidate =>
       candidate.name === attribute?.name && candidate.namespaceURI === attribute.namespaceURI);
     if (!attribute || (target && (!field || field.hidden))) {

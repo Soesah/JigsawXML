@@ -11,10 +11,7 @@ export interface BlockNodeCount {
 export function countBlockNodes(root: ComplexNode, config: NodeConfiguration, content: HTMLElement | null): BlockNodeCount[] {
   const key = (name: string, namespaceURI: string | null) => JSON.stringify([namespaceURI, name.split(':').pop()]);
   const mapped = (roles: readonly (typeof blockRoles[number] | typeof inlineRoles[number] | typeof listRoles[number])[]) =>
-    new Set(roles.flatMap(role => {
-      const mapping = config.getMapping(role);
-      return mapping ? [key(mapping.name, mapping.namespaceURI)] : [];
-    }));
+    new Set(roles.flatMap(role => config.getMappings(role).map(mapping => key(mapping.name, mapping.namespaceURI))));
   const blocks = mapped([...blockRoles, ...listRoles]);
   const inlines = mapped(inlineRoles);
   const displays = new Map<string, string[]>();

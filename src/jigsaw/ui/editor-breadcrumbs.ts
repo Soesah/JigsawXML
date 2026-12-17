@@ -60,10 +60,7 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     for (const { name, namespaceURI, configured } of insertable) {
       if (role && !configured) continue;
       if (!role && hasInlineToolbarControl(editor, name, namespaceURI)) continue;
-      if (role && inlineRoles.some(inlineRole => {
-        const mapping = editor.nodeConfig.getMapping(inlineRole);
-        return mapping?.name === name && mapping.namespaceURI === namespaceURI;
-      })) continue;
+      if (role && inlineRoles.some(inlineRole => editor.nodeConfig.hasRole(name, namespaceURI, inlineRole))) continue;
       if (!role && !configured && !more) {
         more = submenu(label('more'), false, 'more');
         bind?.(more.trigger, () => {
@@ -173,7 +170,7 @@ export class EditorBreadcrumbs extends HTMLElement {
         details.open = false;
       }, undefined, () => positionMenu(details), true, translate, undefined, true);
       const refreshTableActions: (() => void)[] = [];
-      const mapping = editor.nodeConfig.getTableMapping();
+      const mapping = editor.tableMapping(item);
       if (mapping) {
         const is = (target: ComplexNode | null, role: { name: string; namespaceURI: string | null }) =>
           !!target && target.schema.name === role.name && target.namespaceURI === role.namespaceURI;

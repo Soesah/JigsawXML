@@ -2429,6 +2429,64 @@ describe('Enter in paragraph-containing listItem roles', () => {
     return id ? editor.document.root.getComplexNode(id) : null;
   };
 
+  it('recognizes multiple paragraph elements while resolving a unique schema-valid exit target', () => {
+    const schema = xsd.replace('<xs:element ref="p" minOccurs="1" maxOccurs="unbounded"/>',
+      '<xs:choice maxOccurs="unbounded"><xs:element ref="p"/><xs:element ref="para"/></xs:choice>')
+      .replace('</xs:schema>', '<xs:element name="para" type="xs:string"/></xs:schema>');
+    const mappings = { nodes: [
+      { node: 'item', name: 'Item', roles: ['listItem'], insertTemplate: '<item><para/></item>' },
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      { node: 'para', name: 'Other paragraph', roles: ['paragraph'] },
+    ] };
+    const editor = makeEditor('<doc><list><item><p>First</p><p/></item></list></doc>', schema, mappings);
+    const next = enter(editor, editor.document.root.firstElementChild.firstElementChild.elementChildNodes[1])!;
+    expect(next.schema.name).toBe('para');
+    expect(xml(editor)).toContain('<item><para/></item>');
+    enter(editor, next);
+    expect(xml(editor)).toBe('<doc><list><item><p>First</p></item></list><p/></doc>');
+    editor.undo();
+    expect(xml(editor)).toContain('<item><para/></item>');
+  });
+
+  it('uses a contextual default independently of the paragraph command target for required item content', () => {
+    const schema = xsd.replace('<xs:element ref="p" minOccurs="1" maxOccurs="unbounded"/>',
+      '<xs:choice maxOccurs="unbounded"><xs:element ref="p"/><xs:element ref="para"/></xs:choice>')
+      .replace('</xs:schema>', '<xs:element name="para" type="xs:string"/></xs:schema>');
+    const nodes = [
+      { node: 'item', name: 'Item', roles: ['listItem'] },
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      { node: 'para', name: 'Other paragraph', roles: ['paragraph'] },
+    ];
+    const source = '<doc><list><item><p>First</p></item></list></doc>';
+    const ambiguous = makeEditor(source, schema, { nodes });
+    expect(ambiguous.getInsertableNames(ambiguous.document.root.firstElementChild)).not.toContain('item');
+    const editor = makeEditor(source, schema, { nodes,
+      roleTargets: [{ role: 'paragraph', target: { name: 'p' } }],
+      defaultChildren: [{ parent: { name: 'item' }, child: { name: 'para' } }],
+    });
+    expect(editor.insertChild(editor.document.root.firstElementChild, 'item')).toBe(true);
+    expect(xml(editor)).toBe('<doc><list><item><p>First</p></item><item><para/></item></list></doc>');
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+  });
+
+  it('toggles an existing semantic inline variant rather than substituting the command target', () => {
+    const schema = xsd.replace('<xs:element name="em" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>',
+      '<xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element name="em" type="xs:string"/><xs:element name="strong" type="xs:string"/></xs:choice>');
+    const editor = makeEditor('<doc><p><em>word</em></p></doc>', schema, { nodes: [
+      { node: 'p', name: 'P', roles: ['paragraph'] },
+      { node: 'em', name: 'Emphasis', roles: ['bold'] },
+      { node: 'strong', name: 'Strong', roles: ['bold'] },
+    ], roleTargets: [{ role: 'bold', target: { name: 'strong' } }] });
+    select(editor.document.root.firstElementChild.firstElementChild, 'word', 0, 4);
+    expect(editor.isInlineActive('bold')).toBe(true);
+    expect(editor.applyInline('bold')).toBe(true);
+    expect(xml(editor)).toBe('<doc><p>word</p></doc>');
+    editor.undo();
+    expect(xml(editor)).toBe('<doc><p><em>word</em></p></doc>');
+  });
+
   it.each([null, 'urn:lists'])('creates a paragraph, then an item, then exits using exact namespace roles: %s', namespaceURI => {
     const namespace = namespaceURI ? ` xmlns="${namespaceURI}"` : '';
     const schema = namespaceURI ? xsd.replace('<xs:schema ',

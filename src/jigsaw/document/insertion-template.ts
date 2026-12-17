@@ -61,7 +61,9 @@ export function prepareInsertionTemplate(documentModel: ComplexDocument, config:
       const seen = new Set([signature(original)]);
       for (let count = 0; count <= limit && states.length; count++) {
         const matches = states.filter(state => node.acceptsChildren(state.map(part => part.child)));
-        const preferred = config.getMapping('paragraph');
+        const preferred = config.getDefaultChild(
+          { name: node.schema.name, namespaceURI: node.namespaceURI },
+          documentModel.schema.childElements(node.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI })));
         const containsPreferred = (child: ComplexNode): boolean => !!preferred &&
           ((child.schema.name === preferred.name && child.namespaceURI === preferred.namespaceURI) ||
             child.elementChildNodes.some(containsPreferred));

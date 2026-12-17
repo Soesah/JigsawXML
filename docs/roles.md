@@ -20,16 +20,26 @@ The `config` property can contain an array of node entries or an object with a
 ```
 
 Use the element's local name in `node` and an optional `namespaceURI` (omit or
-use `null` for no namespace). A node can have multiple roles. Each command role
-may be assigned only once; the `blockContainer` classification can be assigned
-to multiple different expanded names. Assign roles on node entries; top-level `mappings` and
+use `null` for no namespace). A node can have multiple roles, and each role can
+classify multiple different expanded names. Duplicate membership for the same
+element is invalid. Assign roles on node entries; top-level `mappings` and
 `table` properties are not supported.
-Unknown or duplicate roles, malformed entries and role mappings to elements
+Unknown roles, duplicate memberships, malformed entries and role mappings to elements
 absent from the XSD fail initialization. Controls are shown only for configured
 roles and operations are checked against the live model and schema. An editable XSL
 result must map uniquely to the XML element with matching text and child
 structure. The [recipe](https://github.com/Soesah/JigsawXML/blob/develop/demo/recipe/config.json) and
 [article](https://github.com/Soesah/JigsawXML/blob/develop/demo/article/config.json) configurations show examples.
+
+Membership describes existing XML independently of what a command creates.
+`roleTargets` selects global or parent-specific command targets when a role has
+multiple members; a unique schema-allowed member can also resolve a contextual
+command. Ambiguous choices are unavailable, never selected by configuration order.
+`defaultChildren` resolves required-content choices independently of command
+targets. Roles still guide construction: paragraph-like content is preferred
+where uniquely appropriate, list styles suggest items, and table sections suggest
+rows. These are hints, not permission to bypass the schema.
+See [construction policies](configuration.md#construction-policies).
 
 | Role | Purpose and constraints |
 | --- | --- |

@@ -29,15 +29,12 @@ export const sectionFailureKey: Record<SectionFailure, TranslationKey> = {
 };
 
 function mappedSchema(editor: JigsawEditor, role: TextEditorRole) {
-  const mapping = editor.nodeConfig.getMapping(role);
-  return mapping && editor.document.schema.elements.find((element) =>
-    element.name === mapping.name && element.namespaceURI === mapping.namespaceURI);
+  return editor.document.schema.elements.find(element => editor.nodeConfig.hasRole(element.name, element.namespaceURI, role));
 }
 
 export function hasInlineToolbarControl(editor: JigsawEditor, name: string, namespaceURI: string | null): boolean {
   return [...inlineRoles, 'link' as const].some(role => {
-    const mapping = editor.nodeConfig.getMapping(role);
-    return mapping?.name === name && mapping.namespaceURI === namespaceURI &&
+    return editor.nodeConfig.hasRole(name, namespaceURI, role) &&
       (role === 'link' || !!mappedSchema(editor, role));
   });
 }
@@ -104,7 +101,7 @@ export class EditorToolbar extends HTMLElement {
       control.dataset.inline = role;
       formatting.append(control);
     }
-    if (editor.nodeConfig.getMapping('link')) {
+    if (editor.nodeConfig.getMappings('link').length) {
       const control = button(this.label('link'), () => this.action({ type: 'link' }), true, 'link');
       control.dataset.action = 'link';
       formatting.append(control);
@@ -119,7 +116,7 @@ export class EditorToolbar extends HTMLElement {
     }
     if (blocks.childElementCount) this.toolbar.append(blocks);
     const sections = node('div', undefined, 'jigsaw-toolbar-group');
-    if (editor.nodeConfig.getMapping('section') && editor.nodeConfig.getMapping('sectionHeading')) {
+    if (editor.nodeConfig.getMappings('section').length && editor.nodeConfig.getMappings('sectionHeading').length) {
       for (const action of ['indentSection', 'outdentSection'] as const) {
         const control = button(this.label(action), () => this.action({ type: 'section', action }), true, action);
         control.dataset.sectionAction = action;
@@ -148,7 +145,7 @@ export class EditorToolbar extends HTMLElement {
     const tools = node('div', undefined, 'jigsaw-toolbar-group');
     tools.append(this.contextMenu('insert', this.label("insert")),
       this.contextMenu('delete', this.label("delete")));
-    if (editor.nodeConfig.getTableMapping()) tools.append(this.tableMenu());
+    if (editor.nodeConfig.getMappings('table').length) tools.append(this.tableMenu());
     const attributes = button(this.label("attributes"), () => this.action({ type: 'attributes' }), true, 'attributes');
     attributes.dataset.action = 'attributes';
     attributes.setAttribute('aria-expanded', 'false');

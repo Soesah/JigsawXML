@@ -1,7 +1,8 @@
 # Editor configuration
 
 The optional fourth input accepts either a node-entry array or an object with a
-`nodes` array and optional `attributes`, `splitItems` and `insertPositions`. It supplies editor metadata; it does
+`nodes` array and optional `attributes`, `splitItems`, `insertPositions`,
+`roleTargets` and `defaultChildren`. It supplies editor metadata; it does
 not replace or relax the schema. See [semantic roles](roles.md) for mappings.
 
 ## Mapping text-editor controls
@@ -220,6 +221,44 @@ Hints appear for safely mapped empty elements, including existing and newly
 inserted elements. They disappear during composition and when text is entered,
 and return when emptied. They are visual and exposed as accessible descriptions,
 not editable or selectable XML content, and never enter saved XML or history.
+
+## Construction policies
+
+Semantic roles describe existing XML; they do not have to identify a single
+construction target. Existing configurations with one element per role need no
+changes. With several members, commands use a unique schema-allowed candidate
+or an explicit `roleTargets` entry:
+
+```json
+{
+  "nodes": [
+    { "node": "p", "name": "Paragraph", "roles": ["paragraph"] },
+    { "node": "para", "name": "Alternative paragraph", "roles": ["paragraph"] }
+  ],
+  "roleTargets": [
+    { "role": "paragraph", "target": { "name": "p" } },
+    { "role": "paragraph", "parent": { "name": "item" }, "target": { "name": "para" } }
+  ],
+  "defaultChildren": [
+    { "parent": { "name": "item" }, "child": { "name": "p" } }
+  ]
+}
+```
+
+The parent-specific command target overrides the global target. Neither target
+changes how existing elements are classified. Each reference uses a local name
+and optional exact `namespaceURI` (omitted/null means no namespace).
+Contextual targets and defaults must reference declared parent/child
+relationships. Duplicate policies for the same role/context or default parent
+are errors.
+
+The example deliberately chooses `para` for a paragraph command inside `item`,
+but `p` for required-content completion there. `defaultChildren` is a preference
+among schema-valid required children, not an instruction to insert optional
+children or ignore other requirements. Without an explicit default, semantic
+roles suggest appropriate content when unambiguous. A single paragraph mapping
+retains its legacy default preference. Several suitable alternatives require
+an explicit choice; the editor does not guess. Templates remain element-specific.
 
 ## Structured item splitting
 

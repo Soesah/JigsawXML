@@ -12,6 +12,7 @@ import {
   BlockRole,
   TableRole,
   ElementMapping,
+  EditorRole,
   validateConfiguredValue,
 } from './node-config/node-configuration';
 import { DOMSelection } from './selection/selection';
@@ -248,7 +249,7 @@ export class JigsawEditor extends EventEmitter {
       }
       const inlineRole: Partial<Record<string, InlineRole>> = { b: 'bold', i: 'italic', u: 'underline' };
       const role = inlineRole[key];
-      if (role && !evt.shiftKey && this.nodeConfig.getMapping(role)) {
+      if (role && !evt.shiftKey && this.nodeConfig.getMappings(role).length) {
         evt.preventDefault();
         evt.stopPropagation();
         this.applyInline(role);
@@ -292,7 +293,6 @@ export class JigsawEditor extends EventEmitter {
         this.insertCodeBlockText(node, el, range, '\n');
         return;
       }
-      const itemMapping = this.nodeConfig?.getMapping('listItem');
       const list = node.parentNode;
       if (selection.isCollapsed && this.matchesRole(node, 'paragraph') && list &&
           this.matchesRole(list, 'listItem') && list.elementChildNodes.at(-1) === node &&
@@ -302,9 +302,8 @@ export class JigsawEditor extends EventEmitter {
           'This empty list paragraph cannot advance or exit the list without losing content or violating the schema.');
         return;
       }
-      if (selection.isCollapsed && itemMapping && this.nodeConfig.getMapping('paragraph') &&
-          node.schema.name === itemMapping.name &&
-          node.namespaceURI === itemMapping.namespaceURI && list &&
+      if (selection.isCollapsed && this.matchesRole(node, 'listItem') &&
+          this.nodeConfig.getMappings('paragraph').length && list &&
           list.elementChildNodes.at(-1) === node &&
           node.childNodes.every(child => isText(child) && child.value === '')) {
         if (this.matchesRenderedModel(node, el) && this.exitEmptyListItem(node)) return;
@@ -550,7 +549,7 @@ export class JigsawEditor extends EventEmitter {
     const role = format[evt.inputType];
     if (role) {
       evt.preventDefault();
-      if (this.nodeConfig.getMapping(role)) this.applyInline(role);
+      if (this.nodeConfig.getMappings(role).length) this.applyInline(role);
       else this.emit('editError', 'This formatting is not configured for this document.');
       return;
     }
@@ -1394,9 +1393,8 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private buildInlinePlan(role: InlineRole): InlinePlan | 'noop' | null {
-    const mapping = this.nodeConfig.getMapping(role);
     const selection = document.getSelection();
-    if (!mapping || !selection?.rangeCount || this.composing) return null;
+    if (!this.nodeConfig.getMappings(role).length || !selection?.rangeCount || this.composing) return null;
     const range = selection.getRangeAt(0);
     const mapped = (node: Node) => (node instanceof Element ? node : node.parentElement)
       ?.closest('[data-editor-node-id]') ?? null;
@@ -1405,7 +1403,7 @@ export class JigsawEditor extends EventEmitter {
       while (current) {
         const id = current.getAttribute('data-editor-node-id');
         const candidate = id && this.document.root.getComplexNode(id);
-        if (candidate && candidate.schema.name === mapping.name && candidate.namespaceURI === mapping.namespaceURI) return current;
+        if (candidate && this.matchesRole(candidate, role)) return current;
         current = current.parentElement?.closest('[data-editor-node-id]') ?? null;
       }
       return null;
@@ -1435,6 +1433,11 @@ export class JigsawEditor extends EventEmitter {
     prefix.setEnd(range.startContainer, range.startOffset);
     const start = prefix.toString().length;
     const end = start + range.toString().length;
+    const semantic = this.nodeConfig.getMappings(role)[0];
+    const mapping = this.matchesRole(node, role) ? { name: node.schema.name, namespaceURI: node.namespaceURI }
+      : this.mappingFor(role, node) ??
+        (semantic && this.formattedRange(node, start, end, semantic, role) ? semantic : undefined);
+    if (!mapping) return null;
     if (node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI) {
       if (!node.parentNode || node.attributes.length) return null;
       const parent = node.parentNode;
@@ -1504,15 +1507,16 @@ export class JigsawEditor extends EventEmitter {
         return !!model && this.nodeConfig.isBlockElement(model.schema.name, model.namespaceURI);
       });
       if (!word) return 'noop';
-      const plan = this.buildInlineTextPlan(node, mapping, word.start, word.end);
+      const plan = this.buildInlineTextPlan(node, mapping, word.start, word.end, undefined, role);
       return plan ? { ...plan, start, end: start } : null;
     }
-    return this.buildInlineTextPlan(node, mapping, start, end);
+    return this.buildInlineTextPlan(node, mapping, start, end, undefined, role);
   }
 
   private buildInlineTextPlan(node: ComplexNode, mapping: ElementMapping, start: number, end: number,
-    remove = this.formattedRange(node, start, end, mapping)): InlinePlan | null {
+    remove?: boolean, role?: InlineRole): InlinePlan | null {
     if (start >= end || !node.mixed) return null;
+    remove ??= this.formattedRange(node, start, end, mapping, role);
     const tail = this.splitChildren(node, end);
     if (!tail) return null;
     const prefixNode = new ComplexNode(node.name, null, node.schema, 0, node.namespaceURI);
@@ -1525,7 +1529,7 @@ export class JigsawEditor extends EventEmitter {
         if (!isElement(part)) { result.push(part); continue; }
         const inner = strip(part.childNodes);
         if (!inner) return null;
-        if (part.schema.name === mapping.name && part.namespaceURI === mapping.namespaceURI) {
+        if (role ? this.matchesRole(part, role) : part.schema.name === mapping.name && part.namespaceURI === mapping.namespaceURI) {
           if (part.attributes.length) return null;
           result.push(...inner);
         } else {
@@ -1553,12 +1557,12 @@ export class JigsawEditor extends EventEmitter {
     return { kind: remove ? 'unwrap' : 'wrap', parent: node, children, start, end };
   }
 
-  private formattedRange(node: ComplexNode, start: number, end: number, mapping: ElementMapping): boolean {
+  private formattedRange(node: ComplexNode, start: number, end: number, mapping: ElementMapping, role?: InlineRole): boolean {
     let position = 0;
     let seen = false;
     let formatted = true;
     const visit = (current: ComplexNode, active: boolean) => {
-      active ||= current.schema.name === mapping.name && current.namespaceURI === mapping.namespaceURI;
+      active ||= role ? this.matchesRole(current, role) : current.schema.name === mapping.name && current.namespaceURI === mapping.namespaceURI;
       for (const child of current.childNodes) {
         if (isElement(child)) visit(child, active);
         else if (isText(child)) {
@@ -1575,20 +1579,21 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private crossInlinePlan(role: InlineRole): { selection: AdjacentBlockSelection; plans: InlinePlan[] } | null {
-    const mapping = this.nodeConfig.getMapping(role);
+    const semantic = this.nodeConfig.getMappings(role)[0];
     const selection = document.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
     const paragraphs = range && this.adjacentBlockSelection(range);
-    if (!mapping || !paragraphs || this.composing) return null;
+    if (!semantic || !paragraphs || this.composing) return null;
     const ranges = paragraphs.blocks.map((node, index) => ({
       node, start: index === 0 ? paragraphs.start : 0,
       end: index === paragraphs.blocks.length - 1 ? paragraphs.end : this.textValue(node).length,
     })).filter(part => part.start < part.end);
     if (!ranges.length) return null;
-    const remove = ranges.every(part => this.formattedRange(part.node, part.start, part.end, mapping));
+    const remove = ranges.every(part => this.formattedRange(part.node, part.start, part.end, semantic, role));
     const plans: InlinePlan[] = [];
     for (const part of ranges) {
-      const plan = this.buildInlineTextPlan(part.node, mapping, part.start, part.end, remove);
+      const mapping = remove ? semantic : this.mappingFor(role, part.node);
+      const plan = mapping && this.buildInlineTextPlan(part.node, mapping, part.start, part.end, remove, role);
       if (!plan || this.valueTreeError(plan.parent, plan.children)) return null;
       plans.push(plan);
     }
@@ -1603,16 +1608,15 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public isInlineActive(role: InlineRole): boolean {
-    const mapping = this.nodeConfig.getMapping(role);
     const selection = document.getSelection();
-    if (!mapping || !selection?.rangeCount) return false;
+    if (!this.nodeConfig.getMappings(role).length || !selection?.rangeCount) return false;
     const range = selection.getRangeAt(0);
     const find = (point: Node): ComplexNode | null => {
       const element = (point instanceof Element ? point : point.parentElement)?.closest('[data-editor-node-id]');
       const id = element?.getAttribute('data-editor-node-id');
       let node = id ? this.document.root.getComplexNode(id) : null;
       while (node) {
-        if (node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI) return node;
+        if (this.matchesRole(node, role)) return node;
         node = node.parentNode;
       }
       return null;
@@ -1688,15 +1692,13 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private tryListShortcut(evt: InputEvent, target: HTMLElement, range: Range): boolean {
-    const paragraphMapping = this.nodeConfig.getMapping('paragraph');
-    const itemMapping = this.nodeConfig.getMapping('listItem');
-    if (!paragraphMapping || !itemMapping) return false;
+    if (!this.nodeConfig.getMappings('paragraph').length || !this.nodeConfig.getMappings('listItem').length) return false;
     let element: HTMLElement | null = target;
     let paragraph: ComplexNode | null = null;
     while (element) {
       const id = element.getAttribute('data-editor-node-id');
       const node = id && this.document.root.getComplexNode(id);
-      if (node && node.schema.name === paragraphMapping.name && node.namespaceURI === paragraphMapping.namespaceURI) {
+      if (node && this.matchesRole(node, 'paragraph')) {
         paragraph = node;
         break;
       }
@@ -1709,11 +1711,12 @@ export class JigsawEditor extends EventEmitter {
     const prefix = prefixRange.toString();
     const marker = prefix + evt.data;
     const role = marker === '- ' ? 'bulletList' : marker === '1. ' ? 'orderedList' : null;
-    const mapping = role && this.nodeConfig.getMapping(role);
+    const mapping = role && this.mappingFor(role, paragraph.parentNode);
     if (!role || !mapping) return false;
     const parent = paragraph.parentNode;
     const list = this.mappedNode(mapping, parent, paragraph);
-    const item = list && this.mappedNode(itemMapping, list, paragraph);
+    const itemMapping = list && this.mappingFor('listItem', list);
+    const item = list && itemMapping && this.mappedNode(itemMapping, list, paragraph);
     if (!list || !item || !list.acceptsChildren([item])) return false;
     const siblings = [...parent.childNodes];
     siblings[paragraph.index] = list;
@@ -1766,8 +1769,8 @@ export class JigsawEditor extends EventEmitter {
 
   private blockPlan(role: BlockRole | 'bulletList' | 'orderedList', context: ComplexNode,
     children?: ComplexNodes[]): BlockReplacementPlan | null {
-    const mapping = this.nodeConfig.getMapping(role);
     const current = this.blockContext(context);
+    const mapping = current?.parentNode && this.mappingFor(role, current.parentNode);
     if (!mapping || !current || (current.schema.name === mapping.name && current.namespaceURI === mapping.namespaceURI)) return null;
     return this.blockReplacementPlan(mapping, current, role === 'bulletList' || role === 'orderedList', children);
   }
@@ -1780,7 +1783,7 @@ export class JigsawEditor extends EventEmitter {
     if (!replacement) return null;
     let content = replacement;
     if (list) {
-      const itemMapping = this.nodeConfig.getMapping('listItem');
+      const itemMapping = this.mappingFor('listItem', replacement);
       if (!itemMapping) return null;
       const item = this.mappedNode(itemMapping, replacement, current);
       if (!item) return null;
@@ -1800,31 +1803,27 @@ export class JigsawEditor extends EventEmitter {
   private enclosingList(context: ComplexNode): ComplexNode | null {
     const current = this.liveNode(context);
     if (!current) return null;
-    const mappings = (['bulletList', 'orderedList'] as const)
-      .map(role => this.nodeConfig.getMapping(role)).filter((mapping): mapping is ElementMapping => !!mapping);
-    return [...current.getPath()].reverse().find(node => mappings.some(mapping =>
-      node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI)) ?? null;
+    return [...current.getPath()].reverse().find(node =>
+      this.matchesRole(node, 'bulletList') || this.matchesRole(node, 'orderedList')) ?? null;
   }
 
   public isListActive(role: 'bulletList' | 'orderedList', context: ComplexNode): boolean {
     const list = this.enclosingList(context);
-    const mapping = this.nodeConfig.getMapping(role);
-    return !!list && !!mapping && list.schema.name === mapping.name && list.namespaceURI === mapping.namespaceURI;
+    return !!list && this.matchesRole(list, role);
   }
 
   private unlistPlan(role: 'bulletList' | 'orderedList', context: ComplexNode): UnlistPlan | null {
     if (this.composing || this.runningHooks || !this.isListActive(role, context)) return null;
     const list = this.enclosingList(context);
-    const paragraphMapping = this.nodeConfig.getMapping('paragraph');
-    const itemMapping = this.nodeConfig.getMapping('listItem');
-    if (!list?.parentNode || !paragraphMapping || !itemMapping || list.attributes.length || this.isTableStructure(list)) return null;
+    if (!list?.parentNode || list.attributes.length || this.isTableStructure(list)) return null;
     const parent = list.parentNode;
+    const paragraphMapping = this.mappingFor('paragraph', parent);
+    if (!paragraphMapping) return null;
     const replacements: UnlistPlan['replacements'] = [];
     const children: ComplexNodes[] = [];
     for (const child of list.childNodes) {
       if (!isElement(child)) { children.push(child); continue; }
-      if (child.schema.name !== itemMapping.name || child.namespaceURI !== itemMapping.namespaceURI ||
-          child.attributes.length) return null;
+      if (!this.matchesRole(child, 'listItem') || child.attributes.length) return null;
       const paragraph = this.mappedNode(paragraphMapping, parent, child);
       if (!paragraph || (!paragraph.mixed && paragraph.schema.valueType !== SchemaType.String)) return null;
       if (validateConfiguredValue(this.nodeConfig.getNodeValues(paragraph.schema.name, paragraph.namespaceURI),
@@ -1914,9 +1913,8 @@ export class JigsawEditor extends EventEmitter {
       .filter((schema) => {
         if (available.filter((item) => item.name === schema.name).length !== 1) return false;
         if (this.tableStructureChild(parent, { name: schema.name, namespaceURI: schema.namespaceURI })) return false;
-        const image = this.nodeConfig?.getMapping('image');
-        if (image?.name === schema.name && image.namespaceURI === schema.namespaceURI) {
-          return !!this.prepareImageInsertion(parent);
+        if (this.nodeConfig?.hasRole(schema.name, schema.namespaceURI, 'image')) {
+          return !!this.prepareImageInsertion(parent, { name: schema.name, namespaceURI: schema.namespaceURI });
         }
         const child = this.createInsertionNode(parent, schema.name, schema.namespaceURI);
         if (child !== null && !this.valueTreeError(child) &&
@@ -1928,7 +1926,9 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private tableStructureChild(parent: ComplexNode, child: ElementMapping): boolean {
-    const table = this.nodeConfig?.getTableMapping();
+    if ((['tableGrid', 'tableHeader', 'tableBody', 'tableRow', 'tableHeaderCell', 'tableCell'] as const)
+      .some(role => this.nodeConfig?.hasRole(child.name, child.namespaceURI, role))) return true;
+    const table = this.tableMapping(parent);
     if (!table) return false;
     const same = (left: ElementMapping | null, right: ElementMapping) =>
       !!left && left.name === right.name && left.namespaceURI === right.namespaceURI;
@@ -1951,6 +1951,11 @@ export class JigsawEditor extends EventEmitter {
   private isTableStructure(node: ComplexNode): boolean {
     return !!node.parentNode && this.tableStructureChild(node.parentNode,
       { name: node.schema.name, namespaceURI: node.namespaceURI });
+  }
+
+  public tableMapping(context: ComplexNode) {
+    const table = [...context.getPath()].reverse().find(node => this.matchesRole(node, 'table'));
+    return this.nodeConfig?.getTableMapping(table && { name: table.schema.name, namespaceURI: table.namespaceURI });
   }
 
   private templateElement(definition: SchemaElement): Element | null {
@@ -1979,7 +1984,9 @@ export class JigsawEditor extends EventEmitter {
     return template ? this.document.parseComplexNode(template, parent, 0)
       : createInsertableNode(this.document.schema, name, parent, ancestors, namespaceURI,
         (childName, owner, parents, childNamespace) => this.createInsertionNode(owner, childName, childNamespace, parents),
-        this.nodeConfig?.getMapping('paragraph'));
+        node => this.nodeConfig?.getDefaultChild(
+          { name: node.schema.name, namespaceURI: node.namespaceURI },
+          this.document.schema.childElements(node.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI }))));
   }
 
   private preferredInsertionIndex(parent: ComplexNode, selection: EditorSelection | null): number | undefined {
@@ -2028,10 +2035,8 @@ export class JigsawEditor extends EventEmitter {
 
   private insertionReplacement(parent: ComplexNode, schema: SchemaElement, selected: ComplexNode): BlockReplacementPlan | null {
     const mapping = { name: schema.name, namespaceURI: schema.namespaceURI };
-    const list = (['bulletList', 'orderedList'] as const).some(role => {
-      const roleMapping = this.nodeConfig.getMapping(role);
-      return roleMapping?.name === mapping.name && roleMapping.namespaceURI === mapping.namespaceURI;
-    });
+    const list = (['bulletList', 'orderedList'] as const)
+      .some(role => this.nodeConfig.hasRole(mapping.name, mapping.namespaceURI, role));
     if ((!list && schema.valueType !== SchemaType.String && !schema.complexType?.mixed) ||
         this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined ||
         selected.parentNode !== parent) return null;
@@ -2066,10 +2071,8 @@ export class JigsawEditor extends EventEmitter {
     if (!this.getInsertableNames(parent).includes(name)) return refuse();
     const schema = this.document.schema.childElements(parent.schema).find((element) => element.name === name)!;
     const selected = this.selectedBlock(parent);
-    const list = !!selected && (['bulletList', 'orderedList'] as const).some(role => {
-      const mapping = this.nodeConfig?.getMapping(role);
-      return mapping?.name === schema.name && mapping.namespaceURI === schema.namespaceURI;
-    });
+    const list = !!selected && (['bulletList', 'orderedList'] as const)
+      .some(role => this.nodeConfig?.hasRole(schema.name, schema.namespaceURI, role));
     if (selected && (list || schema.valueType === SchemaType.String || schema.complexType?.mixed)) {
       const plan = selected.mapped && this.insertionReplacement(parent, schema, selected.node);
       if (!plan || !this.validReplacement(plan)) {
@@ -2129,9 +2132,13 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
-  private matchesRole(node: ComplexNode, role: 'section' | 'sectionHeading' | 'paragraph' | 'codeBlock' | 'listItem'): boolean {
-    const mapping = this.nodeConfig?.getMapping(role);
-    return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+  private matchesRole(node: ComplexNode, role: EditorRole): boolean {
+    return !!this.nodeConfig?.hasRole(node.schema.name, node.namespaceURI, role);
+  }
+
+  private mappingFor(role: EditorRole, parent: ComplexNode): ElementMapping | undefined {
+    return this.nodeConfig.getMapping(role, { name: parent.schema.name, namespaceURI: parent.namespaceURI },
+      this.document.schema.childElements(parent.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI })));
   }
 
   public sectionContext(context: ComplexNode): ComplexNode | null {
@@ -2310,7 +2317,7 @@ export class JigsawEditor extends EventEmitter {
     if (!focus) {
       focus = next.elementChildNodes.find(child => this.matchesRole(child, 'paragraph'));
       if (!focus) {
-        const mapping = this.nodeConfig.getMapping('paragraph');
+        const mapping = this.mappingFor('paragraph', next);
         const child = mapping && this.createInsertionNode(next, mapping.name, mapping.namespaceURI);
         if (!child || this.valueTreeError(child)) return false;
         // The new section is detached; schema-check its mixed content before publishing it.
@@ -2382,7 +2389,7 @@ export class JigsawEditor extends EventEmitter {
   private exitEmptyListItem(item: ComplexNode, content?: ComplexNode): boolean {
     const list = item.parentNode;
     const parent = list?.parentNode;
-    const mapping = this.nodeConfig.getMapping('paragraph');
+    const mapping = parent && this.mappingFor('paragraph', parent);
     if (!list || !parent || !mapping || this.composing || this.runningHooks ||
         item.hasAttributes || item.hasXMLMetadata) return false;
     const interior = content ? item.childNodes.filter(child => child !== content) : [];
@@ -2437,7 +2444,7 @@ export class JigsawEditor extends EventEmitter {
 
   private splitSectionHeading(heading: ComplexNode, offset: number): boolean {
     const section = heading.parentNode;
-    const mapping = this.nodeConfig.getMapping('paragraph');
+    const mapping = section && this.mappingFor('paragraph', section);
     if (!section || !mapping || this.composing || this.runningHooks) return false;
     const parts = this.splitChildren(heading, offset);
     const paragraph = this.createInsertionNode(section, mapping.name, mapping.namespaceURI);
@@ -2469,7 +2476,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private tablePlan(action: TableAction, context: ComplexNode, rows?: number, columns?: number): TablePlan | TableFailure {
-    const mapping = this.nodeConfig.getTableMapping();
+    const mapping = this.tableMapping(context);
     if (!mapping || !this.liveNode(context) || this.composing || this.runningHooks) return 'context';
     const roles = [mapping.table, ...(mapping.grid ? [mapping.grid] : []),
       mapping.header, mapping.body, mapping.row, mapping.headerCell];
@@ -2549,13 +2556,11 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public isLinkNode(node: ComplexNode): boolean {
-    const mapping = this.nodeConfig?.getMapping('link');
-    return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+    return this.matchesRole(node, 'link');
   }
 
   public isImageNode(node: ComplexNode): boolean {
-    const mapping = this.nodeConfig?.getMapping('image');
-    return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
+    return this.matchesRole(node, 'image');
   }
 
   public imageContext(context: ComplexNode): ComplexNode | null {
@@ -2563,9 +2568,8 @@ export class JigsawEditor extends EventEmitter {
     return current ? [...current.getPath()].reverse().find(node => this.isImageNode(node)) ?? null : null;
   }
 
-  public prepareImageInsertion(parent: ComplexNode): ImageInsertion | null {
-    const mapping = this.nodeConfig.getMapping('image');
-    const attribute = this.nodeConfig.getImageAttribute();
+  public prepareImageInsertion(parent: ComplexNode, mapping = this.mappingFor('image', parent)): ImageInsertion | null {
+    const attribute = this.nodeConfig.getImageAttribute(mapping);
     if (!mapping || !attribute || !this.liveNode(parent) || this.runningHooks || this.composing) return null;
     const definitions = this.document.schema.childElements(parent.schema).filter(schema =>
       schema.name === mapping.name && schema.namespaceURI === mapping.namespaceURI);
@@ -2584,7 +2588,7 @@ export class JigsawEditor extends EventEmitter {
     requiredValues: AttributeValue[] = []): string | null {
     if (this.runningHooks || this.composing || !this.liveNode(plan.parent) ||
         this.linkSignature(plan.parent) !== plan.original) return 'This location has changed. Reopen the image dialog.';
-    const attribute = this.nodeConfig.getImageAttribute();
+    const attribute = this.nodeConfig.getImageAttribute({ name: plan.image.schema.name, namespaceURI: plan.image.namespaceURI });
     if (!attribute || !this.isImageNode(plan.image)) return 'The image configuration has changed.';
     const fields = attributeFields(plan.image, this.nodeConfig).filter(field => field.editable);
     const values = fields.map(field => {
@@ -2634,16 +2638,17 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public prepareLinkInsertion(): LinkInsertion | null {
-    const mapping = this.nodeConfig.getMapping('link');
-    const attribute = this.nodeConfig.getLinkAttribute();
     const selection = document.getSelection();
-    if (!mapping || !attribute || this.composing || this.runningHooks || !selection?.rangeCount || selection.isCollapsed) return null;
+    if (this.composing || this.runningHooks || !selection?.rangeCount || selection.isCollapsed) return null;
     const range = selection.getRangeAt(0);
     if (!(range.startContainer instanceof Text) || range.startContainer !== range.endContainer) return null;
     const element = range.startContainer.parentElement?.closest<HTMLElement>('[data-editor-node-id][contenteditable="true"]');
     const id = element?.getAttribute('data-editor-node-id');
     const parent = id && this.document.root.getComplexNode(id);
     if (!parent || !element || !parent.mixed || this.linkContext(parent) || !this.matchesRenderedModel(parent, element)) return null;
+    const mapping = this.mappingFor('link', parent);
+    const attribute = this.nodeConfig.getLinkAttribute(mapping);
+    if (!mapping || !attribute) return null;
     const prefix = range.cloneRange();
     prefix.selectNodeContents(element);
     prefix.setEnd(range.startContainer, range.startOffset);
@@ -2687,7 +2692,7 @@ export class JigsawEditor extends EventEmitter {
         !plan.parent.childNodes.includes(plan.source) || this.linkSignature(plan.parent) !== plan.original) {
       return 'This selection has changed. Reopen the link dialog.';
     }
-    const attribute = this.nodeConfig.getLinkAttribute()!;
+    const attribute = this.nodeConfig.getLinkAttribute({ name: plan.link.schema.name, namespaceURI: plan.link.namespaceURI })!;
     const fields = attributeFields(plan.link, this.nodeConfig).filter(field => field.editable);
     const values = fields.map(field => ({
       name: field.name, namespaceURI: field.namespaceURI,
@@ -2729,7 +2734,7 @@ export class JigsawEditor extends EventEmitter {
     if (!this.liveNode(node) || !this.isLinkNode(node) || this.linkSignature(node) !== original) {
       return 'This link has changed. Reopen the dialog.';
     }
-    const attribute = this.nodeConfig.getLinkAttribute()!;
+    const attribute = this.nodeConfig.getLinkAttribute({ name: node.schema.name, namespaceURI: node.namespaceURI })!;
     const fields = attributeFields(node, this.nodeConfig).filter(field => field.editable);
     if (!fields.some(field => field.name === attribute.name && field.namespaceURI === attribute.namespaceURI)) {
       return 'The link destination is not editable.';
@@ -2779,7 +2784,7 @@ export class JigsawEditor extends EventEmitter {
   public removeLink(node: ComplexNode, original: string, selection: EditorSelection | null): string | null {
     if (this.runningHooks || this.composing || !this.liveNode(node) || !this.isLinkNode(node) ||
         this.linkSignature(node) !== original || !node.parentNode) return 'This link is no longer available.';
-    const attribute = this.nodeConfig.getLinkAttribute()!;
+    const attribute = this.nodeConfig.getLinkAttribute({ name: node.schema.name, namespaceURI: node.namespaceURI })!;
     const field = attributeFields(node, this.nodeConfig).find(candidate =>
       candidate.name === attribute.name && candidate.namespaceURI === attribute.namespaceURI);
     if (!field?.editable) return 'The link destination is not editable.';
@@ -2812,10 +2817,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public isInlineNode(node: ComplexNode): boolean {
-    return inlineRoles.some(role => {
-      const mapping = this.nodeConfig?.getMapping(role);
-      return !!mapping && node.schema.name === mapping.name && node.namespaceURI === mapping.namespaceURI;
-    });
+    return inlineRoles.some(role => this.matchesRole(node, role));
   }
 
   private inlineUnwrapPlan(node: ComplexNode): { parent: ComplexNode; children: ComplexNodes[] } | null {
@@ -3548,8 +3550,7 @@ export class JigsawEditor extends EventEmitter {
       matching.forEach(element => this.templateElement(element));
     }
     for (const role of this.nodeConfig.getMappedRoles()) {
-      const mapping = this.nodeConfig.getMapping(role)!;
-      if (!this.document.schema.elements.some((element) =>
+      for (const mapping of this.nodeConfig.getMappings(role)) if (!this.document.schema.elements.some((element) =>
         element.name === mapping.name && element.namespaceURI === mapping.namespaceURI)) {
         throw new Error(`Editor mapping '${role}' refers to an element not found in the schema.`);
       }

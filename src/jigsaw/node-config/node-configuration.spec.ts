@@ -201,7 +201,7 @@ describe('editor configuration', () => {
     expect(() => config.validateSchema(valueSchema())).toThrow(/parent and child/);
   });
 
-  it('allows blockContainer on multiple expanded names without weakening unique command roles', () => {
+  it('allows semantic roles on multiple expanded names but rejects duplicate membership', () => {
     const config = new NodeConfiguration({ nodes: [
       { node: 'section', name: 'Section', roles: ['blockContainer'] },
       { node: 'group', name: 'Group', namespaceURI: 'urn:other', roles: ['blockContainer'] },
@@ -216,10 +216,66 @@ describe('editor configuration', () => {
       { node: 'section', name: 'Section', roles: ['blockContainer'] },
       { node: 'section', name: 'Duplicate', roles: ['blockContainer'] },
     ])).toThrow(/assigned more than once/);
-    expect(() => new NodeConfiguration([
+    const paragraphs = new NodeConfiguration([
       { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
       { node: 'para', name: 'Other', roles: ['paragraph'] },
-    ])).toThrow(/assigned more than once/);
+    ]);
+    expect(paragraphs.getMappings('paragraph')).toHaveLength(2);
+    expect(paragraphs.getMapping('paragraph')).toBeUndefined();
+    expect(paragraphs.hasRole('para', null, 'paragraph')).toBe(true);
+  });
+
+  it('keeps contextual command targets separate from semantic membership and completion defaults', () => {
+    const nodes = [
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      { node: 'para', name: 'Other paragraph', namespaceURI: 'urn:other', roles: ['paragraph'] },
+    ];
+    const context = { name: 'item', namespaceURI: null };
+    const config = new NodeConfiguration({ nodes,
+      roleTargets: [
+        { role: 'paragraph', target: { name: 'p' } },
+        { role: 'paragraph', parent: { name: 'item' }, target: { name: 'para', namespaceURI: 'urn:other' } },
+      ],
+      defaultChildren: [{ parent: { name: 'item' }, child: { name: 'p' } }],
+    });
+    expect(config.getMapping('paragraph')).toEqual({ name: 'p', namespaceURI: null });
+    expect(config.getMapping('paragraph', context)).toEqual({ name: 'para', namespaceURI: 'urn:other' });
+    expect(config.getDefaultChild(context)).toEqual({ name: 'p', namespaceURI: null });
+    expect(config.getMapping('paragraph', { ...context, namespaceURI: 'urn:other' })).toEqual({ name: 'p', namespaceURI: null });
+    expect(config.getMapping('paragraph', context, [{ name: 'p', namespaceURI: null }])).toBeUndefined();
+    expect(config.hasRole('para', null, 'paragraph')).toBe(false);
+    expect(config.hasRole('para', 'urn:other', 'paragraph')).toBe(true);
+    const mappings = config.getMappings('paragraph');
+    mappings[0].name = 'changed';
+    expect(config.hasRole('p', null, 'paragraph')).toBe(true);
+  });
+
+  it('uses roles as schema-filtered completion hints without guessing between alternatives', () => {
+    const config = new NodeConfiguration({ nodes: [
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      { node: 'para', name: 'Other paragraph', roles: ['paragraph'] },
+      { node: 'li', name: 'Item', roles: ['listItem'] },
+      { node: 'list', name: 'List', roles: ['bulletList'] },
+    ] });
+    expect(config.getDefaultChild({ name: 'group', namespaceURI: null })).toBeUndefined();
+    expect(config.getDefaultChild({ name: 'group', namespaceURI: null }, [{ name: 'para', namespaceURI: null }]))
+      .toEqual({ name: 'para', namespaceURI: null });
+    expect(config.getDefaultChild({ name: 'list', namespaceURI: null })).toEqual({ name: 'li', namespaceURI: null });
+    expect(config.getMapping('paragraph', { name: 'group', namespaceURI: null }, [{ name: 'para', namespaceURI: null }]))
+      .toEqual({ name: 'para', namespaceURI: null });
+  });
+
+  it.each([
+    { roleTargets: {} },
+    { roleTargets: [{ role: 'unknown', target: { name: 'p' } }] },
+    { roleTargets: [{ role: 'paragraph', target: { name: 'missing' } }] },
+    { roleTargets: [{ role: 'paragraph', target: { name: 'p' } }, { role: 'paragraph', target: { name: 'p' } }] },
+    { defaultChildren: {} },
+    { defaultChildren: [{ parent: { name: 'x:p' }, child: { name: 'p' } }] },
+    { defaultChildren: [{ parent: { name: 'doc' }, child: { name: 'p' } }, { parent: { name: 'doc' }, child: { name: 'p' } }] },
+  ])('rejects invalid or ambiguous construction policies', policy => {
+    expect(() => new NodeConfiguration({ nodes: [{ node: 'p', name: 'P', roles: ['paragraph'] }], ...policy }))
+      .toThrow(/editor/i);
   });
 
   it('resolves link roles and their URL attribute without top-level mappings', () => {
@@ -327,7 +383,6 @@ describe('editor configuration', () => {
     { nodes: [{ node: 'p:strong', name: 'Strong', roles: ['bold'] }] },
     { nodes: [{ node: 'p', name: 'P', roles: [] }] },
     { nodes: [{ node: 'p', name: 'P', roles: 'bold' }] },
-    { nodes: [{ node: 'p', name: 'P', roles: ['bold'] }, { node: 'q', name: 'Q', roles: ['bold'] }] },
     { nodes: 'bad' },
     { nodes: [{ node: 'p', name: 'Paragraph', help: 1 }] },
     { nodes: [{ node: 'p', name: 'Paragraph', attributes: [{ attribute: 'x:a', name: 'A' }] }] },

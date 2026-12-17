@@ -61,7 +61,17 @@ export interface SplitItemMapping {
   content: ElementMapping;
 }
 
-type InputMapping = { name: string; namespaceURI?: string | null };
+export interface ElementReference { name: string; namespaceURI?: string | null }
+type InputMapping = ElementReference;
+export interface RoleTargetConfiguration {
+  role: Exclude<EditorRole, 'blockContainer'>;
+  target: InputMapping;
+  parent?: InputMapping;
+}
+export interface DefaultChildConfiguration {
+  parent: InputMapping;
+  child: InputMapping;
+}
 export interface InsertPositionConfiguration {
   parent: InputMapping;
   child: InputMapping;
@@ -82,6 +92,8 @@ export interface EditorConfiguration {
   attributes?: AttributeConfig[];
   splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping }>;
   insertPositions?: InsertPositionConfiguration[];
+  roleTargets?: RoleTargetConfiguration[];
+  defaultChildren?: DefaultChildConfiguration[];
 }
 
 export function matchingChoice(options: ResolvedValues, value: string, type: SchemaType): number {
@@ -105,8 +117,9 @@ export function validateConfiguredValue(options: ResolvedValues | undefined, val
 export class NodeConfiguration {
   private config: NodeConfig[];
   private attributes: AttributeConfig[] = [];
-  private roles: Partial<Record<EditorRole, ElementMapping>> = {};
-  private blockContainers: ElementMapping[] = [];
+  private roles: Partial<Record<EditorRole, ElementMapping[]>> = {};
+  private roleTargets: Array<{ role: EditorRole; target: ElementMapping; parent?: ElementMapping }> = [];
+  private defaultChildren: Array<{ parent: ElementMapping; child: ElementMapping }> = [];
   private splitItems: SplitItemMapping[] = [];
   private insertPositions: Array<{ parent: ElementMapping; child: ElementMapping; position: 'first' | 'last' }> = [];
 
@@ -192,16 +205,12 @@ export class NodeConfiguration {
           throw new Error('Editor node roles must be supported roles on a local element name.');
         }
         for (const role of entry.roles) {
-          if (role === 'blockContainer') {
-            const mapping = { name: entry.node, namespaceURI: entry.namespaceURI || null };
-            if (this.blockContainers.some(item => item.name === mapping.name && item.namespaceURI === mapping.namespaceURI)) {
-              throw new Error(`Editor role '${role}' is assigned more than once to the same element.`);
-            }
-            this.blockContainers.push(mapping);
-            continue;
+          const mappings = this.roles[role] ??= [];
+          const mapping = { name: entry.node, namespaceURI: entry.namespaceURI || null };
+          if (mappings.some(item => this.same(item, mapping))) {
+            throw new Error(`Editor role '${role}' is assigned more than once to the same element.`);
           }
-          if (this.roles[role]) throw new Error(`Editor role '${role}' is assigned more than once.`);
-          this.roles[role] = { name: entry.node, namespaceURI: entry.namespaceURI || null };
+          mappings.push(mapping);
         }
       }
       const key = JSON.stringify([entry.node.split(':').pop(), entry.namespaceURI !== undefined, entry.namespaceURI || null]);
@@ -292,43 +301,125 @@ export class NodeConfiguration {
         return { parent, child, position: value.position };
       });
     }
-    if ([...tableRoles, ...optionalTableRoles].some(role => this.roles[role]) && !tableRoles.every(role => this.roles[role])) {
+    const element = (input: unknown): ElementMapping => {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        throw new Error('Editor construction policies require local element names and optional namespaceURI.');
+      }
+      const { name, namespaceURI } = input as Record<string, unknown>;
+      if (typeof name !== 'string' || !name || name.includes(':') ||
+          (namespaceURI !== undefined && namespaceURI !== null && typeof namespaceURI !== 'string')) {
+        throw new Error('Editor construction policies require local element names and optional namespaceURI.');
+      }
+      return { name, namespaceURI: namespaceURI || null };
+    };
+    if (object?.roleTargets !== undefined) {
+      if (!Array.isArray(object.roleTargets)) throw new Error('Editor roleTargets must be an array.');
+      const keys = new Set<string>();
+      this.roleTargets = object.roleTargets.map((input: unknown) => {
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid editor role target.');
+        const value = input as Record<string, unknown>;
+        if (typeof value.role !== 'string' || !supportedRoles.includes(value.role) || value.role === 'blockContainer') {
+          throw new Error('Editor roleTargets requires a supported command role.');
+        }
+        const role = value.role as EditorRole;
+        const target = element(value.target);
+        const parent = value.parent === undefined ? undefined : element(value.parent);
+        const key = JSON.stringify([role, parent]);
+        if (keys.has(key)) throw new Error('Duplicate editor role target for the same context.');
+        keys.add(key);
+        if (!this.hasRole(target.name, target.namespaceURI, role)) throw new Error('Editor role target must have its semantic role.');
+        return { role, target, ...(parent ? { parent } : {}) };
+      });
+    }
+    if (object?.defaultChildren !== undefined) {
+      if (!Array.isArray(object.defaultChildren)) throw new Error('Editor defaultChildren must be an array.');
+      const keys = new Set<string>();
+      this.defaultChildren = object.defaultChildren.map((input: unknown) => {
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid editor default child.');
+        const value = input as Record<string, unknown>;
+        const parent = element(value.parent), child = element(value.child);
+        const key = JSON.stringify(parent);
+        if (keys.has(key)) throw new Error('Duplicate editor default child for the same parent.');
+        keys.add(key);
+        return { parent, child };
+      });
+    }
+    if ([...tableRoles, ...optionalTableRoles].some(role => this.roles[role]?.length) && !tableRoles.every(role => this.roles[role]?.length)) {
       throw new Error('Editor table roles must include table, tableHeader, tableBody, tableRow, tableHeaderCell and tableCell.');
     }
-    if (this.config.some(entry => entry.tableModel === 'cals') && !this.roles.tableGrid) {
+    if (this.config.some(entry => entry.tableModel === 'cals') && !this.roles.tableGrid?.length) {
       throw new Error('Editor CALS tables require a tableGrid role.');
     }
-    if (sectionRoles.some(role => this.roles[role]) && !sectionRoles.every(role => this.roles[role])) {
+    if (sectionRoles.some(role => this.roles[role]?.length) && !sectionRoles.every(role => this.roles[role]?.length)) {
       throw new Error('Editor section roles must include section and sectionHeading.');
     }
-    if (this.roles.section && this.roles.sectionHeading) {
-      const identities = [this.roles.section, this.roles.sectionHeading, this.roles.paragraph]
-        .filter((role): role is ElementMapping => !!role)
-        .map(role => JSON.stringify([role.name, role.namespaceURI]));
-      if (new Set(identities).size !== identities.length) {
+    if (this.roles.section?.length && this.roles.sectionHeading?.length) {
+      const groups = ['section', 'sectionHeading', 'paragraph'] as const;
+      if (groups.some((role, index) => groups.slice(index + 1).some(other =>
+        this.getMappings(role).some(left => this.getMappings(other).some(right => this.same(left, right)))))) {
         throw new Error('Editor section, sectionHeading and paragraph roles must name different elements.');
       }
     }
   }
 
-  public getMapping(role: EditorRole): ElementMapping | undefined { return this.roles[role]; }
+  private same(left: ElementMapping, right: ElementMapping): boolean {
+    return left.name === right.name && left.namespaceURI === right.namespaceURI;
+  }
 
-  public getLinkAttribute(): ElementMapping | undefined {
-    const entry = this.config.find(node => node.roles?.includes('link'));
+  public getMappings(role: EditorRole): ElementMapping[] {
+    return (this.roles[role] ?? []).map(mapping => ({ ...mapping }));
+  }
+
+  public hasRole(name: string, namespaceURI: string | null, role: EditorRole): boolean {
+    return !!this.roles[role]?.some(mapping => mapping.name === name && mapping.namespaceURI === namespaceURI);
+  }
+
+  public getMapping(role: EditorRole, parent?: ElementMapping, allowed?: ElementMapping[]): ElementMapping | undefined {
+    const policy = this.roleTargets.find(entry => entry.role === role && entry.parent && parent && this.same(entry.parent, parent)) ??
+      this.roleTargets.find(entry => entry.role === role && !entry.parent);
+    const candidates = policy ? [policy.target] : this.getMappings(role);
+    const matches = allowed ? candidates.filter(candidate => allowed.some(item => this.same(candidate, item))) : candidates;
+    return matches.length === 1 ? { ...matches[0] } : undefined;
+  }
+
+  public getDefaultChild(parent: ElementMapping, allowed?: ElementMapping[]): ElementMapping | undefined {
+    const configured = this.defaultChildren.find(entry => this.same(entry.parent, parent));
+    if (configured) return { ...configured.child };
+    const roles: EditorRole[] = this.hasRole(parent.name, parent.namespaceURI, 'bulletList') ||
+      this.hasRole(parent.name, parent.namespaceURI, 'orderedList') ? ['listItem'] :
+      this.hasRole(parent.name, parent.namespaceURI, 'tableBody') || this.hasRole(parent.name, parent.namespaceURI, 'tableHeader')
+        ? ['tableRow'] : ['paragraph'];
+    const candidates = roles.flatMap(role => this.getMappings(role));
+    if (candidates.length === 1) return candidates[0];
+    const matches = candidates.filter(candidate => allowed?.some(item => this.same(candidate, item)));
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  public getLinkAttribute(mapping = this.getMapping('link')): ElementMapping | undefined {
+    const entry = mapping && this.config.find(node => node.roles?.includes('link') &&
+      node.node === mapping.name && (node.namespaceURI || null) === mapping.namespaceURI);
     return entry ? { name: entry.linkAttribute?.name ?? 'href', namespaceURI: entry.linkAttribute?.namespaceURI || null } : undefined;
   }
 
-  public getImageAttribute(): ElementMapping | undefined {
-    const entry = this.config.find(node => node.roles?.includes('image'));
+  public getImageAttribute(mapping = this.getMapping('image')): ElementMapping | undefined {
+    const entry = mapping && this.config.find(node => node.roles?.includes('image') &&
+      node.node === mapping.name && (node.namespaceURI || null) === mapping.namespaceURI);
     return entry ? { name: entry.imageAttribute?.name ?? 'src', namespaceURI: entry.imageAttribute?.namespaceURI || null } : undefined;
   }
 
-  public getTableMapping(): TableMapping | undefined {
-    const { table, tableGrid, tableHeader, tableBody, tableRow, tableHeaderCell, tableCell } = this.roles;
+  public getTableMapping(context?: ElementMapping): TableMapping | undefined {
+    const table = context && this.hasRole(context.name, context.namespaceURI, 'table') ? context : this.getMapping('table', context);
+    if (!table) return undefined;
+    const tableGrid = this.getMapping('tableGrid', table);
+    const owner = tableGrid ?? table;
+    const tableHeader = this.getMapping('tableHeader', owner), tableBody = this.getMapping('tableBody', owner);
+    const tableRow = this.getMapping('tableRow', tableBody);
+    const tableHeaderCell = this.getMapping('tableHeaderCell', tableRow), tableCell = this.getMapping('tableCell', tableRow);
     return table && tableHeader && tableBody && tableRow && tableHeaderCell && tableCell
       ? { table, header: tableHeader, body: tableBody, row: tableRow, headerCell: tableHeaderCell, cell: tableCell,
         ...(tableGrid ? { grid: tableGrid } : {}),
-        ...(this.config.some(entry => entry.tableModel === 'cals') ? { model: 'cals' as const } : {}) }
+        ...(this.config.some(entry => entry.tableModel === 'cals' && entry.node === table.name &&
+          (entry.namespaceURI || null) === table.namespaceURI) ? { model: 'cals' as const } : {}) }
       : undefined;
   }
 
@@ -340,18 +431,16 @@ export class NodeConfiguration {
       entry.child.namespaceURI === child.namespaceURI)?.position;
   }
 
-  public getBlockContainers(): readonly ElementMapping[] { return this.blockContainers.map(mapping => ({ ...mapping })); }
+  public getBlockContainers(): readonly ElementMapping[] { return this.getMappings('blockContainer'); }
 
   public isBlockContainer(name: string, namespaceURI: string | null): boolean {
-    return this.blockContainers.some(mapping => mapping.name === name && mapping.namespaceURI === namespaceURI);
+    return this.hasRole(name, namespaceURI, 'blockContainer');
   }
 
   public isBlockElement(name: string, namespaceURI: string | null): boolean {
     return this.isBlockContainer(name, namespaceURI) ||
-      [...blockRoles, ...listRoles, ...tableRoles, ...optionalTableRoles, ...sectionRoles].some(role => {
-        const mapping = this.roles[role];
-        return mapping?.name === name && mapping.namespaceURI === namespaceURI;
-      });
+      [...blockRoles, ...listRoles, ...tableRoles, ...optionalTableRoles, ...sectionRoles]
+        .some(role => this.hasRole(name, namespaceURI, role));
   }
 
   public getInsertTemplate(name: string, namespaceURI: string | null): unknown {
@@ -455,6 +544,15 @@ export class NodeConfiguration {
   }
 
   public validateSchema(schema: SchemaDocument): void {
+    for (const entry of [...this.defaultChildren, ...this.roleTargets.filter(entry => entry.parent)
+      .map(entry => ({ parent: entry.parent!, child: entry.target }))]) {
+      const parents = schema.elements.filter(element =>
+        element.name === entry.parent.name && element.namespaceURI === entry.parent.namespaceURI);
+      if (!parents.length || !parents.some(parent => schema.childElements(parent).some(child =>
+        child.name === entry.child.name && child.namespaceURI === entry.child.namespaceURI))) {
+        throw new Error('Editor construction policies must reference a declared parent and child in the schema.');
+      }
+    }
     for (const entry of this.insertPositions) {
       const parents = schema.elements.filter(element =>
         element.name === entry.parent.name && element.namespaceURI === entry.parent.namespaceURI);
