@@ -73,6 +73,15 @@ for (const demo of ['docbook', 'jats'] as const) {
       await expect(paragraphs).toHaveCount(count);
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       await expect(paragraphs).toHaveCount(count + 1);
+      await expect(paragraphs.last()).toHaveAttribute('contenteditable', 'true');
+      await page.keyboard.type('!');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      expect(await page.locator('#saved-xml').inputValue()).toContain('schema profile.</p><p>!</p></list-item>');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(paragraphs.last()).toBeEmpty();
+      await expect(paragraphs.last()).toHaveAttribute('contenteditable', 'true');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(paragraphs.last()).toHaveText('!');
       const rejected = await page.evaluate(xml => new Promise<{ phase: string; message: string }>(resolve => {
         const editor = document.querySelector<JigsawXML>('jigsaw-xml')!;
         editor.addEventListener('error', event => resolve({
@@ -85,5 +94,111 @@ for (const demo of ['docbook', 'jats'] as const) {
       await expect(page.locator('#demo-error')).not.toBeEmpty();
     }
   });
+ }
+}
+
+for (const processor of ['fallback', 'native'] as const) {
+ for (const listType of ['order', 'bullet'] as const) {
+  for (const kind of ['list item', 'paragraph'] as const) {
+   test(`edits a new JATS ${kind} in a ${listType} list using ${processor} XSLT`, async ({ page, baseURL }) => {
+    test.setTimeout(60000);
+    const external: string[] = [];
+    await page.route('**/*', route => {
+      if (new URL(route.request().url()).origin !== baseURL) {
+        external.push(route.request().url());
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto('/jats/jats-demo.html');
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This engine has no native XSLTProcessor; forced fallback is tested separately.');
+    await expect(page.locator('.jats-document ol > li > p').first())
+      .toHaveAttribute('contenteditable', 'true', { timeout: 20000 });
+    const errors = await page.evaluateHandle(() => {
+      const errors: Array<{ phase: string; message: string }> = [];
+      document.querySelector<JigsawXML>('jigsaw-xml')!.addEventListener('error', event => errors.push({
+        phase: event.detail.phase, message: event.detail.message,
+      }));
+      return errors;
+    });
+    if (listType === 'bullet') await page.evaluate(async () => {
+      const editor = document.querySelector<JigsawXML>('jigsaw-xml')!;
+      const xml = new DOMParser().parseFromString(editor.getCurrentXML(), 'application/xml');
+      xml.querySelector('list')!.setAttribute('list-type', 'bullet');
+      const ready = new Promise<void>(resolve => editor.addEventListener('ready', () => resolve(), { once: true }));
+      editor.xml = new XMLSerializer().serializeToString(xml);
+      await ready;
+    });
+    const list = page.locator(`.jats-document ${listType === 'order' ? 'ol' : 'ul'}`).first();
+    const first = list.locator(':scope > li > p').first();
+    await expect(first).toHaveAttribute('contenteditable', 'true');
+    const original = await page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML());
+    const expected = (text: string) => page.evaluate(({ original, kind, text }) => {
+      const xml = new DOMParser().parseFromString(original, 'application/xml');
+      const item = xml.querySelector('list > list-item')!;
+      const paragraph = xml.createElement('p');
+      if (text) paragraph.textContent = text;
+      if (kind === 'list item') {
+        const next = xml.createElement('list-item');
+        next.append(paragraph);
+        item.after(next);
+      } else item.append(paragraph);
+      return new XMLSerializer().serializeToString(xml);
+    }, { original, kind, text });
+    const save = async () => {
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      return page.locator('#saved-xml').inputValue();
+    };
+    await first.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+    });
+    const insert = page.locator('details[data-action="insert"]');
+    await insert.locator('summary').click();
+    await insert.getByRole('button', {
+      name: kind === 'list item' ? 'List item (List)' : 'Paragraph (List item)', exact: true,
+    }).click();
+    const added = kind === 'list item' ? list.locator(':scope > li').nth(1).locator(':scope > p')
+      : list.locator(':scope > li').first().locator(':scope > p').nth(1);
+    const caret = () => added.evaluate(element => ({
+      inside: element.contains(document.getSelection()!.anchorNode),
+      collapsed: document.getSelection()!.isCollapsed, offset: document.getSelection()!.anchorOffset,
+    }));
+    await expect(added).toHaveCount(1);
+    await expect(added).toHaveAttribute('contenteditable', 'true');
+    await expect(added).toHaveAttribute('data-jigsaw-placeholder', 'Write a paragraph');
+    expect(await caret()).toEqual({ inside: true, collapsed: true, offset: 0 });
+    expect((await added.boundingBox())!.height).toBeGreaterThan(0);
+    const empty = await page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML());
+    expect(empty).toBe(await expected(''));
+    await page.keyboard.type('New');
+    await expect(added).toHaveText('New');
+    const typed = await save();
+    expect(typed).toBe(await expected('New'));
+    for (let index = 0; index < 3; index++) await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await save()).toBe(empty);
+    await expect(added).toHaveAttribute('contenteditable', 'true');
+    expect(await caret()).toEqual({ inside: true, collapsed: true, offset: 0 });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await save()).toBe(original);
+    for (let index = 0; index < 4; index++) await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await save()).toBe(typed);
+    await expect(added).toHaveText('New');
+    expect(await caret()).toEqual({ inside: true, collapsed: true, offset: 3 });
+    expect(await errors.jsonValue()).toEqual([]);
+    await errors.dispose();
+    expect(external).toEqual([]);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+   });
+  }
  }
 }

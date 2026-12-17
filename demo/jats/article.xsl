@@ -31,8 +31,15 @@
   <xsl:template match="bold"><strong><xsl:apply-templates/></strong></xsl:template>
   <xsl:template match="monospace"><code><xsl:apply-templates/></code></xsl:template>
   <xsl:template match="preformat"><pre><xsl:apply-templates/></pre></xsl:template>
-  <xsl:template match="list"><ul><xsl:apply-templates/></ul></xsl:template>
-  <xsl:template match="list[@list-type='order']"><ol><xsl:apply-templates/></ol></xsl:template>
+  <!-- Keep default text dispatch provable for empty editable paragraphs. -->
+  <xsl:template match="list">
+    <xsl:choose>
+      <xsl:when test="@list-type='order'"><xsl:call-template name="ordered-list"/></xsl:when>
+      <xsl:otherwise><xsl:call-template name="unordered-list"/></xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+  <xsl:template name="ordered-list"><ol><xsl:apply-templates/></ol></xsl:template>
+  <xsl:template name="unordered-list"><ul><xsl:apply-templates/></ul></xsl:template>
   <xsl:template match="list-item"><li><xsl:apply-templates/></li></xsl:template>
   <xsl:template match="def-list"><dl><xsl:apply-templates/></dl></xsl:template>
   <xsl:template match="def-item"><div><xsl:apply-templates/></div></xsl:template>

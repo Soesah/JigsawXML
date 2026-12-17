@@ -155,6 +155,12 @@ JATS distinguishes list styles using the `list-type` attribute rather than
 different element names, so toolbar list conversion is deliberately not mapped.
 Existing list paragraphs still edit and split within their list item; list-item
 conversion shortcuts are not mapped. Change list type in Attributes.
+List and list-item insertion templates explicitly include an empty paragraph;
+manually inserted paragraphs and those created by Enter are immediately editable
+with a placeholder and restored caret, without saving placeholder whitespace.
+The stylesheet keeps list-type branching inside an element-matching template
+with named literal-output templates, preserving ordered/bulleted presentation
+and provable empty-paragraph mappings without weakening the renderer's guards.
 
 Both vocabularies keep structural containers element-only: DocBook
 `article`/`section` and JATS `article`/`body`/`sec` reject direct prose. Their
