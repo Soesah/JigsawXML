@@ -66,7 +66,8 @@ export async function resolveSchemaResources(source: string, base: string, trust
       const kind = child.localName;
       const location = child.getAttribute('schemaLocation');
       if (child.hasAttributeNS('http://www.w3.org/XML/1998/namespace', 'base')) throw new Error('Schema xml:base is not supported.');
-      if (!location || [...child.attributes].some(attribute => attribute.namespaceURI === null &&
+      if ((!location && (kind !== 'import' || child.hasAttribute('schemaLocation'))) ||
+          [...child.attributes].some(attribute => attribute.namespaceURI === null &&
           !(kind === 'import' ? ['schemaLocation', 'namespace', 'id'] : ['schemaLocation', 'id']).includes(attribute.name)) ||
           [...child.children].some(node => node.namespaceURI !== XSD ||
             !(kind === 'redefine' ? ['annotation', 'group', 'attributeGroup'] : ['annotation']).includes(node.localName))) {
@@ -77,6 +78,7 @@ export async function resolveSchemaResources(source: string, base: string, trust
         if (importedNamespace === namespace) throw new Error('A schema import must specify a different namespace.');
         imports.get(namespace)!.add(importedNamespace);
       }
+      if (location === null) continue;
       let target: URL;
       try { target = new URL(location, url); }
       catch { throw new Error(`Invalid schema ${kind} location.`); }
@@ -136,6 +138,11 @@ export async function resolveSchemaResources(source: string, base: string, trust
     }
   };
   await visit(first, rootURL.href, new Set([rootURL.href]));
+  for (const namespaces of imports.values()) {
+    if ([...namespaces].some(namespace => !schemas.has(namespace))) {
+      throw new Error('A schema import without a location requires an explicitly supplied schema for that namespace.');
+    }
+  }
   for (const document of schemas.values()) {
     const names = new Set<string>();
     for (const child of [...document.documentElement.children]) {

@@ -34,6 +34,20 @@ describe('external schema resources', () => {
   const resolve = (source = main, supplied: Record<string, string> = {}) =>
     resolveSchemaResources(source, 'https://app.example/schemas/main.xsd', 'https://app.example', headers, controller.signal, supplied);
 
+  it('resolves namespace-only imports only from the explicitly located graph, including later imports', async () => {
+    const source = xsd(`<xs:import namespace="urn:a" schemaLocation="a.xsd"/>
+      <xs:import namespace="urn:b" schemaLocation="b.xsd"/>`);
+    const result = await resolve(source, {
+      'a.xsd': xsd('<xs:import/><xs:import namespace="urn:b"/>', 'targetNamespace="urn:a"'),
+      'b.xsd': xsd('<xs:element name="item" type="xs:string"/>', 'targetNamespace="urn:b"'),
+    });
+    expect(result?.imports.get('urn:a')).toEqual(new Set([null, 'urn:b']));
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(resolve(xsd('<xs:import namespace="https://unresolved.example/schema"/>')))
+      .rejects.toThrow(/without a location/);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('resolves relative includes and imports and validates namespaced declarations and types', async () => {
     const result = await resolve();
     expect(result).not.toBeNull();

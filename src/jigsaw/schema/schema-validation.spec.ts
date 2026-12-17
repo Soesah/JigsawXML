@@ -10,6 +10,32 @@ const schema = (body: string, extra = '') => xml(
 const check = (xsd: Document, source: string) => validateDocument(xml(source), new SchemaParser().parse(xsd));
 
 describe('document schema validation', () => {
+  it('denies abstract heads without substitutions in required, optional and choice content', () => {
+    const head = '<xs:element name="disabled" abstract="true" type="xs:string"/>';
+    const wrap = (particle: string) => schema(`${head}<xs:element name="doc"><xs:complexType>
+      <xs:sequence>${particle}</xs:sequence></xs:complexType></xs:element>`);
+    const required = wrap('<xs:element ref="disabled"/>');
+    expect(() => check(required, '<doc><disabled>text</disabled></doc>')).toThrow();
+    expect(() => check(required, '<doc/>')).toThrow();
+    const optional = wrap('<xs:element ref="disabled" minOccurs="0"/>');
+    expect(() => check(optional, '<doc/>')).not.toThrow();
+    expect(() => check(optional, '<doc><disabled/></doc>')).toThrow();
+    const choice = wrap('<xs:choice><xs:element ref="disabled"/><xs:element name="p" type="xs:string"/></xs:choice>');
+    expect(() => check(choice, '<doc><p>text</p></doc>')).not.toThrow();
+    expect(() => check(choice, '<doc><disabled/></doc>')).toThrow();
+  });
+
+  it('accepts notation metadata without enabling NOTATION-typed values', () => {
+    const declaration = '<xs:notation name="png" public="-//Example//PNG//EN" system="image.png"/>';
+    expect(() => check(schema(`${declaration}<xs:element name="doc" type="xs:string"/>`), '<doc/>')).not.toThrow();
+    expect(() => check(schema(`${declaration}<xs:element name="doc"><xs:complexType>
+      <xs:attribute name="format" type="xs:NOTATION"/></xs:complexType></xs:element>`), '<doc format="png"/>')).toThrow();
+    for (const invalid of ['<xs:notation name="png"/>', declaration + declaration,
+      '<xs:notation name="not:a:name" public="x"/>', '<xs:notation name="png" public="x"><xs:element name="x"/></xs:notation>']) {
+      expect(() => new SchemaParser().parse(schema(invalid))).toThrow(/notation/);
+    }
+  });
+
   it('accepts the shipped recipe demo against its schema', () => {
     const xsd = xml(readFileSync('demo/recipe/recipe.xsd', 'utf8'));
     const document = readFileSync('demo/recipe/recipe.xml', 'utf8');

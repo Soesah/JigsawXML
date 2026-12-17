@@ -124,8 +124,19 @@ export class SchemaParser {
       const namespace = document.documentElement.getAttribute('targetNamespace') || null;
       if (this.schemas.has(namespace)) throw new Error('Duplicate schema namespace.');
       this.schemas.set(namespace, document);
+      const notations = new Set<string>();
       this.getChildElements(document.documentElement).forEach((child) => {
-        if (!['xs:annotation', 'xs:element', 'xs:attribute', 'xs:attributeGroup', 'xs:group', 'xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child))) {
+        if (this.schemaTag(child) === 'xs:notation') {
+          const name = child.getAttribute('name');
+          if (!name || validateSimpleValue(name, { type: SchemaType.String, lexical: 'NCName', restrictions: [] }) ||
+              notations.has(name) || !child.hasAttribute('public') ||
+              [...child.attributes].some(attribute => attribute.namespaceURI === null &&
+                !['name', 'public', 'system', 'id'].includes(attribute.name)) ||
+              this.getChildElements(child).some(node => this.schemaTag(node) !== 'xs:annotation')) {
+            throw new Error('Invalid or duplicate notation declaration');
+          }
+          notations.add(name);
+        } else if (!['xs:annotation', 'xs:element', 'xs:attribute', 'xs:attributeGroup', 'xs:group', 'xs:complexType', 'xs:simpleType'].includes(this.schemaTag(child))) {
           this.document.validationIssues.push(`Unsupported schema declaration '${child.nodeName}'`);
         }
       });
@@ -454,7 +465,7 @@ export class SchemaParser {
             const abstractContent = this.abstractElements.find(
               (abs) => abs.name === def.name && def.namespaceURI === abs.namespaceURI,
             );
-            if (abstractContent && abstractContent.elements.length) {
+            if (abstractContent) {
               const alternatives = abstractContent.elements.map((abs) => {
                 const particle = { name: abs.name, min: 1, max: 1,
                   ...(abs.namespaceURI ? { namespaceURI: abs.namespaceURI } : {}) };

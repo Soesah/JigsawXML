@@ -8,6 +8,11 @@ XSD support is partial. Initialization validates roots, declared attributes,
 required values, child order/occurrences and supported typed content before
 rendering. Structural checks use the parser's supported element, sequence, choice,
 occurrence and substitution-group rules, including recursive complex content.
+An abstract element without concrete substitution members cannot appear in XML;
+an optional reference can be omitted. Top-level notation declarations are
+accepted as metadata, but NOTATION-typed values remain unsupported.
+Namespace-only imports resolve only to schemas already supplied through explicit
+locations elsewhere in the loaded graph; namespace URIs are never fetched.
 Boolean attributes support the four XSD
 lexical values, including named or inline restrictions without facets; boolean
 element content, boolean facets and `simpleContent` boolean bases are not supported.
