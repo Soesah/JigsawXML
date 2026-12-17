@@ -170,13 +170,21 @@ for (const processor of ['fallback', 'native'] as const) {
       await page.locator('[data-action="insert"] summary').click();
       await page.getByRole('button', { name: 'Paragraph (Document)', exact: true }).click();
       expect(await save(page)).toContain('<doc><p>AB</p><p/></doc>');
-      await expect(page.locator('[data-action="insert"]')).toBeHidden();
+      const insert = page.locator('[data-action="insert"]');
+      await insert.locator('summary').click();
+      await expect(insert.getByText('No actions are available here.')).toBeVisible();
+      await expect(insert.getByRole('button', { name: 'Paragraph (Document)', exact: true })).toHaveCount(0);
+      await insert.locator('summary').click();
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       expect(await save(page)).toContain('<doc><p>AB</p></doc>');
-      await expect(page.locator('[data-action="insert"]')).toBeVisible();
+      await insert.locator('summary').click();
+      await expect(insert.getByRole('button', { name: 'Paragraph (Document)', exact: true })).toBeVisible();
+      await insert.locator('summary').click();
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       expect(await save(page)).toContain('<doc><p>AB</p><p/></doc>');
-      await expect(page.locator('[data-action="insert"]')).toBeHidden();
+      await insert.locator('summary').click();
+      await expect(insert.getByText('No actions are available here.')).toBeVisible();
+      await expect(insert.getByRole('button', { name: 'Paragraph (Document)', exact: true })).toHaveCount(0);
     });
 
     test('edits and formats text through safe presentation wrappers', async ({ localPage: page }) => {
