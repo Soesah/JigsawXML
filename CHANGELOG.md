@@ -11,26 +11,16 @@ earlier dated sections describe pre-release development and use commit dates.
 - Map the DocBook and JATS demos to table controls, render their supported spans, and restore safe JATS cell text editing; label the optional-caption JATS wrapper “Table”.
 - Add shared attribute configuration defaults with namespace-exact matching and field-by-field element overrides, including explicit false values.
 - Label the elements and attributes used in the DITA, DocBook and JATS samples, with consistent shared ID, language and link labels.
-
 - Add a substantial scholarly JATS demo using official Publishing 1.3 declarations with an explicit MathML-disabled profile and generic presentation.
-
 - Index global schema declarations once per parse instead of repeatedly scanning the full schema, reducing DocBook startup time.
-
 - Support notation metadata and namespace-only imports within explicitly located schema graphs; reject abstract heads with no concrete substitution members.
-
 - Add a larger technical DocBook demo using the unmodified OASIS 5.0 XSD, generic presentation and namespace-preserving editing.
-
 - Stop exploring insertion-default choices once ambiguity is established, checking direct paragraph defaults first to avoid recursive schema expansion.
-
 - Support token and XML name-list datatypes and validate ID references, including forward references, for standard document schemas.
-
 - Add local release preparation commands for patch, minor and major versions, with changelog rotation, synchronized npm manifests and a guarded release commit.
-
 - Isolate editor chrome in Shadow DOM while preserving light-DOM XSL output and public events.
 - Reset inline direct-attribute controls against generic host button styles.
-
 - Hide Attributes panel grouping labels when only one element section is visible.
-
 - Remove the "Add:" prefix from context and breadcrumb insertion actions.
 
 ## 1.1.1 — 2026-12-16
@@ -71,20 +61,16 @@ earlier dated sections describe pre-release development and use commit dates.
 - Exported the immutable English message catalog as a translation template.
 - Added schema-checked fixed values for supported simple element and attribute
   types, preserving optional attribute absence and equivalent value spellings.
-
 - Rich paste recognizes Google Docs, Word and Pages list structures and
   flattens unsupported nesting into separate list items when needed.
-
 - Supported proven identity text output in direct presentation wrappers, including
   an XML paragraph rendered as a `div` containing a `p`.
-
 - Supported safe HTML presentation wrappers inside mapped editing surfaces and
   optional `processContents="skip"` wildcards when no wildcard element is present.
 
 ## 1.0.0 — 2026-12-15
 
 - Moved the editor guide into focused documentation and added npm installation instructions.
-
 - Updated the DITA topic demo to use the official OASIS 1.3 Base grammar, adding named model groups, limited group redefinition, optional attribute defaults, XML name types and ID uniqueness checks; wildcard content remains unsupported.
 - Added an article-styled DITA topic demo with an explicitly limited, independently authored example schema.
 - Removed the unused experimental `schema2` implementation and its tests.
@@ -143,7 +129,6 @@ earlier dated sections describe pre-release development and use commit dates.
 - Replaced the read-only attribute explanation with an accessible tooltip icon.
 - Up and Down adjust editable integer attribute values using schema-checked, undoable steps.
 - Update the open Settings dialog immediately when its language changes and localize the find limitation.
-
 - Added hidden and read-only attribute configuration; the recipe demo hides its ID and locks its slug.
 - Updated an open Attributes panel as document focus changes, preserving unchanged sections and drafts.
 - Moved configured node instructions from Editor help to Document info.
@@ -172,15 +157,11 @@ earlier dated sections describe pre-release development and use commit dates.
 - Added production-library Playwright coverage and CI for Chromium, Firefox and WebKit, testing native/fallback XSLT, schema-constrained edits, XML preservation, selections, composition and shortcuts without external services.
 - Declared the editor XPath namespace explicitly in enriched stylesheets for Firefox's native XSLT compiler.
 - Accepted WebKit's trailing placeholder break after plain-text input without treating it as XML or permitting unmapped line-break edits.
-
 - Added cross-inline selections and partial-format toggling within a mapped block, plus deferred, single-history-action IME composition at formatting boundaries.
-
 - Validated XML on load against the supported XSD subset, added string/integer value facets and simpleContent, and reused value checks for edits.
-
 - Bundled the enrichment XSL stylesheet with the component, removing the host root-asset requirement.
 - Preserved XML comments, processing instructions and CDATA across serialization/history; protected ambiguous edits and rejected DTDs before parsing.
 - Added editor-scoped find, toolbar-focus, list and strikethrough shortcuts with keyboard help and composition/form-field guards.
-
 - Added the `<jigsaw-xml>` custom element with document-content properties and
   bubbling save/error events. The demo uses the component directly.
 - Rendered XSLT output into the element's light DOM with instance-scoped

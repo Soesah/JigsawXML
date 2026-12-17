@@ -110,6 +110,14 @@ test('changelog rotation preserves CRLF and section content', () => {
     text.replace('## Unreleased\r\n', '## Unreleased\r\n\r\n## 1.2.4 \u2014 2026-12-17\r\n'));
 });
 
+test('changelog rotation keeps compact bullets and intentional paragraph or nested-list spacing', () => {
+  const text = '# Changelog\n\n## Unreleased\n\n- First change.\n- Second change.\n\n' +
+    '  More detail for the second change.\n\n  - Nested detail.\n  - Another detail.\n\n- Last change.\n\n' +
+    '## 1.2.3 \u2014 2026-12-01\n\n- Old change.\n';
+  assert.equal(releaseChangelog(text, '1.2.3', '1.2.4', '2026-12-17'),
+    text.replace('## Unreleased\n', '## Unreleased\n\n## 1.2.4 \u2014 2026-12-17\n'));
+});
+
 test('unsafe Git states fail without changing files, the index or HEAD', async t => {
   for (const [name, change, error] of [
     ['tracked edit', dir => writeFileSync(join(dir, 'unrelated.txt'), 'User draft.\n'), /clean working tree/],
