@@ -112,10 +112,17 @@ reinitializes the editor and invalidates pending saves.
 
 ## Rendering and browser requirements
 
-The component renders into its light DOM, rather than a shadow root, so
-document selection and ordinary host stylesheets also apply to XSL output.
-Editor chrome styles are scoped to `jigsaw-xml`; hosts should scope their
-presentation CSS to `jigsaw-xml .jigsaw-content` to style transformed output.
+Editor chrome (toolbars, breadcrumbs, menus, attribute panels, dialogs, loading
+and status messages) lives in an open shadow root. Page-level button, label and
+other element rules do not style those internals. Existing CSS or DOM queries
+targeting light-DOM chrome must be migrated; internal classes are not a public
+customization API. The component's properties and composed public events are unchanged.
+
+The transformed document remains in slotted light DOM so native document
+selection and ordinary host stylesheets still apply to XSL output. Scope document
+presentation CSS to `jigsaw-xml .jigsaw-content`. Keep importing the package CSS
+for the host, document editing surfaces and bundled font; chrome styles are also
+bundled inside the shadow root. Theme variables inherit from the host.
 
 The enrichment stylesheet is bundled into the component; no root-level helper
 asset is needed. The browser must be allowed

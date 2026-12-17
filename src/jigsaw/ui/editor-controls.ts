@@ -35,6 +35,14 @@ export class EditorControls {
   private readonly status = node('div', undefined, 'jigsaw-status');
   private readonly error = node('div', undefined, 'jigsaw-edit-notification');
   private readonly validation = node('section', undefined, 'jigsaw-validation');
+  private get host(): HTMLElement | null {
+    const root = this.element.getRootNode();
+    return root instanceof ShadowRoot ? root.host as HTMLElement : this.element.parentElement;
+  }
+  private get activeElement(): Element | null {
+    const root = this.element.getRootNode();
+    return (root instanceof ShadowRoot ? root.activeElement : null) ?? document.activeElement;
+  }
   private notificationTimer: ReturnType<typeof setTimeout> | null = null;
   private content: HTMLElement | null = null;
   private pointerSelection: PointerSelection | null = null;
@@ -54,7 +62,7 @@ export class EditorControls {
   private viewportAncestorScroll: { element: Element; x: number; y: number }[] = [];
   private viewportKeyHandler = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || !this.viewportPlaceholder ||
-        !(event.target instanceof Node) || !this.element.parentElement?.contains(event.target) ||
+        !this.host || !event.composedPath().includes(this.host) ||
         this.dialogs.querySelector('dialog[open]') || this.popup || this.attributePanel ||
         this.element.querySelector('details[open]') || this.breadcrumbs.querySelector('details[open]')) return;
     event.preventDefault();
@@ -105,17 +113,18 @@ export class EditorControls {
     }
   };
   private keyHandler = (event: KeyboardEvent) => {
+    const target = event.composedPath()[0] ?? event.target;
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
         this.dialogs.querySelector('dialog[open]') ||
-        (this.popupOpener && event.target instanceof Node && this.popup?.contains(event.target)) ||
-        (event.target instanceof Element && event.target.closest(`input, textarea, select, ${attributeTargetSelector}`))) return;
+        (this.popupOpener && target instanceof Node && this.popup?.contains(target)) ||
+        (target instanceof Element && target.closest(`input, textarea, select, ${attributeTargetSelector}`))) return;
     const handled = () => { event.preventDefault(); event.stopPropagation(); };
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'F10' &&
-        event.target instanceof Node && this.content?.contains(event.target)) {
+        target instanceof Node && this.content?.contains(target)) {
       handled();
       this.rememberSelection();
       this.toolbar.querySelector<HTMLElement>('summary, button:not(:disabled)')?.focus();
-    } else if (event.key === 'Escape' && event.target instanceof Node && this.toolbar.contains(event.target) &&
+    } else if (event.key === 'Escape' && target instanceof Node && this.toolbar.contains(target) &&
         !this.toolbar.querySelector('details[open]')) {
       handled();
       this.restoreSelection();
@@ -133,7 +142,7 @@ export class EditorControls {
       event.preventDefault();
       event.stopPropagation();
       this.editor.save();
-    } else if (!this.attributePanel?.contains(event.target as Node) &&
+    } else if (!this.attributePanel?.contains(target as Node) &&
         (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
       const target = document.getSelection()?.anchorNode;
       const element = target instanceof Element ? target : target?.parentElement;
@@ -156,7 +165,8 @@ export class EditorControls {
     this.positionNotification();
   };
   private scrollHandler = (event: Event) => {
-    if (!this.popupOpener || (event.target instanceof Node && this.popup?.contains(event.target))) return;
+    const target = event.composedPath()[0] ?? event.target;
+    if (!this.popupOpener || (target instanceof Node && this.popup?.contains(target))) return;
     const opener = this.popupOpener;
     this.closePopup();
     opener.focus({ preventScroll: true });
@@ -313,8 +323,7 @@ export class EditorControls {
 
   setContext(context: ComplexNode): void {
     this.context = context;
-    const root = this.element.getRootNode();
-    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const active = this.activeElement;
     if (this.attributePanel && this.attributeTarget !== context && this.content?.contains(active) &&
         this.editor.document.root.getComplexNode(context.uuid) === context) {
       this.attributeTarget = context;
@@ -380,7 +389,7 @@ export class EditorControls {
   }
 
   relocalize(): void {
-    const active = document.activeElement;
+    const active = this.activeElement;
     const toolbarControls = Array.from(this.toolbar.querySelectorAll<HTMLElement>('button, select, summary'));
     const toolbarIndex = toolbarControls.indexOf(active as HTMLElement);
     const toolbarMenus = Array.from(this.toolbar.querySelectorAll<HTMLDetailsElement>('details')).map(menu => menu.open);
@@ -420,8 +429,7 @@ export class EditorControls {
     const context = this.context ? rootNode.getComplexNode(this.context.uuid) ?? rootNode : rootNode;
     this.context = context;
     this.toolbar.update(this.editor, context);
-    const root = this.breadcrumbs.getRootNode();
-    const activeElement = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const activeElement = this.activeElement;
     if (!this.breadcrumbs.contains(activeElement)) this.breadcrumbs.render(this.editor, context, this.locale, this.label);
     this.updateStatus();
   }
@@ -474,8 +482,7 @@ export class EditorControls {
       this.openImage(null, action.target);
       return;
     }
-    const root = this.breadcrumbs.getRootNode();
-    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const active = this.activeElement;
     const restoreFocus = this.breadcrumbs.contains(active);
     const target = action.type === 'move' ? action.target :
       this.editor.document.root.getComplexNode(action.target.uuid) ?? action.target;
@@ -853,8 +860,7 @@ export class EditorControls {
         event.preventDefault(); event.stopPropagation(); this.closePopup(); restore();
       }
       else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && buttons.length) {
-        const root = popup.getRootNode();
-        const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+        const active = this.activeElement;
         const index = buttons.findIndex((control) => control === active);
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
           : event.key === 'ArrowDown' ? (index + 1) % buttons.length : (index - 1 + buttons.length) % buttons.length;
@@ -920,14 +926,13 @@ export class EditorControls {
   private closeAttributePanel(restore = true): void {
     const panel = this.attributePanel;
     if (!panel) return;
-    const root = panel.getRootNode();
-    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const active = this.activeElement;
     panel.remove();
     this.attributePanel = null;
     this.attributeShowMore = false;
     this.attributeTarget = null;
     this.attributeSections.clear();
-    this.element.parentElement?.removeAttribute('data-attributes-open');
+    this.host?.removeAttribute('data-attributes-open');
     this.toolbar.setAttributesOpen(false);
     this.toolbar.update(this.editor, this.context ?? this.editor.document.root);
     if (restore && !this.content?.contains(active) && !this.restoreSelection()) {
@@ -988,8 +993,7 @@ export class EditorControls {
       return;
     }
     this.closeAttributePanel(false);
-    const root = this.element.getRootNode();
-    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const active = this.activeElement;
     this.attributeOpener = active instanceof HTMLElement && !this.popup?.contains(active) ? active
       : this.content?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null;
     this.rememberSelection();
@@ -999,7 +1003,7 @@ export class EditorControls {
     panel.tabIndex = -1;
     this.attributePanel = panel;
     this.attributeTarget = target;
-    this.element.parentElement?.setAttribute('data-attributes-open', '');
+    this.host?.setAttribute('data-attributes-open', '');
     this.toolbar.setAttributesOpen(true);
     const close = () => this.closeAttributePanel();
     const header = node('header');
@@ -1434,8 +1438,7 @@ export class EditorControls {
         target.name, target.namespaceURI, field.name, field.namespaceURI) !== undefined;
       const destination = configured || field.present ? mainFields : moreFields;
       if (entry.element.parentElement !== destination) {
-        const root = entry.element.getRootNode();
-        const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+        const active = this.activeElement;
         const restore = active instanceof HTMLElement && entry.element.contains(active) ? active : null;
         const selection = restore instanceof HTMLInputElement && restore.type === 'text' ?
           [restore.selectionStart, restore.selectionEnd] as const : null;
@@ -1645,7 +1648,7 @@ export class EditorControls {
 
   private applyTheme(): void {
     const dark = this.theme === 'dark' || (this.theme === 'system' && this.colorPreference?.matches);
-    const host = this.element.parentElement;
+    const host = this.host;
     if (host) host.dataset.colorScheme = dark ? 'dark' : 'light';
   }
 

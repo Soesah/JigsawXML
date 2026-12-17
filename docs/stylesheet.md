@@ -54,6 +54,9 @@ keyboard-accessible choice menu with the current choice marked and an action to
 open the owning element's Attributes panel. Unknown current values are shown
 without changing XML until a new value is chosen. Its typography follows the rendered
 stylesheet; a keyboard focus ring and invalid-draft underline remain visible.
+Direct controls stay in the document's light DOM. Their scoped reset prevents
+generic page button sizing and positioning rules from changing the inline value;
+target `.jigsaw-content .jigsaw-direct-attribute` explicitly for intentional customization.
 Advisory value suggestions remain available in the attribute panel. Keep units,
 labels and generated text outside the marker. Duplicate manual markers,
 transformed or nested manual displays retain the attribute-panel button instead

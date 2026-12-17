@@ -1458,6 +1458,69 @@ for (const processor of ['fallback', 'native'] as const) {
       await expect(category).toHaveText('Soup');
     });
 
+    test('isolates chrome from host CSS while leaving transformed content in light DOM', async ({ localPage: page }) => {
+      await mount(page);
+      const host = page.locator('jigsaw-xml');
+      const saveButton = page.getByRole('button', { name: 'Save', exact: true });
+      const snapshot = () => saveButton.evaluate(element => {
+        const style = getComputedStyle(element);
+        return { width: style.width, margin: style.margin, position: style.position, padding: style.padding };
+      });
+      const original = await snapshot();
+      await page.addStyleTag({ content: `
+        button { width: 100%; margin: 30px; position: relative; top: 20px; padding: 25px; }
+        label { width: 150px; margin-bottom: 8px; text-align: right; position: relative; top: .5em; }
+        .jigsaw-content p { color: rgb(18, 52, 86); }
+      ` });
+      expect(await snapshot()).toEqual(original);
+      expect(await host.evaluate(element => ({
+        shadowToolbar: !!element.shadowRoot?.querySelector('jigsaw-editor-toolbar'),
+        lightToolbar: !!element.querySelector('jigsaw-editor-toolbar'),
+        lightContent: !!element.querySelector('.jigsaw-content p'),
+        assigned: element.shadowRoot!.querySelector('slot')!.assignedElements()[0] === element.querySelector('.jigsaw-content'),
+      }))).toEqual({ shadowToolbar: true, lightToolbar: false, lightContent: true, assigned: true });
+      const paragraph = page.locator('.description p').first();
+      await expect(paragraph).toHaveCSS('color', 'rgb(18, 52, 86)');
+      await selectText(paragraph, 0, 0);
+      await page.keyboard.press('Alt+F10');
+      await expect(page.locator('.jigsaw-brand-menu summary')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(paragraph).toBeFocused();
+      await page.getByRole('button', { name: 'Attributes', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Attributes', exact: true });
+      await expect(panel.locator('label').first()).toHaveCSS('position', 'static');
+      await panel.getByLabel('Servings', { exact: true }).fill('8');
+      expect(await save(page)).toContain('servings="8"');
+      await panel.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.locator('.jigsaw-brand-menu summary').click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+      await expect(settings.locator('label').first()).toHaveCSS('position', 'static');
+      await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    });
+
+    test('keeps direct attribute buttons inline despite global host button styles', async ({ localPage: page }) => {
+      await page.addStyleTag({ content: `
+        button { width: 100%; margin: 30px; position: relative; top: 20px; padding: 25px; }
+        label { width: 150px; margin-bottom: 8px; text-align: right; position: relative; top: .5em; }
+      ` });
+      await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"') });
+      const category = page.getByRole('button', { name: 'Edit Category', exact: true });
+      await expect(category).toHaveCSS('position', 'static');
+      await expect(category).toHaveCSS('margin', '0px');
+      await expect(category).toHaveCSS('padding', '0px');
+      const width = await category.evaluate(element => ({
+        control: element.getBoundingClientRect().width, text: element.querySelector('span')!.getBoundingClientRect().width,
+      }));
+      expect(width.control).toBeCloseTo(width.text, 0);
+      await category.focus();
+      await category.press('Enter');
+      await page.getByRole('menu', { name: 'Edit Category' }).getByRole('menuitemradio', { name: 'Dessert' }).click();
+      expect(await save(page)).toContain('category_id="3"');
+      await category.press('ControlOrMeta+z');
+      await expect(category).toHaveText('Soup');
+    });
+
     test('opens the category menu with keyboard navigation and the owning attributes panel', async ({ localPage: page }) => {
       await page.setViewportSize({ width: 375, height: 812 });
       await mount(page, { xml: recipe('Fresh.').replace('category_id="4"', 'category_id="1"') });
@@ -2545,7 +2608,8 @@ for (const processor of ['fallback', 'native'] as const) {
       const host = page.locator('jigsaw-xml');
       const checkGeometry = async () => {
         const bounds = await host.evaluate(element => {
-          const box = (selector: string) => element.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+          const box = (selector: string) =>
+            (element.shadowRoot!.querySelector<HTMLElement>(selector) ?? element.querySelector<HTMLElement>(selector))!.getBoundingClientRect();
           const panel = box('.jigsaw-attribute-panel');
           const content = box('.jigsaw-content');
           return { panelTop: panel.top, panelBottom: panel.bottom, contentTop: content.top,
@@ -2591,7 +2655,7 @@ for (const processor of ['fallback', 'native'] as const) {
       const panelGeometry = await panel.evaluate(element => ({
         height: element.getBoundingClientRect().height,
         scroll: element.scrollHeight,
-        contentHeight: element.closest('jigsaw-xml')!.querySelector('.jigsaw-content')!.getBoundingClientRect().height,
+        contentHeight: (element.getRootNode() as ShadowRoot).host.querySelector('.jigsaw-content')!.getBoundingClientRect().height,
       }));
       expect(panelGeometry.height).toBeLessThanOrEqual(panelGeometry.contentHeight);
       expect(panelGeometry.scroll).toBeGreaterThan(panelGeometry.height);

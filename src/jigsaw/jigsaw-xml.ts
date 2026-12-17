@@ -13,6 +13,7 @@ import { installEditableNavigation } from './ui/editable-navigation';
 import { JigsawPickerCapabilities, JigsawPickerSearchDetail } from './picker';
 import { resolveSchemaResources } from './schema/schema-resources';
 import { createAboutBrand } from './ui/about-brand';
+import chromeStyles from './jigsaw-xml.css?inline';
 
 let nextPlaceholderId = 0;
 
@@ -36,6 +37,9 @@ export interface JigsawXMLEventMap {
 
 export class JigsawXML extends HTMLElement {
   static observedAttributes = ['xml-url', 'schema-url', 'stylesheet-url', 'config-url', 'locale'];
+  private readonly chrome = this.attachShadow({ mode: 'open' });
+  private readonly chromeStyle = document.createElement('style');
+  private readonly contentSlot = document.createElement('slot');
   private readonly localization = new Localization();
   private hooks: readonly ChangeHook[] = [];
   private pickerSearch: JigsawPickerCapabilities = {};
@@ -72,6 +76,14 @@ export class JigsawXML extends HTMLElement {
       this.editor?.handleSelectionChange(new Event('selectionchange'));
     }
   };
+
+  constructor() {
+    super();
+    this.chromeStyle.textContent = chromeStyles
+      .replace(/jigsaw-xml(\[[^\]]+\](?::popover-open)?)/g, ':host($1)')
+      .replaceAll('jigsaw-xml', ':host');
+    this.chrome.append(this.chromeStyle, this.contentSlot);
+  }
 
   addEventListener<K extends keyof JigsawXMLEventMap>(
     type: K, listener: (this: JigsawXML, event: JigsawXMLEventMap[K]) => void,
@@ -311,7 +323,7 @@ export class JigsawXML extends HTMLElement {
     };
     this.loadingPanel = { element, refresh };
     refresh();
-    this.append(element);
+    this.chrome.append(element);
   }
 
   private clearLoadingPanel(): void {
@@ -322,6 +334,7 @@ export class JigsawXML extends HTMLElement {
   private async initialize(generation: number): Promise<void> {
     this.dispose();
     this.replaceChildren();
+    this.chrome.replaceChildren(this.chromeStyle, this.contentSlot);
     this.loaded = {};
     const resources = ['xml', 'schema', 'stylesheet', 'config'] as const;
     const urls = { xml: this.xmlUrl, schema: this.schemaUrl, stylesheet: this.stylesheetUrl, config: this.configUrl };
@@ -365,7 +378,8 @@ export class JigsawXML extends HTMLElement {
       content.className = 'jigsaw-content';
       installEditableNavigation(content);
       this.content = content;
-      this.append(controls.element, content, controls.breadcrumbs, controls.dialogs);
+      this.append(content);
+      this.chrome.replaceChildren(this.chromeStyle, controls.element, this.contentSlot, controls.breadcrumbs, controls.dialogs);
       controls.connect(content);
       controls.relocalize();
       editor.on('save', (event) => {
@@ -434,7 +448,7 @@ export class JigsawXML extends HTMLElement {
       const alert = phase === 'render' && this.renderAlert ? this.renderAlert : document.createElement('div');
       alert.setAttribute('role', 'alert');
       alert.textContent = `Editor ${phase} failed: ${message}`;
-      this.appendChild(alert);
+      this.chrome.appendChild(alert);
       if (phase === 'render') this.renderAlert = alert;
     }
     this.dispatchEvent(new CustomEvent<JigsawErrorDetail>('error', {

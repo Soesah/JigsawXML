@@ -5,6 +5,9 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Isolate editor chrome in Shadow DOM while preserving light-DOM XSL output and public events.
+- Reset inline direct-attribute controls against generic host button styles.
+
 - Hide Attributes panel grouping labels when only one element section is visible.
 
 - Remove the "Add:" prefix from context and breadcrumb insertion actions.

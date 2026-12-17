@@ -42,6 +42,9 @@ properties directly. See the [integration guide](docs/integration.md) for
 loading, security and persistence, and the [element API](docs/editor-api.md)
 for properties and events.
 
+Editor chrome uses Shadow DOM to isolate it from page CSS. Transformed document
+content stays in light DOM and can be styled through `jigsaw-xml .jigsaw-content`.
+
 ## Run the demos
 
 In a source checkout with Node.js 20.19+ or 22.12+:

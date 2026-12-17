@@ -3,7 +3,7 @@ import './jigsaw-xml';
 import { JigsawElement, JigsawXML } from './index';
 import { EditorControls } from './ui/editor-controls';
 
-jest.mock('./jigsaw-xml.css', () => ({}));
+jest.mock('./jigsaw-xml.css', () => '');
 jest.mock('./assets/front-crafter.svg', () => 'logo.svg');
 
 jest.mock('./jigsaw-editor', () => ({
@@ -286,8 +286,8 @@ it('reports initialization errors and does not signal readiness', async () => {
   element.xml = '<doc/>'; element.schema = '<schema/>'; element.stylesheet = '<stylesheet/>';
   const event = await error;
   expect(event.detail).toEqual({ message: 'bad stylesheet', error: failure, phase: 'initialize' });
-  expect(element.querySelector('[role=alert]')?.textContent).toContain('bad stylesheet');
-  expect(element.querySelector('.jigsaw-loading')).toBeNull();
+  expect(element.shadowRoot!.querySelector('[role=alert]')?.textContent).toContain('bad stylesheet');
+  expect(element.shadowRoot!.querySelector('.jigsaw-loading')).toBeNull();
   expect(ready).not.toHaveBeenCalled();
 });
 
@@ -305,7 +305,7 @@ it('reports an initial rendering failure instead of announcing readiness', async
   document.body.append(element);
   const event = await error;
   expect(event.detail).toEqual({ message: 'transform failed', error: failure, phase: 'render' });
-  expect(element.querySelector('.jigsaw-loading')).toBeNull();
+  expect(element.shadowRoot!.querySelector('.jigsaw-loading')).toBeNull();
   expect(ready).not.toHaveBeenCalled();
 });
 
@@ -330,22 +330,22 @@ it('shows localized, independent loading statuses until each editor is ready', a
   document.body.append(first, second);
   await Promise.resolve();
   await Promise.resolve();
-  expect(first.querySelector('[role=status]')?.textContent).toBe('Loading...');
-  expect(second.querySelector('[role=status]')?.textContent).toBe('Loading...');
-  expect(first.querySelector('.jigsaw-about-name')?.textContent).toBe('JigsawXML');
+  expect(first.shadowRoot!.querySelector('[role=status]')?.textContent).toBe('Loading...');
+  expect(second.shadowRoot!.querySelector('[role=status]')?.textContent).toBe('Loading...');
+  expect(first.shadowRoot!.querySelector('.jigsaw-about-name')?.textContent).toBe('JigsawXML');
   first.locale = 'nl';
-  expect(first.querySelector('[role=status]')?.textContent).toBe('Laden...');
-  expect(first.querySelector('.jigsaw-about-name')?.textContent).toBe('JigsawXML');
+  expect(first.shadowRoot!.querySelector('[role=status]')?.textContent).toBe('Laden...');
+  expect(first.shadowRoot!.querySelector('.jigsaw-about-name')?.textContent).toBe('JigsawXML');
   first.translations = { nl: { messages: { loading: 'Even wachten' } } };
-  expect(first.querySelector('[role=status]')?.textContent).toBe('Even wachten');
-  expect(second.querySelector('[role=status]')?.textContent).toBe('Loading...');
+  expect(first.shadowRoot!.querySelector('[role=status]')?.textContent).toBe('Even wachten');
+  expect(second.shadowRoot!.querySelector('[role=status]')?.textContent).toBe('Loading...');
   finish[0]();
   await ready[0];
-  expect(first.querySelector('.jigsaw-loading')).toBeNull();
-  expect(second.querySelector('.jigsaw-loading')).not.toBeNull();
+  expect(first.shadowRoot!.querySelector('.jigsaw-loading')).toBeNull();
+  expect(second.shadowRoot!.querySelector('.jigsaw-loading')).not.toBeNull();
   finish[1]();
   await ready[1];
-  expect(second.querySelector('.jigsaw-loading')).toBeNull();
+  expect(second.shadowRoot!.querySelector('.jigsaw-loading')).toBeNull();
 });
 
 it('does not let a stale initialization remove the replacement loading panel', async () => {
@@ -362,12 +362,12 @@ it('does not let a stale initialization remove the replacement loading panel', a
   element.xml = '<second/>';
   await Promise.resolve(); await Promise.resolve();
   expect(finish).toHaveLength(2);
-  const panel = element.querySelector('.jigsaw-loading');
+  const panel = element.shadowRoot!.querySelector('.jigsaw-loading');
   finish[0]();
   await Promise.resolve();
-  expect(element.querySelector('.jigsaw-loading')).toBe(panel);
+  expect(element.shadowRoot!.querySelector('.jigsaw-loading')).toBe(panel);
   element.remove();
-  expect(element.querySelector('.jigsaw-loading')).toBeNull();
+  expect(element.shadowRoot!.querySelector('.jigsaw-loading')).toBeNull();
   finish[1]();
 });
 
@@ -537,7 +537,7 @@ describe('component-owned resources', () => {
     if (failure === 'http') expect(detail.status).toBe(403);
     expect(detail.message).not.toContain('private-test-value');
     expect(String(detail.error)).not.toContain('private-test-value');
-    expect(element.querySelector('[role=alert]')?.textContent).toBe(`Editor initialize failed: ${detail.message}`);
+    expect(element.shadowRoot!.querySelector('[role=alert]')?.textContent).toBe(`Editor initialize failed: ${detail.message}`);
     expect(ready).not.toHaveBeenCalled();
     expect(Editor).not.toHaveBeenCalled();
   });
