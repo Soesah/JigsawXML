@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+## 1.2.1 — 2026-12-17
+
 - Add opt-in item-wide empty-child cleanup on the original, new or both split sides, preserving required fields, whitespace, metadata and defaults safely; configure recipe cleanup on the original side.
 - Fix configured item splits from optional fields omitted by insertion templates, preserving schema order and template defaults and keeping the caret in the split field.
 - Let eligible structured items split from unmapped child fields using XML boundaries, preserving trailing content and attributes safely and using normal defaults at the end without creating optional empty fields.

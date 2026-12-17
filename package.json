@@ -1,6 +1,6 @@
 {
   "name": "@soesah/jigsaw-xml",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Browser-based, schema-aware XML WYSIWYG editor",
   "author": "Carl Giesberts <carl@front-crafter.nl>",
   "license": "MIT",
