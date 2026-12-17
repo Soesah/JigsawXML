@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Add local release preparation commands for patch, minor and major versions, with changelog rotation, synchronized npm manifests and a guarded release commit.
+
 - Isolate editor chrome in Shadow DOM while preserving light-DOM XSL output and public events.
 - Reset inline direct-attribute controls against generic host button styles.
 

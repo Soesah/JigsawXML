@@ -195,13 +195,41 @@ use `next`. Versions must be SemVer without build metadata.
 
 To prepare a release before merging to `main`:
 
-1. Choose the intended version and bump it explicitly, for example with
-   `npm version patch --no-git-tag-version`.
-2. Move the included entries from `CHANGELOG.md`'s `Unreleased` section into a
-   new `## <version> — YYYY-MM-DD` section for that version. Keep `Unreleased`
-   for subsequent changes and any entries not included in the release.
-3. Review the release contents and commit `CHANGELOG.md`, `package.json` and
-   `package-lock.json` together in the same version-bump commit.
+1. Review and commit the intended changes, including their `CHANGELOG.md`
+   `Unreleased` entries, on your release branch.
+2. Run one of:
+
+   ```sh
+   npm run release:patch
+   npm run release:minor
+   npm run release:major
+   ```
+
+3. Review the resulting local `Release <version>` commit before merging.
+
+These commands bump `package.json` and both root version fields in
+`package-lock.json` with npm, move **all** `Unreleased` entries into
+`## <version> — YYYY-MM-DD` using the current UTC date, and retain an empty
+`Unreleased` heading for future notes. They create one commit containing only
+those three files, using your configured Git identity and normal commit hooks.
+Version increments follow npm's patch/minor/major semantics, including promotion
+of an existing prerelease to a stable version. npm version lifecycle scripts are
+disabled.
+
+Preparation requires a clean working tree and index (including untracked files),
+a named branch with an existing commit, no ongoing Git operation, matching
+manifest/lockfile versions, and nonempty `Unreleased` notes followed by the
+current version's dated section. Malformed notes, duplicate target versions and
+existing local target tags are refused before changing files. The commands
+operate locally: they do not fetch, switch branches, tag, publish or push, and
+do not check remote registries.
+
+If npm or a commit hook fails, preparation exits unsuccessfully and may leave
+modified or staged release files. Inspect `git status` and the diff, fix the
+cause, and complete or deliberately undo those changes before retrying; the
+script does not reset or discard work automatically. Test the preparer without
+releasing the checkout with `node --test scripts/prepare-release.test.mjs`;
+its real npm/Git operations run only in isolated temporary repositories.
 
 The workflow never bumps versions, updates the changelog or creates version
 commits; a successful `main` push can publish the checked artifact, subject to

@@ -45,7 +45,10 @@
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
     "test:e2e": "playwright test",
-    "test:release": "node --test scripts/release.test.mjs scripts/package-types.test.mjs"
+    "test:release": "node --test scripts/release.test.mjs scripts/prepare-release.test.mjs scripts/package-types.test.mjs",
+    "release:patch": "node scripts/prepare-release.mjs patch",
+    "release:minor": "node scripts/prepare-release.mjs minor",
+    "release:major": "node scripts/prepare-release.mjs major"
   },
   "dependencies": {
     "xslt-polyfill": "1.0.39"
