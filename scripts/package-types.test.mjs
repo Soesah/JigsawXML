@@ -18,7 +18,7 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
     verifyPackage(manifest, packed);
     assert.equal(existsSync(join(packageDir, 'CHANGELOG.md')), true);
     for (const name of ['jigsaw-xml', 'xml', 'schema', 'stylesheet', 'configuration', 'roles',
-      'editing', 'integration', 'editor-api', 'dita-demo', 'development']) {
+      'editing', 'integration', 'editor-api', 'standards-demos', 'development']) {
       assert.equal(existsSync(join(packageDir, 'docs', `${name}.md`)), true, `missing ${name} guide`);
     }
     writeFileSync(join(dir, 'consumer.ts'), `
@@ -42,9 +42,10 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
       editor.getCurrentXML();
       editor.markSaved(1);
       editor.addEventListener('error', event => { const detail: JigsawErrorDetail = event.detail; console.log(detail.phase); });
-      const config: EditorConfiguration = { nodes: [{ node: 'doc', name: 'Document', attributes: [
-        { attribute: 'id', name: 'ID', values: [{ name: 'One', value: 1 }] }
-      ] }] };
+      const config: EditorConfiguration = {
+        attributes: [{ attribute: 'id', name: 'ID', values: [{ name: 'One', value: 1 }] }],
+        nodes: [{ node: 'doc', name: 'Document', attributes: [{ attribute: 'id', restrictValues: false }] }]
+      };
       editor.config = config;
       const key: TranslationKey = 'save';
       const translations: TranslationCatalog = { 'nl-BE': { messages: { ...englishMessages, [key]: 'Bewaren' } } };
