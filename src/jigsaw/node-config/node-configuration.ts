@@ -29,7 +29,7 @@ export interface NodeConfig extends ValueConfiguration {
 
 export interface AttributeConfig extends ValueConfiguration {
   attribute: string;
-  name: string;
+  name?: string;
   help?: string;
   namespaceURI?: string | null;
   hidden?: boolean;
@@ -75,6 +75,7 @@ export interface TableMapping {
 }
 export interface EditorConfiguration {
   nodes: NodeConfig[];
+  attributes?: AttributeConfig[];
   splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping }>;
   insertPositions?: InsertPositionConfiguration[];
 }
@@ -99,6 +100,7 @@ export function validateConfiguredValue(options: ResolvedValues | undefined, val
 
 export class NodeConfiguration {
   private config: NodeConfig[];
+  private attributes: AttributeConfig[] = [];
   private roles: Partial<Record<EditorRole, ElementMapping>> = {};
   private blockContainers: ElementMapping[] = [];
   private splitItems: SplitItemMapping[] = [];
@@ -114,30 +116,33 @@ export class NodeConfiguration {
       throw new Error('Editor table mappings have been removed; assign table roles on node entries instead.');
     }
     const nodes = object ? object.nodes : config;
-    if (!Array.isArray(nodes) || nodes.some((entry) => !entry || typeof entry !== 'object' ||
-      typeof entry.node !== 'string' || typeof entry.name !== 'string' ||
-      (entry.help !== undefined && typeof entry.help !== 'string') ||
-      (entry.namespaceURI !== undefined && entry.namespaceURI !== null && typeof entry.namespaceURI !== 'string') ||
-      (entry.attributes !== undefined && (!Array.isArray(entry.attributes) || entry.attributes.some((attribute: unknown) => {
+    const invalidAttributes = (attributes: unknown): boolean => !Array.isArray(attributes) ||
+      attributes.some((attribute: unknown) => {
         if (!attribute || typeof attribute !== 'object' || Array.isArray(attribute)) return true;
         const value = attribute as Record<string, unknown>;
         return typeof value.attribute !== 'string' || !value.attribute || value.attribute.includes(':') ||
-          typeof value.name !== 'string' ||
+          (value.name !== undefined && typeof value.name !== 'string') ||
           (value.help !== undefined && typeof value.help !== 'string') ||
           (value.hidden !== undefined && typeof value.hidden !== 'boolean') ||
           (value.readOnly !== undefined && typeof value.readOnly !== 'boolean') ||
           (value.namespaceURI !== undefined && value.namespaceURI !== null && typeof value.namespaceURI !== 'string');
-      }))))) {
+      });
+    if (!Array.isArray(nodes) || nodes.some((entry) => !entry || typeof entry !== 'object' ||
+      typeof entry.node !== 'string' || typeof entry.name !== 'string' ||
+      (entry.help !== undefined && typeof entry.help !== 'string') ||
+      (entry.namespaceURI !== undefined && entry.namespaceURI !== null && typeof entry.namespaceURI !== 'string') ||
+      (entry.attributes !== undefined && invalidAttributes(entry.attributes))) ||
+      (object?.attributes !== undefined && invalidAttributes(object.attributes))) {
       throw new Error('Editor configuration must contain valid node labels, optional help and attribute labels.');
     }
     const policyKeys = new Set<string>();
-    const options = (entry: ValueConfiguration, key: string): ValueConfiguration => {
+    const options = (entry: ValueConfiguration, key: string, partial = false): ValueConfiguration => {
       if (entry.restrictValues !== undefined && typeof entry.restrictValues !== 'boolean') {
         throw new Error('Editor restrictValues must be a boolean.');
       }
       if (entry.values === undefined) {
-        if (entry.restrictValues !== undefined) throw new Error('Editor restrictValues requires values.');
-        return {};
+        if (entry.restrictValues !== undefined && !partial) throw new Error('Editor restrictValues requires values.');
+        return entry.restrictValues === undefined ? {} : { restrictValues: entry.restrictValues };
       }
       if (!Array.isArray(entry.values) || !entry.values.length || entry.values.some(choice =>
         !choice || typeof choice !== 'object' || typeof choice.name !== 'string' || !choice.name.trim() ||
@@ -148,8 +153,15 @@ export class NodeConfiguration {
       if (policyKeys.has(key)) throw new Error('Conflicting editor value configurations for the same expanded name.');
       policyKeys.add(key);
       return { values: entry.values.map(choice => ({ name: choice.name, value: choice.value })),
-        restrictValues: entry.restrictValues ?? true };
+        ...(partial && entry.restrictValues === undefined ? {} : { restrictValues: entry.restrictValues ?? true }) };
     };
+    const attributeKeys = new Set<string>();
+    this.attributes = ((object?.attributes ?? []) as AttributeConfig[]).map(attribute => {
+      const key = JSON.stringify([attribute.namespaceURI || null, attribute.attribute]);
+      if (attributeKeys.has(key)) throw new Error('Duplicate editor global attribute configuration.');
+      attributeKeys.add(key);
+      return { ...attribute, ...options(attribute, `global\0${key}`) };
+    });
     const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles, 'link', 'image', 'blockContainer'];
     this.config = (nodes as NodeConfig[]).map(entry => {
       if (entry.linkAttribute !== undefined && (!Array.isArray(entry.roles) || !entry.roles.includes('link') ||
@@ -206,9 +218,22 @@ export class NodeConfiguration {
       return { ...entry, roles: entry.roles && [...entry.roles], linkAttribute: entry.linkAttribute && { ...entry.linkAttribute },
         imageAttribute: entry.imageAttribute && { ...entry.imageAttribute },
         placeholder, ...options(entry, key), attributes: entry.attributes?.map(attribute => ({
-        ...attribute, ...options(attribute, `${key}\0${attribute.namespaceURI || ''}\0${attribute.attribute}`),
+        ...attribute, ...options(attribute, `${key}\0${attribute.namespaceURI || ''}\0${attribute.attribute}`, true),
       })) };
     });
+    for (const entry of this.config) {
+      for (const attribute of entry.attributes ?? []) {
+        if (attribute.restrictValues === undefined) continue;
+        const namespaces = entry.namespaceURI === undefined
+          ? [null, ...this.config.filter(candidate => candidate.node.split(':').pop() === entry.node.split(':').pop())
+            .map(candidate => candidate.namespaceURI || null)]
+          : [entry.namespaceURI || null];
+        if (namespaces.every(namespace => !this.getAttributeValues(entry.node, namespace,
+          attribute.attribute, attribute.namespaceURI || null))) {
+          throw new Error('Editor restrictValues requires values, either locally or inherited.');
+        }
+      }
+    }
     if (object?.splitItems !== undefined) {
       if (!Array.isArray(object.splitItems)) throw new Error('Editor splitItems must be an array.');
       this.splitItems = object.splitItems.map((entry: unknown) => {
@@ -357,12 +382,12 @@ export class NodeConfiguration {
 
   public getAttributeHelp(nodeName: string, nodeNamespace: string | null,
     name: string, namespaceURI: string | null): string | undefined {
-    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
-      const attribute = entry.attributes?.find(item =>
-        item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.help?.trim());
-      if (attribute) return attribute.help;
-    }
-    return undefined;
+    return this.attributeEntries(nodeName, nodeNamespace).find(item =>
+      item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.help?.trim())?.help;
+  }
+
+  private attributeEntries(nodeName: string, nodeNamespace: string | null): AttributeConfig[] {
+    return [...this.matchingNodes(nodeName, nodeNamespace).flatMap(entry => entry.attributes ?? []), ...this.attributes];
   }
 
   private matchingNodes(nodeName: string, namespaceURI: string | null): NodeConfig[] {
@@ -384,26 +409,22 @@ export class NodeConfiguration {
 
   public getAttributeValues(nodeName: string, nodeNamespace: string | null,
     name: string, namespaceURI: string | null): ResolvedValues | undefined {
-    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
-      const attribute = entry.attributes?.find(item =>
-        item.attribute === name && (item.namespaceURI || null) === namespaceURI && item.values);
-      if (attribute) return this.resolveValues(attribute);
-    }
-    return undefined;
+    const entries = this.attributeEntries(nodeName, nodeNamespace).filter(item =>
+      item.attribute === name && (item.namespaceURI || null) === namespaceURI);
+    return this.resolveValues({ values: entries.find(entry => entry.values !== undefined)?.values,
+      restrictValues: entries.find(entry => entry.restrictValues !== undefined)?.restrictValues });
   }
 
   public getAttributeOrder(nodeName: string, nodeNamespace: string | null,
     name: string, namespaceURI: string | null): number | undefined {
     let order = 0;
     const seen = new Set<string>();
-    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
-      for (const attribute of entry.attributes ?? []) {
-        const key = JSON.stringify([attribute.namespaceURI || null, attribute.attribute]);
-        if (seen.has(key)) continue;
-        if (attribute.attribute === name && (attribute.namespaceURI || null) === namespaceURI) return order;
-        seen.add(key);
-        order++;
-      }
+    for (const attribute of this.attributeEntries(nodeName, nodeNamespace)) {
+      const key = JSON.stringify([attribute.namespaceURI || null, attribute.attribute]);
+      if (seen.has(key)) continue;
+      if (attribute.attribute === name && (attribute.namespaceURI || null) === namespaceURI) return order;
+      seen.add(key);
+      order++;
     }
     return undefined;
   }
@@ -412,12 +433,10 @@ export class NodeConfiguration {
     name: string, namespaceURI: string | null): { hidden: boolean; readOnly: boolean } {
     let hidden: boolean | undefined;
     let readOnly: boolean | undefined;
-    for (const entry of this.matchingNodes(nodeName, nodeNamespace)) {
-      for (const attribute of entry.attributes ?? []) {
-        if (attribute.attribute !== name || (attribute.namespaceURI || null) !== namespaceURI) continue;
-        hidden ??= attribute.hidden;
-        readOnly ??= attribute.readOnly;
-      }
+    for (const attribute of this.attributeEntries(nodeName, nodeNamespace)) {
+      if (attribute.attribute !== name || (attribute.namespaceURI || null) !== namespaceURI) continue;
+      hidden ??= attribute.hidden;
+      readOnly ??= attribute.readOnly;
     }
     return { hidden: hidden ?? false, readOnly: readOnly ?? false };
   }
@@ -448,7 +467,7 @@ export class NodeConfiguration {
       }
     };
     for (const entry of this.config) {
-      if (!entry.values && !entry.attributes?.some(attribute => attribute.values)) continue;
+      if (!entry.values && !entry.attributes?.some(attribute => attribute.values || attribute.restrictValues !== undefined)) continue;
       const elements = schema.elements.filter(element =>
         element.name === entry.node.split(':').pop() &&
         (entry.namespaceURI === undefined || (entry.namespaceURI || null) === element.namespaceURI));
@@ -456,24 +475,39 @@ export class NodeConfiguration {
       for (const element of elements) {
         if (entry.values) validate(entry, element.valueType, element.simpleType, `element '${entry.node}'`);
         for (const attribute of entry.attributes ?? []) {
-          if (!attribute.values) continue;
+          if (!attribute.values && attribute.restrictValues === undefined) continue;
           const definition = element.attributes.find(item =>
             item.name === attribute.attribute && item.namespaceURI === (attribute.namespaceURI || null));
           if (!definition) throw new Error(`Editor values refer to undeclared attribute '${attribute.attribute}'.`);
-          validate(attribute, definition.type, definition.simpleType, `attribute '${attribute.attribute}'`, definition.unsupportedReason);
+          const effective = this.getAttributeValues(element.name, element.namespaceURI,
+            definition.name, definition.namespaceURI);
+          if (!effective) throw new Error('Editor restrictValues requires values, either locally or inherited.');
+          validate(attribute.values ? attribute : effective, definition.type, definition.simpleType,
+            `attribute '${attribute.attribute}'`, definition.unsupportedReason);
         }
       }
+    }
+    for (const global of this.attributes.filter(attribute => attribute.values)) {
+      let declared = false;
+      for (const element of schema.elements) {
+        const definition = element.attributes.find(attribute =>
+          attribute.name === global.attribute && attribute.namespaceURI === (global.namespaceURI || null));
+        if (!definition) continue;
+        declared = true;
+        const effective = this.getAttributeValues(element.name, element.namespaceURI,
+          definition.name, definition.namespaceURI)!;
+        validate(effective, definition.type, definition.simpleType,
+          `attribute '${global.attribute}'`, definition.unsupportedReason);
+      }
+      if (!declared) throw new Error(`Editor values refer to undeclared global attribute '${global.attribute}'.`);
     }
   }
 
   public getAttributePrettyName(nodeName: string, nodeNamespace: string | null, attributeName: string,
     attributeNamespace: string | null, fallback: string): string {
-    for (const candidate of this.matchingNodes(nodeName, nodeNamespace)) {
-      const attribute = candidate.attributes?.find((item) =>
-        item.attribute === attributeName && (item.namespaceURI || null) === attributeNamespace);
-      if (attribute) return attribute.name;
-    }
-    return fallback;
+    return this.attributeEntries(nodeName, nodeNamespace).find(item =>
+      item.attribute === attributeName && (item.namespaceURI || null) === attributeNamespace &&
+      item.name !== undefined)?.name ?? fallback;
   }
 
   public getNodePrettyName(node: string, namespaceURI?: string | null): string {

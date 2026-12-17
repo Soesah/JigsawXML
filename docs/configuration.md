@@ -1,7 +1,7 @@
 # Editor configuration
 
 The optional fourth input accepts either a node-entry array or an object with a
-`nodes` array and optional `splitItems` and `insertPositions`. It supplies editor metadata; it does
+`nodes` array and optional `attributes`, `splitItems` and `insertPositions`. It supplies editor metadata; it does
 not replace or relax the schema. See [semantic roles](roles.md) for mappings.
 
 ## Mapping text-editor controls
@@ -53,6 +53,49 @@ show it without editing or presence controls. Both prevent direct editing and
 leave the XML untouched. These are editor controls, not security or privacy
 boundaries: hidden values remain in XML and may appear in stylesheet output.
 The recipe demo hides `id` and makes `slug` read-only.
+
+### Global attribute defaults
+
+The object form accepts an `attributes` array for defaults shared by all
+elements. Entries use the same fields as a node's attribute configuration:
+
+```json
+{
+  "attributes": [
+    { "attribute": "id", "name": "ID" },
+    { "attribute": "id", "namespaceURI": "http://www.w3.org/XML/1998/namespace", "name": "XML ID" },
+    { "attribute": "lang", "namespaceURI": "http://www.w3.org/XML/1998/namespace", "name": "Language" }
+  ],
+  "nodes": [{
+    "node": "section",
+    "name": "Section",
+    "attributes": [{ "attribute": "id", "name": "Section ID", "readOnly": true }]
+  }]
+}
+```
+
+Resolution is field by field: an exact-namespace node entry takes precedence
+over a node entry with an omitted namespace, then global defaults apply.
+Explicit `false` overrides inherited `hidden`, `readOnly` and `restrictValues`.
+Omitted fields inherit; attribute `name` is optional and ultimately falls back
+to the XML name. Empty help is not shown. Global attribute matching is always
+by exact local name and namespace URI: unqualified `id`, `xml:id` and an `id`
+in another namespace are distinct. Prefix spelling does not select a namespace.
+Duplicate global entries for the same expanded name are rejected.
+
+Local attribute entries come first in panel order, followed by unmatched global
+entries in their declared order. Global entries count as configured attributes
+for visibility, but only where the schema declares that attribute; they neither
+add XML attributes nor make undeclared attributes valid. Visibility, read-only
+behavior and choice restrictions otherwise work just like node-local entries.
+The original node-array form remains supported without global defaults.
+
+Choices and their `restrictValues` flag inherit independently. An element may
+set only `restrictValues: false` to turn inherited choices into suggestions.
+Every effective choice policy must satisfy the applicable XSD declarations,
+including on elements with no node entry. Global choices for undeclared
+attributes fail initialization; metadata-only labels may describe attributes
+that a particular schema does not use.
 
 ### Labeled values and restrictions
 

@@ -12,6 +12,92 @@ const valueSchema = () => new ComplexDocument(parseXMLDocument('<doc/>'), parseX
   </xs:schema>`)).schema;
 
 describe('editor configuration', () => {
+  it('inherits global attribute fields by exact expanded name beneath node-specific settings', () => {
+    const xmlNamespace = 'http://www.w3.org/XML/1998/namespace';
+    const config = new NodeConfiguration({
+      attributes: [
+        { attribute: 'id', name: 'ID', help: 'Stable identifier', hidden: true, readOnly: true },
+        { attribute: 'id', namespaceURI: xmlNamespace, name: 'XML ID' },
+        { attribute: 'lang', namespaceURI: xmlNamespace, name: 'Language' },
+      ],
+      nodes: [
+        { node: 'doc', name: 'Document', attributes: [{ attribute: 'id', name: 'Document ID', hidden: false }] },
+        { node: 'doc', namespaceURI: 'urn:doc', name: 'Scoped', attributes: [
+          { attribute: 'id', readOnly: false }, { attribute: 'other', name: 'Other' },
+        ] },
+      ],
+    });
+    expect(config.getAttributePrettyName('p:doc', 'urn:doc', 'id', null, 'fallback')).toBe('Document ID');
+    expect(config.getAttributeHelp('doc', 'urn:doc', 'id', null)).toBe('Stable identifier');
+    expect(config.getAttributeAccess('doc', 'urn:doc', 'id', null)).toEqual({ hidden: false, readOnly: false });
+    expect(config.getAttributeAccess('doc', null, 'id', null)).toEqual({ hidden: false, readOnly: true });
+    expect(config.getAttributeAccess('unconfigured', null, 'id', null)).toEqual({ hidden: true, readOnly: true });
+    expect(config.getAttributePrettyName('doc', 'urn:doc', 'id', xmlNamespace, 'fallback')).toBe('XML ID');
+    expect(config.getAttributePrettyName('other', null, 'lang', xmlNamespace, 'fallback')).toBe('Language');
+    expect(config.getAttributePrettyName('other', null, 'lang', null, 'fallback')).toBe('fallback');
+    expect(config.getAttributeOrder('doc', 'urn:doc', 'id', null)).toBe(0);
+    expect(config.getAttributeOrder('doc', 'urn:doc', 'id', xmlNamespace)).toBe(2);
+    expect(config.hasNodeConfiguration('unconfigured', null)).toBe(false);
+  });
+
+  it('inherits choices and restriction flags independently without retaining caller-owned arrays', () => {
+    const choices = [{ name: 'One', value: 1 }];
+    const config = new NodeConfiguration({
+      attributes: [{ attribute: 'category', name: 'Category', values: choices }],
+      nodes: [{ node: 'doc', name: 'Document', attributes: [{ attribute: 'category', restrictValues: false }] }],
+    });
+    choices[0].value = 9;
+    expect(config.getAttributeValues('doc', null, 'category', null))
+      .toEqual({ values: [{ name: 'One', value: '1' }], restrictValues: false });
+    expect(config.getAttributeValues('other', null, 'category', null)?.restrictValues).toBe(true);
+    const inheritedSuggestion = new NodeConfiguration({
+      attributes: [{ attribute: 'category', values: [{ name: 'One', value: 1 }], restrictValues: false }],
+      nodes: [{ node: 'doc', name: 'Document', attributes: [
+        { attribute: 'category', values: [{ name: 'Two', value: 2 }] },
+      ] }],
+    });
+    expect(inheritedSuggestion.getAttributeValues('doc', null, 'category', null))
+      .toEqual({ values: [{ name: 'Two', value: '2' }], restrictValues: false });
+    expect(() => config.validateSchema(valueSchema())).not.toThrow();
+    expect(() => new NodeConfiguration({
+      attributes: [{ attribute: 'id', values: [{ name: 'One', value: 'one' }] }],
+      nodes: [{ node: 'doc', name: 'Document', attributes: [{ attribute: 'id', restrictValues: false }] }],
+    }).validateSchema(valueSchema())).toThrow(/undeclared/);
+  });
+
+  it('validates global choices wherever they apply, using effective local overrides', () => {
+    const schema = new ComplexDocument(parseXMLDocument('<doc/>'), parseXMLDocument(
+      `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="doc"><xs:complexType><xs:attribute name="status" type="xs:string"/></xs:complexType></xs:element>
+        <xs:element name="count"><xs:complexType><xs:attribute name="status" type="xs:integer"/></xs:complexType></xs:element>
+      </xs:schema>`)).schema;
+    const attributes = [{ attribute: 'status', values: [{ name: 'Ready', value: 'ready' }] }];
+    expect(() => new NodeConfiguration({ nodes: [], attributes }).validateSchema(schema)).toThrow(/integer/);
+    expect(() => new NodeConfiguration({ attributes, nodes: [{ node: 'count', name: 'Count', attributes: [
+      { attribute: 'status', values: [{ name: 'One', value: 1 }] },
+    ] }] }).validateSchema(schema)).not.toThrow();
+    for (const [attribute, values] of [
+      ['missing', [{ name: 'One', value: 1 }]],
+      ['category', [{ name: 'Large', value: 11 }]],
+      ['category', [{ name: 'One', value: 1 }, { name: 'Same integer', value: '+01' }]],
+    ] as const) {
+      expect(() => new NodeConfiguration({ nodes: [], attributes: [{ attribute, values }] }).validateSchema(valueSchema()))
+        .toThrow();
+    }
+  });
+
+  it.each([
+    { nodes: [], attributes: {} },
+    { nodes: [], attributes: [{ attribute: 'xml:lang', name: 'Language' }] },
+    { nodes: [], attributes: [{ attribute: 'id', name: 7 }] },
+    { nodes: [], attributes: [{ attribute: 'id', hidden: 'yes' }] },
+    { nodes: [], attributes: [{ attribute: 'id' }, { attribute: 'id', namespaceURI: null }] },
+    { nodes: [], attributes: [{ attribute: 'id', restrictValues: true }] },
+    { nodes: [{ node: 'doc', name: 'Document', attributes: [{ attribute: 'id', restrictValues: false }] }] },
+  ])('rejects malformed or incomplete global attribute policies', input => {
+    expect(() => new NodeConfiguration(input)).toThrow(/editor/i);
+  });
+
   it('resolves localized placeholders by expanded name and copies their values', () => {
     const translations = { en: 'General', nl: 'Algemeen', 'nl-BE': 'Specifiek' };
     const config = new NodeConfiguration([

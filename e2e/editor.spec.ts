@@ -2916,7 +2916,7 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
     });
 
-    test('hides or locks configured attributes without changing their XML or stylesheet output', async ({ localPage: page }) => {
+    test('inherits global attribute access with local overrides without changing XML or history', async ({ localPage: page }) => {
       const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
         <xs:element name="root"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
           <xs:attribute name="secret" type="xs:string"/><xs:attribute name="locked" type="xs:string"/>
@@ -2926,11 +2926,16 @@ for (const processor of ['fallback', 'native'] as const) {
         <xsl:template match="root"><div><span class="secret"><xsl:value-of select="@secret"/></span>
           <span class="locked"><xsl:value-of select="@locked"/></span><p><xsl:value-of select="."/></p>
         </div></xsl:template></xsl:stylesheet>`;
-      const config = [{ node: 'root', name: 'Root', attributes: [
-        { attribute: 'secret', name: 'Secret', hidden: true },
-        { attribute: 'locked', name: 'Locked', readOnly: true },
-        { attribute: 'note', name: 'Note' },
-      ] }];
+      const config = {
+        attributes: [
+          { attribute: 'secret', name: 'Secret', hidden: true },
+          { attribute: 'locked', name: 'Locked', readOnly: true },
+          { attribute: 'note', name: 'Note', hidden: true, readOnly: true },
+        ],
+        nodes: [{ node: 'root', name: 'Root', attributes: [
+          { attribute: 'note', hidden: false, readOnly: false },
+        ] }],
+      };
       await mount(page, { schema, stylesheet, config, xml: '<root secret="keep" locked="fixed" note="old">Text</root>' });
       await expect(page.locator('.secret')).toHaveText('keep');
       await expect(page.locator('.locked')).toHaveText('fixed');
