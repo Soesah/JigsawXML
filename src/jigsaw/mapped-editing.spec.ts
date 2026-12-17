@@ -2637,6 +2637,251 @@ describe('shared schema-valid content construction', () => {
 
 });
 
+describe('configured optional split fields', () => {
+  const namespaceURI = 'urn:split';
+  const fields = `<xs:sequence><xs:element ref="t:name"/>
+    <xs:element ref="t:remark" minOccurs="0"/><xs:element ref="t:amount" minOccurs="0"/></xs:sequence>`;
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="${namespaceURI}"
+      targetNamespace="${namespaceURI}" elementFormDefault="qualified">
+    <xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element ref="t:item" maxOccurs="unbounded"/>
+    </xs:sequence></xs:complexType></xs:element>
+    <xs:element name="item"><xs:complexType>${fields}</xs:complexType></xs:element>
+    <xs:element name="name" type="xs:string"/><xs:element name="amount" type="xs:string"/>
+    <xs:element name="remark"><xs:complexType mixed="true"><xs:attribute name="id" type="xs:ID"/></xs:complexType></xs:element>
+  </xs:schema>`;
+  const input = (extra = '') => `<doc xmlns="${namespaceURI}"><item><!--original--><name>Original</name>` +
+    `<remark>AlphaBeta</remark><amount>7</amount></item>${extra}</doc>`;
+  const configuration = (inside = '', remarkTemplate?: string) => ({
+    nodes: [
+      { node: 'item', namespaceURI, name: 'Item', insertTemplate: `<item xmlns="${namespaceURI}">` +
+        `<!--defaults--><name>New name</name>${inside}<amount>Default amount</amount><?keep defaults?></item>` },
+      ...(remarkTemplate ? [{ node: 'remark', namespaceURI, name: 'Remark', insertTemplate: remarkTemplate }] : []),
+    ],
+    splitItems: [{
+      container: { name: 'doc', namespaceURI }, item: { name: 'item', namespaceURI },
+      content: { name: 'remark', namespaceURI },
+    }],
+  });
+  const enter = (editor: JigsawEditor, offset = 5) => {
+    const remark = editor.document.root.firstElementChild.elementChildNodes[1];
+    const element = select(remark, 'AlphaBeta', offset, offset);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
+
+  it.each(['missing', 'item-default', 'field-default'])(
+    'retains namespaces, defaults and split text in schema order for %s content', mode => {
+      const source = input();
+      const mappings = configuration(mode === 'item-default' ? '<remark>Seed</remark>' : '',
+        mode === 'field-default' ? `<remark xmlns="${namespaceURI}">Seed</remark>` : undefined);
+      const editor = makeEditor(source, xsd, mappings);
+      const originalItem = editor.document.root.firstElementChild;
+      const originalName = originalItem.firstElementChild;
+      const originalAmount = originalItem.elementChildNodes[2];
+      const changed = jest.fn();
+      editor.on('changedDocument', changed);
+      enter(editor);
+      const next = editor.document.root.elementChildNodes[1];
+      expect(next.elementChildNodes.map(child => child.schema.name)).toEqual(['name', 'remark', 'amount']);
+      expect(next.elementChildNodes.map(child => child.namespaceURI)).toEqual([namespaceURI, namespaceURI, namespaceURI]);
+      expect(next.elementChildNodes.map(child => editor.textValue(child))).toEqual([
+        'New name', mode === 'missing' ? 'Beta' : 'SeedBeta', 'Default amount',
+      ]);
+      expect(originalItem.firstElementChild).toBe(originalName);
+      expect(originalItem.elementChildNodes[2]).toBe(originalAmount);
+      expect(editor.textValue(originalItem.elementChildNodes[1])).toBe('Alpha');
+      expect(xml(editor)).toContain('<!--original-->');
+      expect(xml(editor)).toContain('<!--defaults-->');
+      expect(xml(editor)).toContain('<?keep defaults?>');
+      expect(changed).toHaveBeenLastCalledWith({
+        name: 'changedDocument', data: { id: next.elementChildNodes[1].uuid, offset: 0 },
+      });
+      validateDocument(editor.document.getXML(), editor.document.schema);
+      const result = xml(editor);
+      editor.undo();
+      expect(xml(editor)).toBe(source);
+      editor.redo();
+      expect(xml(editor)).toBe(result);
+    });
+
+  it.each(['ambiguous-order', 'multiple-targets', 'duplicate-id', 'invalid-value'])(
+    'refuses %s without changing XML, live references or history', failure => {
+      let schema = xsd;
+      let source = input();
+      let mappings = configuration();
+      if (failure === 'ambiguous-order') {
+        schema = schema.replace(fields, `<xs:choice maxOccurs="unbounded">
+          <xs:element ref="t:name"/><xs:element ref="t:remark"/><xs:element ref="t:amount"/>
+        </xs:choice>`).replace('<xs:complexType mixed="true"><xs:attribute name="id" type="xs:ID"/></xs:complexType>',
+          '<xs:simpleType><xs:restriction base="xs:string"/></xs:simpleType>');
+      } else if (failure === 'multiple-targets') {
+        schema = schema.replace('ref="t:remark" minOccurs="0"', 'ref="t:remark" minOccurs="0" maxOccurs="2"');
+        source = source.replace('<remark>AlphaBeta</remark>', '<remark>AlphaBeta</remark><remark>Other</remark>');
+        mappings = configuration('<remark/><remark/>');
+      } else if (failure === 'duplicate-id') {
+        source = input('<item><name>Other</name><remark id="reserved"/></item>');
+        mappings = configuration('', `<remark xmlns="${namespaceURI}" id="reserved"/>`);
+      } else {
+        schema = schema.replace('<xs:complexType mixed="true"><xs:attribute name="id" type="xs:ID"/></xs:complexType>',
+          '<xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction></xs:simpleType>');
+      }
+      const editor = makeEditor(source, schema, mappings);
+      const originalItem = editor.document.root.firstElementChild;
+      const originalChildren = [...originalItem.childNodes];
+      const error = jest.fn();
+      editor.on('editError', error);
+      enter(editor, failure === 'invalid-value' ? 0 : 5);
+      expect(xml(editor)).toBe(source);
+      expect(editor.document.root.firstElementChild).toBe(originalItem);
+      expect(originalItem.childNodes).toEqual(originalChildren);
+      for (const child of originalChildren) expect(child.parentNode).toBe(originalItem);
+      expect(editor.canUndo).toBe(false);
+      expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.stringContaining('not allowed') }));
+    });
+
+  const parentSchema = xsd.replace(fields, `<xs:sequence><xs:element ref="t:name"/>
+    <xs:element ref="t:amount" minOccurs="0"/><xs:element ref="t:remark" minOccurs="0"/></xs:sequence>`);
+  const parentInput = (text = 'AlphaBeta', attributes = '', emptySiblings = false) =>
+    `<doc xmlns="${namespaceURI}"><item><name>${emptySiblings ? '' : 'Original'}</name>` +
+    `<amount>${emptySiblings ? '' : '7'}</amount><remark${attributes}>${text}</remark></item></doc>`;
+  const parentConfiguration = () => ({
+    ...configuration(),
+    splitItems: [{
+      container: { name: 'doc', namespaceURI }, item: { name: 'item', namespaceURI },
+      content: { name: 'name', namespaceURI },
+    }],
+  });
+  const parentEnter = (editor: JigsawEditor, offset: number) => {
+    const remark = editor.document.root.firstElementChild.elementChildNodes[2];
+    const element = select(remark, editor.textValue(remark), offset, offset);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
+
+  it.each([
+    { offset: 0 }, { offset: 5 }, { offset: 9 }, { offset: 0, emptySiblings: true },
+    { offset: 0, identity: true }, { offset: 9, identity: true }, { offset: 0, empty: true },
+    { offset: 5, role: true },
+  ])('splits the qualified parent without a field mapping: %j', options => {
+    const source = parentInput(options.empty ? '' : 'AlphaBeta', options.identity ? ' id="kept"' : '', options.emptySiblings);
+    const mappings = parentConfiguration();
+    if (options.role) {
+      mappings.splitItems = [];
+      Object.assign(mappings.nodes[0], { roles: ['listItem'] });
+    }
+    const editor = makeEditor(source, parentSchema, mappings);
+    const before = xml(editor);
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    parentEnter(editor, options.offset);
+    const [first, next] = editor.document.root.elementChildNodes;
+    expect(editor.document.root.elementChildNodes).toHaveLength(2);
+    expect(first.elementChildNodes.slice(0, 2).map(child => editor.textValue(child))).toEqual(
+      options.emptySiblings ? ['', ''] : ['Original', '7']);
+    const continuation = !options.empty && options.offset < 9;
+    expect(first.elementChildNodes.map(child => child.schema.name)).toEqual(
+      options.offset === 0 && !options.empty ? ['name', 'amount'] : ['name', 'amount', 'remark']);
+    const firstRemark = first.elementChildNodes.find(child => child.schema.name === 'remark');
+    if (firstRemark) expect(editor.textValue(firstRemark)).toBe(options.empty ? '' : 'AlphaBeta'.slice(0, options.offset));
+    expect(next.elementChildNodes.map(child => child.schema.name)).toEqual(
+      continuation ? ['name', 'amount', 'remark'] : ['name', 'amount']);
+    expect(next.elementChildNodes.slice(0, 2).map(child => editor.textValue(child))).toEqual(['New name', 'Default amount']);
+    if (continuation) expect(editor.textValue(next.elementChildNodes[2])).toBe('AlphaBeta'.slice(options.offset));
+    const focus = continuation ? next.elementChildNodes[2] : next.firstElementChild;
+    expect(changed).toHaveBeenLastCalledWith({
+      name: 'changedDocument', data: { id: focus.uuid, offset: 0 },
+    });
+    if (options.identity) expect(xml(editor).match(/id="kept"/g)).toHaveLength(1);
+    expect(xml(editor)).toContain('<!--defaults-->');
+    expect(xml(editor)).toContain('<?keep defaults?>');
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    const result = xml(editor);
+    editor.undo();
+    expect(xml(editor)).toBe(before);
+    editor.redo();
+    expect(xml(editor)).toBe(result);
+  });
+
+  it.each(['unqualified-parent', 'wrong-namespace', 'attributed-middle', 'metadata', 'invalid-value'])(
+    'refuses unsafe parent fallback for %s without changing XML or history', failure => {
+      let source = parentInput('AlphaBeta', failure === 'attributed-middle' ? ' id="kept"' : '');
+      let schema = parentSchema;
+      const mappings = parentConfiguration();
+      if (failure === 'unqualified-parent') mappings.splitItems = [];
+      if (failure === 'wrong-namespace') mappings.splitItems[0].item.namespaceURI = 'urn:other';
+      if (failure === 'metadata') source = source.replace('<amount>7</amount>', '<amount>7</amount><!--keep-->');
+      if (failure === 'invalid-value') schema = schema.replace(
+        '<xs:complexType mixed="true"><xs:attribute name="id" type="xs:ID"/></xs:complexType>',
+        '<xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="6"/></xs:restriction></xs:simpleType>');
+      const editor = makeEditor(source, schema, mappings);
+      const error = jest.fn();
+      editor.on('editError', error);
+      parentEnter(editor, 5);
+      expect(xml(editor)).toBe(source);
+      expect(editor.canUndo).toBe(false);
+      expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.stringContaining('not allowed') }));
+    });
+
+  it.each([false, true])('preserves following siblings without overwriting protected defaults: %s', protectedDefault => {
+    const source = input().replace('<!--original-->', '');
+    const mappings = parentConfiguration();
+    if (!protectedDefault) mappings.nodes[0].insertTemplate =
+      mappings.nodes[0].insertTemplate!.replace('Default amount', '');
+    const editor = makeEditor(source, xsd, mappings);
+    const error = jest.fn();
+    editor.on('editError', error);
+    enter(editor);
+    if (protectedDefault) {
+      expect(xml(editor)).toBe(source);
+      expect(editor.canUndo).toBe(false);
+      expect(error).toHaveBeenCalled();
+      return;
+    }
+    const [first, next] = editor.document.root.elementChildNodes;
+    expect(first.elementChildNodes.map(child => editor.textValue(child))).toEqual(['Original', 'Alpha']);
+    expect(next.elementChildNodes.map(child => child.schema.name)).toEqual(['name', 'remark', 'amount']);
+    expect(next.elementChildNodes.map(child => editor.textValue(child))).toEqual(['New name', 'Beta', '7']);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    expect(error).not.toHaveBeenCalled();
+    const result = xml(editor);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(result);
+  });
+
+  it('does not replace a refused explicit split with a different parent-role split', () => {
+    const schema = xsd.replace('ref="t:remark" minOccurs="0"', 'ref="t:remark" minOccurs="0" maxOccurs="2"');
+    const source = input().replace('<!--original-->', '')
+      .replace('<remark>AlphaBeta</remark>', '<remark>AlphaBeta</remark><remark>Other</remark>');
+    const mappings = configuration('<remark/><remark/>');
+    Object.assign(mappings.nodes[0], { roles: ['listItem'] });
+    mappings.nodes[0].insertTemplate = mappings.nodes[0].insertTemplate!.replace('Default amount', '')
+      .replace('<!--defaults-->', '').replace('<?keep defaults?>', '');
+    const editor = makeEditor(source, schema, mappings);
+    const item = editor.document.root.firstElementChild;
+    const remark = item.elementChildNodes[1];
+    const element = select(remark, 'AlphaBeta', 5, 5);
+    const parent = document.createElement('div');
+    parent.setAttribute('data-editor-node-id', item.uuid);
+    parent.append(document.createTextNode('Original'), element, document.createTextNode('Other7'));
+    document.body.append(parent);
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 5);
+    range.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    const error = jest.fn();
+    editor.on('editError', error);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(xml(editor)).toBe(source);
+    expect(editor.canUndo).toBe(false);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.stringContaining('not allowed') }));
+  });
+});
+
 describe('Enter in paragraph-containing listItem roles', () => {
   const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
     <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">

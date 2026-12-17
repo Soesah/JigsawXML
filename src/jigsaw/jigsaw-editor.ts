@@ -345,7 +345,17 @@ export class JigsawEditor extends EventEmitter {
           return;
         }
         if (this.splitTextNode(candidate, offset, prefix.toString().length) || this.hookFailure) return;
-        if (target === el && (this.splitConfiguredItem(candidate, offset, prefix.toString().length) || this.hookFailure)) return;
+        if (target === el) {
+          if (this.splitConfiguredItem(candidate, offset, prefix.toString().length) || this.hookFailure) return;
+          const item = candidate.parentNode;
+          const container = item?.parentNode;
+          if (item && container && this.nodeConfig?.canSplitItem(
+            { name: container.schema.name, namespaceURI: container.namespaceURI },
+            { name: item.schema.name, namespaceURI: item.namespaceURI },
+            { name: candidate.schema.name, namespaceURI: candidate.namespaceURI })) break;
+          if (item && this.matchesRenderedModel(candidate, target) &&
+              (this.splitTextNode(item, offset, prefix.toString().length, candidate) || this.hookFailure)) return;
+        }
       } else {
         const previous = key === KeyUtil.BackspaceKey;
         if (offset !== (previous ? 0 : this.textValue(candidate).length)) return;
@@ -1995,16 +2005,17 @@ export class JigsawEditor extends EventEmitter {
         deferChildren);
   }
 
-  private constructChildren(node: ComplexNode, children: ComplexNodes[], defaults = false) {
+  private constructChildren(node: ComplexNode, children: ComplexNodes[], defaults: boolean | 'template' | 'insert' = false) {
     const preferred = this.nodeConfig?.getDefaultChild(
       { name: node.schema.name, namespaceURI: node.namespaceURI },
       this.document.schema.childElements(node.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI })));
     const create = (name: string, namespaceURI: string | null) => this.createInsertionNode(node, name, namespaceURI);
-    if (defaults && !this.templateElement(node.schema)) {
+    if (defaults === true && !this.templateElement(node.schema)) {
       const completed = completeChildren(node, children, create, preferred);
       if ('children' in completed) return completed;
     }
-    return (defaults ? supplyChildren : completeChildren)(node, children, create, preferred);
+    return defaults ? supplyChildren(node, children, create, preferred, defaults === 'insert')
+      : completeChildren(node, children, create, preferred);
   }
 
   private createSplitNode(source: ComplexNode, parent: ComplexNode): ComplexNode | null {
@@ -3325,13 +3336,15 @@ export class JigsawEditor extends EventEmitter {
     this.restore(next);
   }
 
-  private splitChildren(node: ComplexNode, offset: number): [ComplexNodes[], ComplexNodes[]] | null {
-    if (node.hasXMLMetadata) return null;
+  private splitChildren(node: ComplexNode, offset: number, within?: ComplexNode): [ComplexNodes[], ComplexNodes[]] | null {
+    if (node.hasXMLMetadata || (within && within.parentNode !== node)) return null;
     const left: ComplexNodes[] = [];
     const right: ComplexNodes[] = [];
     let remaining = offset;
     for (const child of node.childNodes) {
       if (!isText(child) && !isElement(child)) return null;
+      // Anchor structural boundaries in XML, not reordered rendered text or adjacent empty fields.
+      if (within) remaining = child === within ? offset : child.index < within.index ? Infinity : -Infinity;
       const length = isText(child) ? child.value.length : this.textValue(child).length;
       if (isText(child)) {
         const split = Math.max(0, Math.min(remaining, length));
@@ -3339,7 +3352,7 @@ export class JigsawEditor extends EventEmitter {
             /[\uDC00-\uDFFF]/.test(child.value[split])) return null;
         if (split) left.push(new ComplexText(child.value.slice(0, split), node, 0));
         if (split < length) right.push(new ComplexText(child.value.slice(split), node, 0));
-      } else if (remaining <= 0) {
+      } else if (remaining <= 0 && !(child === within && remaining === length)) {
         right.push(this.cloneNode(child, node));
       } else if (remaining >= length) {
         left.push(this.cloneNode(child, node));
@@ -3362,19 +3375,26 @@ export class JigsawEditor extends EventEmitter {
     return [left, right];
   }
 
-  private splitTextNode(node: ComplexNode, start: number, end: number): boolean {
+  private splitTextNode(node: ComplexNode, start: number, end: number, content?: ComplexNode): boolean {
     const parent = node.parentNode;
     if (!parent || (parent.mixed && !this.isBlockContainer(parent)) ||
         this.nodeConfig?.isBlockContainer(node.schema.name, node.namespaceURI) ||
         node.hasAttributes || this.isTableStructure(node)) return false;
     const isListItem = this.matchesRole(node, 'listItem');
     const isListParagraph = this.matchesRole(node, 'paragraph') && this.matchesRole(parent, 'listItem');
-    if (!node.mixed && !isListItem && !isListParagraph) return false;
-    const tail = this.splitChildren(node, end);
+    const containerMapping = { name: parent.schema.name, namespaceURI: parent.namespaceURI };
+    const itemMapping = { name: node.schema.name, namespaceURI: node.namespaceURI };
+    const parentSplit = !!content && content.parentNode === node &&
+      (isListItem || this.nodeConfig?.canSplitItem(containerMapping, itemMapping)) &&
+      !this.nodeConfig?.canSplitItem(containerMapping, itemMapping,
+        { name: content.schema.name, namespaceURI: content.namespaceURI });
+    if ((content && !parentSplit) || (!node.mixed && !isListItem && !isListParagraph && !parentSplit)) return false;
+    const tail = this.splitChildren(node, end, content);
     if (!tail) return false;
     const prefix = new ComplexNode(node.name, null, node.schema, 0, node.namespaceURI);
     prefix.setChildNodes(tail[0]);
-    const head = this.splitChildren(prefix, start);
+    const prefixContent = content && prefix.elementChildNodes.find(child => child.uuid === content.uuid);
+    const head = content && !prefixContent ? [prefix.childNodes, []] : this.splitChildren(prefix, start, prefixContent);
     if (!head) return false;
     const first = this.constructChildren(node, head[0]);
     const next = this.createSplitNode(node, parent);
@@ -3407,7 +3427,9 @@ export class JigsawEditor extends EventEmitter {
     const focusTarget = (current: ComplexNode): ComplexNode | undefined =>
       current.mixed || current.schema.valueType === SchemaType.String
         ? current : current.elementChildNodes.map(focusTarget).find((child) => child !== undefined);
-    this.emit('changedDocument', { id: (focusTarget(next) ?? next).uuid, offset: 0 });
+    const continuation = content && end < this.textValue(content).length && tail[1][0];
+    const focus = continuation && isElement(continuation) ? next.getComplexNode(continuation.uuid) : next;
+    this.emit('changedDocument', { id: (focusTarget(focus ?? next) ?? next).uuid, offset: 0 });
     return true;
   }
 
@@ -3431,16 +3453,22 @@ export class JigsawEditor extends EventEmitter {
     if ('error' in first || !next) return false;
     const matches = next.elementChildNodes.filter(child => child.schema.name === content.schema.name &&
       child.namespaceURI === content.namespaceURI);
-    if (matches.length !== 1) return false;
-    const nextContent = matches[0];
+    if (matches.length > 1) return false;
+    const nextContent = matches[0] ?? this.createSplitNode(content, next);
+    if (!nextContent) return false;
     if (!this.templateElement(item.schema) && !this.templateElement(content.schema)) {
       nextContent.name = content.name;
       nextContent.setAttributes(content.attributes.map(attribute =>
         new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
     }
-    const second = this.constructChildren(nextContent, tail[1], true);
+    const second = this.constructChildren(nextContent, tail[1], this.templateElement(item.schema) ? 'template' : true);
     if ('error' in second) return false;
     nextContent.setChildNodes(second.children);
+    if (!matches.length) {
+      const completed = this.constructChildren(next, [nextContent], 'insert');
+      if ('error' in completed) return false;
+      next.setChildNodes(completed.children);
+    }
     if (this.valueTreeError(content, first.children) || this.valueTreeError(next)) return false;
     if (!nextContent.acceptsChildren(nextContent.childNodes) || !next.acceptsChildren(next.childNodes)) return false;
     const children = [...container.childNodes];
@@ -3463,7 +3491,7 @@ export class JigsawEditor extends EventEmitter {
     content.setChildNodes(first.children);
     container.setChildNodes(children);
     this.applyChangeHooks(derived);
-    this.emit('changedDocument', { id: (firstEditableTemplateNode(next) ?? nextContent).uuid, offset: 0 });
+    this.emit('changedDocument', { id: (firstEditableTemplateNode(nextContent) ?? nextContent).uuid, offset: 0 });
     return true;
   }
 

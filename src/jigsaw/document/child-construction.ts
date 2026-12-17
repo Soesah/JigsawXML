@@ -76,7 +76,7 @@ export function completeChildren(node: ComplexNode, children: ComplexNodes[], cr
 
 /** Fill fresh structural placeholders, retaining configured nonempty defaults and their identity. */
 export function supplyChildren(node: ComplexNode, supplied: ComplexNodes[], create: Factory,
-  preferred?: ElementMapping): ChildrenResult {
+  preferred?: ElementMapping, requireUniqueOrder = false): ChildrenResult {
   if (!supplied.length) return completeChildren(node, node.childNodes, create, preferred);
   const empty = (child: ComplexNode): boolean => !child.hasAttributes && !child.hasXMLMetadata &&
     child.childNodes.every(part => isText(part) ? part.value === '' : isElement(part) && empty(part));
@@ -94,7 +94,7 @@ export function supplyChildren(node: ComplexNode, supplied: ComplexNodes[], crea
   const initial = [...remaining];
   initial.splice(insertion ?? remaining.length, 0, ...supplied);
   const result = completeChildren(node, initial, create, preferred);
-  if ('children' in result || node.mixed || node.schema.simpleType) return result;
+  if ((!requireUniqueOrder && ('children' in result || node.mixed)) || node.schema.simpleType) return result;
   if (remaining.length + supplied.length > 1000) return { error: 'The construction has too many children.' };
   const identities = new Map([...remaining, ...supplied].map((child, index) => [child, index]));
   const matches = new Map<string, ComplexNodes[]>();

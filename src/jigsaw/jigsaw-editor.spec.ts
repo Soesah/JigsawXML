@@ -997,12 +997,21 @@ describe('Jigsaw editor regressions', () => {
   });
 
   it.each([
-    [0, '', 'Tomatoes'],
-    [3, 'Tom', 'atoes'],
-    [8, 'Tomatoes', ''],
-  ])('splits a recipe ingredient name at offset %i while retaining its amount', (offset, before, after) => {
+    ['name', 'Tomatoes', 0, '', 'Tomatoes'],
+    ['name', 'Tomatoes', 3, 'Tom', 'atoes'],
+    ['name', 'Tomatoes', 8, 'Tomatoes', ''],
+    ['amount', '1 kg', 0, '', '1 kg'],
+    ['amount', '1 kg', 2, '1 ', 'kg'],
+    ['amount', '1 kg', 4, '1 kg', ''],
+    ['remark', 'ripe', 0, '', 'ripe'],
+    ['remark', 'ripe', 2, 'ri', 'pe'],
+    ['remark', 'ripe', 4, 'ripe', ''],
+  ] as const)('splits a recipe ingredient %s (%s) at offset %i', (field, text, offset, before, after) => {
     const schema = readFileSync(join(process.cwd(), 'demo/recipe/recipe.xsd'), 'utf8');
     const config = JSON.parse(readFileSync(join(process.cwd(), 'demo/recipe/config.json'), 'utf8'));
+    config.splitItems = ['name', 'amount', 'remark'].map(name => ({
+      container: { name: 'ingredients' }, item: { name: 'ingredient' }, content: { name },
+    }));
     const xml = '<recipe id="1" slug="soup" servings="4" preparation_time="30" category_id="1" xml:lang="en">' +
       '<title>Soup</title><ingredients><ingredient><name>Tomatoes</name><amount>1 kg</amount>' +
       '<remark>ripe</remark></ingredient><ingredient><name>Onion</name></ingredient></ingredients></recipe>';
@@ -1011,12 +1020,12 @@ describe('Jigsaw editor regressions', () => {
     Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration(config) });
     const ingredients = doc.root.elementChildNodes.find((child) => child.name === 'ingredients')!;
     const item = ingredients.firstElementChild;
-    const name = item.firstElementChild;
+    const current = item.elementChildNodes.find(child => child.name === field)!;
     const container = document.createElement('li');
     container.setAttribute('data-editor-node-id', item.uuid);
-    container.innerHTML = `<span>1 kg</span><span data-editor-node-id="${name.uuid}">Tomatoes</span><span>ripe</span>`;
+    container.innerHTML = `<span data-editor-node-id="${current.uuid}">${text}</span>`;
     document.body.appendChild(container);
-    const element = container.querySelectorAll('span')[1];
+    const element = container.querySelector('span')!;
     const range = document.createRange();
     range.setStart(element.firstChild!, offset);
     range.collapse(true);
@@ -1029,17 +1038,23 @@ describe('Jigsaw editor regressions', () => {
     element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     expect(ingredients.elementChildNodes).toHaveLength(3);
     const [first, second, third] = ingredients.elementChildNodes;
-    expect(first.firstElementChild.childNodes.map((child) => child instanceof ComplexText ? child.value : '').join('')).toBe(before);
+    expect(editor.textValue(first.elementChildNodes.find(child => child.name === field)!)).toBe(before);
     expect(first.elementChildNodes.map((child) => child.name)).toEqual(['name', 'amount', 'remark']);
-    expect(first.elementChildNodes[1].firstChild).toEqual(expect.objectContaining({ value: '1 kg' }));
-    expect(second.firstElementChild.childNodes.map((child) => child instanceof ComplexText ? child.value : '').join('')).toBe(after);
-    expect(second.elementChildNodes.map((child) => child.name)).toEqual(['name', 'amount']);
+    if (field !== 'amount') expect(first.elementChildNodes[1].firstChild).toEqual(expect.objectContaining({ value: '1 kg' }));
+    const nextField = second.elementChildNodes.find(child => child.name === field)!;
+    expect(editor.textValue(nextField)).toBe(after);
+    expect(second.elementChildNodes.map((child) => child.name)).toEqual(
+      field === 'remark' ? ['name', 'amount', 'remark'] : ['name', 'amount']);
+    for (const child of second.elementChildNodes.filter(child => child.name !== field)) {
+      expect(editor.textValue(child)).toBe('');
+    }
     expect(third.firstElementChild.firstChild).toEqual(expect.objectContaining({ value: 'Onion' }));
-    expect(changed).toHaveBeenCalledWith({ name: 'changedDocument', data: { id: second.firstElementChild.uuid, offset: 0 } });
+    expect(changed).toHaveBeenCalledWith({ name: 'changedDocument', data: { id: nextField.uuid, offset: 0 } });
+    const result = new XMLSerializer().serializeToString(editor.document.getXML());
     editor.undo();
     expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(xml);
     editor.redo();
-    expect(editor.document.root.elementChildNodes.find((child) => child.name === 'ingredients')?.elementChildNodes).toHaveLength(3);
+    expect(new XMLSerializer().serializeToString(editor.document.getXML())).toBe(result);
     container.remove();
   });
 

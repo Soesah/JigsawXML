@@ -467,11 +467,11 @@ export class NodeConfiguration {
     return placeholder[canonical] ?? placeholder[new Intl.Locale(canonical).language] ?? placeholder.en;
   }
 
-  public canSplitItem(container: ElementMapping, item: ElementMapping, content: ElementMapping): boolean {
+  public canSplitItem(container: ElementMapping, item: ElementMapping, content?: ElementMapping): boolean {
     const matches = (left: ElementMapping, right: ElementMapping) =>
       left.name === right.name && left.namespaceURI === right.namespaceURI;
     return this.splitItems.some((mapping) => matches(mapping.container, container) &&
-      matches(mapping.item, item) && matches(mapping.content, content));
+      matches(mapping.item, item) && (!content || matches(mapping.content, content)));
   }
 
   public getNodeHelp(): NodeConfig[] {

@@ -405,6 +405,8 @@ describe('editor configuration', () => {
     }] });
     const container = { name: 'list', namespaceURI: 'urn:list' };
     const item = { name: 'item', namespaceURI: 'urn:list' };
+    expect(config.canSplitItem(container, item)).toBe(true);
+    expect(config.canSplitItem(container, { name: 'item', namespaceURI: null })).toBe(false);
     expect(config.canSplitItem(container, item, { name: 'name', namespaceURI: null })).toBe(true);
     expect(config.canSplitItem(container, item, { name: 'name', namespaceURI: 'urn:list' })).toBe(false);
   });

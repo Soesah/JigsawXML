@@ -181,10 +181,13 @@ Templates apply to newly created elements, including required descendants and
 configured `splitItems` and elements constructed from rich clipboard HTML.
 They do not rewrite existing, moved or wrapped XML. Plain-text paste retains the
 normal text-editing path.
-For a split item, the template must have exactly one matching direct content
-child; split text is appended to that child's defaults. If it cannot be
-combined safely, the split is refused. Insertion and its defaults are one
-undoable change. Focus moves to the first text-editable template element.
+For a split item, split text is appended to the matching direct content child's
+defaults. An omitted content child is constructed with its own defaults and
+inserted only when its placement among the item's defaults is uniquely
+schema-valid. Multiple matching children or unsafe combinations refuse the
+split without changing XML. Insertion and its defaults are one undoable change.
+Ordinary insertion focuses the first text-editable template element; splitting
+focuses the corresponding content field in the new item.
 The demo creates an empty `amount` alongside `name` for new ingredients.
 
 Supplied content fills matching empty structural placeholders. Nonempty defaults,
@@ -291,4 +294,27 @@ Enter in the mapped child splits it into a new sibling item if both items meet
 the schema. Other children remain on the original item; required siblings on the
 new item use normal construction defaults and templates. Items or content with
 non-namespace attributes, ambiguous completions or unavailable required values
-cannot be split this way.
+cannot be split this way. An optional split field need not appear in the item's
+insertion template: it is added to the new item in a uniquely schema-valid
+position when needed, without changing ordinary insertion.
+
+An item identified by any `splitItems` entry is also eligible for parent-aware
+Enter from an otherwise unsplittable, unmapped direct child. The `listItem`
+semantic role provides the same eligibility without a `splitItems` entry.
+This does not make arbitrary schema elements splittable. A matching explicit
+content mapping retains its field-specific behavior; a refused explicit split
+does not fall back to a different split of that item.
+
+Parent-aware splitting uses XML child boundaries, independent of stylesheet
+display order. In the middle, it preserves the leading child content on the
+original item and supplies the trailing content and following siblings to a
+new item. At the child's start the intact child can move to the new item; at its
+end the original retains it and the new item uses normal defaults plus any
+following siblings, without forcing an optional empty child. Empty children use
+the end-boundary behavior. Required children are completed on both sides.
+Focus follows trailing child content when present, otherwise the new item's
+first editable default. Intact attributed children can move at boundaries;
+splitting through attributed content, protected metadata, conflicting defaults
+or invalid/ambiguous schema structures is refused. No text or attributes are
+silently discarded or identity attributes duplicated. Accepted splits and
+their defaults remain one undoable change.

@@ -5,6 +5,9 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Fix configured item splits from optional fields omitted by insertion templates, preserving schema order and template defaults and keeping the caret in the split field.
+- Let eligible structured items split from unmapped child fields using XML boundaries, preserving trailing content and attributes safely and using normal defaults at the end without creating optional empty fields.
+
 ## 1.2.0 — 2026-12-17
 
 - Share schema-valid required-child construction across insertion templates, text/item splits, compatible merges and rich paste, preserving protected defaults and metadata and checking the staged document before committing.

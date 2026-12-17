@@ -780,6 +780,67 @@ for (const processor of ['fallback', 'native'] as const) {
       expect(await page.evaluate(() => window.harness.errors.filter(error => error.phase !== 'edit'))).toEqual([]);
     });
 
+    for (const { field, parentSplit } of [
+      { field: 'name', parentSplit: false }, { field: 'amount', parentSplit: false },
+      { field: 'remark', parentSplit: false }, { field: 'remark', parentSplit: true },
+    ] as const) {
+      test(`splits ingredient ${parentSplit ? 'parent from unmapped ' : ''}${field} with correct focus and exact history`, async ({ localPage: page }) => {
+        const config = await page.evaluate(async parentSplit => {
+          const response = await fetch('/recipe/config.json');
+          if (!response.ok) throw new Error('Recipe configuration could not be loaded');
+          const value = await response.json();
+          value.splitItems = (parentSplit ? ['name', 'amount'] : ['name', 'amount', 'remark']).map(name => ({
+            container: { name: 'ingredients' }, item: { name: 'ingredient' }, content: { name },
+          }));
+          return value;
+        }, parentSplit);
+        const values = { name: 'Name', amount: '1 kg', remark: 'Note' };
+        const item = (fields: { name: string; amount: string; remark?: string }): string =>
+          `<ingredient>${(['name', 'amount', 'remark'] as const)
+            .filter(name => fields[name] !== undefined)
+            .map(name => `<${name}>${fields[name]}</${name}>`).join('')}</ingredient>`;
+        const originalItem = item(values);
+        const xml = recipe('Alpha').replace('</recipe>', `<ingredients>${originalItem}</ingredients></recipe>`);
+        for (const offset of [0, 2, 4]) {
+          await mount(page, { xml, config });
+          const before = await save(page);
+          await selectText(page.locator(`.ingredient .${field}`), offset, offset);
+          await page.keyboard.press('Enter');
+          await expect(page.locator('.ingredient')).toHaveCount(2);
+          const continuation = !parentSplit || offset < values[field].length;
+          const next = page.locator('.ingredient').nth(1).locator(`.${continuation ? field : 'name'}`);
+          if (!continuation) await expect(page.locator('.ingredient').nth(1).locator('.remark')).toHaveCount(0);
+          await expect(next).toHaveText(values[field].slice(offset));
+          expect(await next.evaluate(element => {
+            const selection = document.getSelection()!;
+            return { within: element.contains(selection.anchorNode), offset: selection.anchorOffset };
+          })).toEqual({ within: true, offset: 0 });
+          const firstFields: { name: string; amount: string; remark?: string } =
+            { ...values, [field]: values[field].slice(0, offset) };
+          if (parentSplit && offset === 0) delete firstFields.remark;
+          const nextFields: { name: string; amount: string; remark?: string } = { name: '', amount: '' };
+          if (continuation) nextFields[field] = values[field].slice(offset);
+          const expected = xml.replace(originalItem, item(firstFields) + item(nextFields));
+          const normalized = await page.evaluate(value => new XMLSerializer().serializeToString(
+            new DOMParser().parseFromString(value, 'application/xml')), expected);
+          const split = await save(page);
+          expect(split).toBe(normalized);
+          await page.keyboard.type('!');
+          await expect(next).toHaveText(`!${values[field].slice(offset)}`);
+          const typed = await save(page);
+          await page.keyboard.press('ControlOrMeta+Z');
+          expect(await save(page)).toBe(split);
+          await page.keyboard.press('ControlOrMeta+Z');
+          expect(await save(page)).toBe(before);
+          await page.keyboard.press('ControlOrMeta+Shift+Z');
+          expect(await save(page)).toBe(split);
+          await page.keyboard.press('ControlOrMeta+Shift+Z');
+          expect(await save(page)).toBe(typed);
+          expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+        }
+      });
+    }
+
     test('inserts and splits ingredients using the configured template with atomic history', async ({ localPage: page }) => {
       await mount(page);
       const ingredients = page.locator('.jigsaw-content li.ingredient');
