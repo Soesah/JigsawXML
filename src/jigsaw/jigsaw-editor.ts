@@ -294,9 +294,17 @@ export class JigsawEditor extends EventEmitter {
       }
       const itemMapping = this.nodeConfig?.getMapping('listItem');
       const list = node.parentNode;
+      if (selection.isCollapsed && this.matchesRole(node, 'paragraph') && list &&
+          this.matchesRole(list, 'listItem') && list.elementChildNodes.at(-1) === node &&
+          this.textValue(node) === '') {
+        if (this.matchesRenderedModel(node, el) && this.advanceEmptyListParagraph(node)) return;
+        if (!this.hookFailure) this.emit('editError',
+          'This empty list paragraph cannot advance or exit the list without losing content or violating the schema.');
+        return;
+      }
       if (selection.isCollapsed && itemMapping && this.nodeConfig.getMapping('paragraph') &&
           node.schema.name === itemMapping.name &&
-          node.namespaceURI === itemMapping.namespaceURI && list && this.enclosingList(node) === list &&
+          node.namespaceURI === itemMapping.namespaceURI && list &&
           list.elementChildNodes.at(-1) === node &&
           node.childNodes.every(child => isText(child) && child.value === '')) {
         if (this.matchesRenderedModel(node, el) && this.exitEmptyListItem(node)) return;
@@ -2335,21 +2343,77 @@ export class JigsawEditor extends EventEmitter {
     return true;
   }
 
-  private exitEmptyListItem(item: ComplexNode): boolean {
+  private advanceEmptyListParagraph(content: ComplexNode): boolean {
+    const item = content.parentNode;
+    const list = item?.parentNode;
+    if (!item || !list || this.composing || this.runningHooks || content.hasAttributes ||
+        content.hasXMLMetadata || this.isTableStructure(item) || this.isTableStructure(content) ||
+        !content.childNodes.every(child => isText(child) && child.value === '')) return false;
+    const remaining = item.childNodes.filter(child => child !== content);
+    if (this.sectionBoundarySafe(remaining, item)) return this.exitEmptyListItem(item, content);
+    if (!item.acceptsChildren(remaining) || this.valueTreeError(item, remaining)) return false;
+    const next = this.createInsertionNode(list, item.schema.name, item.namespaceURI);
+    const focus = next?.elementChildNodes.find(child => this.matchesRole(child, 'paragraph'));
+    if (!next || !focus) return false;
+    if ((!focus.mixed && focus.schema.valueType !== SchemaType.String) || !focus.supportsDOMTextEditing ||
+        this.isBlockContainer(focus)) return false;
+    const siblings = [...list.childNodes];
+    siblings.splice(item.index + 1, 0, next);
+    if (!list.acceptsChildren(siblings)) return false;
+    const stage = (root: ComplexNode) => {
+      this.stageChildren(root.getComplexNode(list.uuid)!, siblings);
+      this.stageChildren(root.getComplexNode(item.uuid)!, remaining);
+    };
+    const root = this.cloneNode(this.document.root, null);
+    stage(root);
+    if (!this.validStagedRoot(root)) return false;
+    const derived = this.structuralChangeHooks(stage);
+    if (!derived) return false;
+    this.recordHistory(this.snapshot());
+    item.setChildNodes(remaining);
+    list.setChildNodes(siblings);
+    this.applyChangeHooks(derived);
+    this.emit('editError', null);
+    this.emit('changedDocument', { id: focus.uuid, offset: 0 });
+    this.emit('changedFocus', focus);
+    return true;
+  }
+
+  private exitEmptyListItem(item: ComplexNode, content?: ComplexNode): boolean {
     const list = item.parentNode;
     const parent = list?.parentNode;
     const mapping = this.nodeConfig.getMapping('paragraph');
     if (!list || !parent || !mapping || this.composing || this.runningHooks ||
-        item.attributes.length || item.hasXMLMetadata) return false;
+        item.hasAttributes || item.hasXMLMetadata) return false;
+    const interior = content ? item.childNodes.filter(child => child !== content) : [];
+    if (!this.sectionBoundarySafe(interior, item)) return false;
     const paragraph = this.createInsertionNode(parent, mapping.name, mapping.namespaceURI);
     if (!paragraph || (!paragraph.mixed && paragraph.schema.valueType !== SchemaType.String) ||
-        paragraph.childNodes.length || !paragraph.acceptsChildren(paragraph.childNodes) || this.valueTreeError(paragraph)) return false;
-    const remaining = list.childNodes.filter(child => child !== item);
-    const keepList = list.elementChildNodes.length > 1;
-    if (keepList && !list.acceptsChildren(remaining)) return false;
-    if (!keepList && (list.attributes.length || !this.sectionBoundarySafe(remaining, list))) return false;
+        !paragraph.supportsDOMTextEditing || this.isBlockContainer(paragraph) ||
+        !paragraph.acceptsChildren(paragraph.childNodes) || this.valueTreeError(paragraph)) return false;
+    const before = list.childNodes.slice(0, item.index);
+    const after = list.childNodes.slice(item.index + 1);
+    const hasItem = (child: ComplexNodes) => isElement(child) && this.matchesRole(child, 'listItem');
+    const leadingItems = before.some(hasItem);
+    const trailingItems = after.some(hasItem);
+    let remaining = [...before, ...interior, ...after];
+    let following: ComplexNode | undefined;
+    if (leadingItems && trailingItems) {
+      following = new ComplexNode(list.name, parent, list.schema, 0, list.namespaceURI);
+      following.setAttributes(list.attributes.map(attribute =>
+        new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
+      // Keep live children untouched until the complete split has been validated.
+      following.childNodes = after;
+      remaining = [...before, ...interior];
+      if (!following.acceptsChildren(after)) return false;
+    }
+    const keepList = remaining.some(isElement);
+    if (keepList ? !list.acceptsChildren(remaining) :
+      list.hasAttributes || !this.sectionBoundarySafe(remaining, list)) return false;
+    const replacement = following ? [list, paragraph, following] :
+      trailingItems && !leadingItems ? [paragraph, list] : keepList ? [list, paragraph] : [...remaining, paragraph];
     const siblings = [...parent.childNodes];
-    siblings.splice(list.index, 1, ...(keepList ? [list, paragraph] : [...remaining, paragraph]));
+    siblings.splice(list.index, 1, ...replacement);
     if (!parent.acceptsChildren(siblings)) return false;
     const stage = (root: ComplexNode) => {
       this.stageChildren(root.getComplexNode(parent.uuid)!, siblings);
@@ -2362,6 +2426,7 @@ export class JigsawEditor extends EventEmitter {
     if (!derived) return false;
     this.recordHistory(this.snapshot());
     if (keepList) list.setChildNodes(remaining);
+    if (following) following.setChildNodes(after);
     parent.setChildNodes(siblings);
     this.applyChangeHooks(derived);
     this.emit('editError', null);
@@ -3270,13 +3335,9 @@ export class JigsawEditor extends EventEmitter {
     if (!parent || (parent.mixed && !this.isBlockContainer(parent)) ||
         this.nodeConfig?.isBlockContainer(node.schema.name, node.namespaceURI) ||
         node.hasAttributes || this.isTableStructure(node)) return false;
-    const item = this.nodeConfig?.getMapping('listItem');
-    const isListItem = !!item && node.schema.name === item.name && node.namespaceURI === item.namespaceURI &&
-      (['bulletList', 'orderedList'] as const).some((role) => {
-        const list = this.nodeConfig?.getMapping(role);
-        return !!list && parent.schema.name === list.name && parent.namespaceURI === list.namespaceURI;
-      });
-    if (!node.mixed && !isListItem) return false;
+    const isListItem = this.matchesRole(node, 'listItem');
+    const isListParagraph = this.matchesRole(node, 'paragraph') && this.matchesRole(parent, 'listItem');
+    if (!node.mixed && !isListItem && !isListParagraph) return false;
     const tail = this.splitChildren(node, end);
     if (!tail) return false;
     const prefix = new ComplexNode(node.name, null, node.schema, 0, node.namespaceURI);
@@ -3314,11 +3375,12 @@ export class JigsawEditor extends EventEmitter {
   private splitConfiguredItem(content: ComplexNode, start: number, end: number): boolean {
     const item = content.parentNode;
     const container = item?.parentNode;
+    const listParagraph = !!item && this.matchesRole(item, 'listItem') && this.matchesRole(content, 'paragraph');
     if (!item || !container || item.hasAttributes || content.hasAttributes || this.isTableStructure(item) ||
-        !this.nodeConfig?.canSplitItem(
+        (!listParagraph && !this.nodeConfig?.canSplitItem(
           { name: container.schema.name, namespaceURI: container.namespaceURI },
           { name: item.schema.name, namespaceURI: item.namespaceURI },
-          { name: content.schema.name, namespaceURI: content.namespaceURI })) return false;
+          { name: content.schema.name, namespaceURI: content.namespaceURI }))) return false;
     const tail = this.splitChildren(content, end);
     if (!tail) return false;
     const prefix = new ComplexNode(content.name, null, content.schema, 0, content.namespaceURI);

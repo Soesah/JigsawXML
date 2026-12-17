@@ -2399,6 +2399,243 @@ it('does not route Enter in a table cell to section creation', () => {
   expect(editor.canUndo).toBe(false);
 });
 
+describe('Enter in paragraph-containing listItem roles', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
+      <xs:element ref="list"/><xs:element ref="p"/>
+    </xs:choice></xs:complexType></xs:element>
+    <xs:element name="list"><xs:complexType><xs:sequence>
+      <xs:element ref="item" maxOccurs="unbounded"/>
+    </xs:sequence><xs:attribute name="id" type="xs:ID"/><xs:attribute name="kind" type="xs:string"/></xs:complexType></xs:element>
+    <xs:element name="item"><xs:complexType><xs:sequence>
+      <xs:element ref="p" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence><xs:attribute name="id" type="xs:ID"/></xs:complexType></xs:element>
+    <xs:element name="p"><xs:complexType mixed="true"><xs:sequence>
+      <xs:element name="em" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence><xs:attribute name="id" type="xs:ID"/></xs:complexType></xs:element>
+  </xs:schema>`;
+  const roles = { nodes: [
+    { node: 'item', name: 'Item', roles: ['listItem'], insertTemplate: '<item><p/></item>' },
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+  ] };
+  const enter = (editor: JigsawEditor, node: ComplexNode, html = '', offset = 0) => {
+    const change = jest.fn();
+    editor.on('changedDocument', change);
+    const element = select(node, html, offset, offset);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    element.remove();
+    const id = change.mock.calls.at(-1)?.[0].data.id;
+    return id ? editor.document.root.getComplexNode(id) : null;
+  };
+
+  it.each([null, 'urn:lists'])('creates a paragraph, then an item, then exits using exact namespace roles: %s', namespaceURI => {
+    const namespace = namespaceURI ? ` xmlns="${namespaceURI}"` : '';
+    const schema = namespaceURI ? xsd.replace('<xs:schema ',
+      `<xs:schema xmlns="${namespaceURI}" targetNamespace="${namespaceURI}" elementFormDefault="qualified" `) : xsd;
+    const mappings = { nodes: roles.nodes.map(node => ({ ...node, namespaceURI,
+      ...(node.node === 'item' ? { insertTemplate: `<item${namespace}><p/></item>` } : {}),
+    })) };
+    const snapshots = [
+      `<doc${namespace}><list kind="bullet"><item><p>First</p></item></list></doc>`,
+      `<doc${namespace}><list kind="bullet"><item><p>First</p><p/></item></list></doc>`,
+      `<doc${namespace}><list kind="bullet"><item><p>First</p></item><item><p/></item></list></doc>`,
+      `<doc${namespace}><list kind="bullet"><item><p>First</p></item></list><p/></doc>`,
+    ];
+    const editor = makeEditor(snapshots[0], schema, mappings);
+    let focus = editor.document.root.firstElementChild.firstElementChild.firstElementChild;
+    for (let step = 1; step <= 3; step++) {
+      focus = enter(editor, focus, step === 1 ? 'First' : '', step === 1 ? 5 : 0)!;
+      expect(xml(editor)).toBe(snapshots[step]);
+      expect(focus).toMatchObject({ name: 'p', namespaceURI });
+      validateDocument(editor.document.getXML(), editor.document.schema);
+    }
+    for (let step = 2; step >= 0; step--) {
+      editor.undo();
+      expect(xml(editor)).toBe(snapshots[step]);
+    }
+    for (let step = 1; step <= 3; step++) {
+      editor.redo();
+      expect(xml(editor)).toBe(snapshots[step]);
+    }
+  });
+
+  it('splits a list around a newly emptied middle item without losing following items or list style', () => {
+    const source = '<doc><list kind="order"><item><p>First</p></item><item><p>Last</p></item></list></doc>';
+    const editor = makeEditor(source, xsd, roles);
+    const paragraph = editor.document.root.firstElementChild.firstElementChild.firstElementChild;
+    const empty = enter(editor, paragraph, 'First', 5)!;
+    const next = enter(editor, empty)!;
+    const outside = enter(editor, next)!;
+    expect(outside.parentNode).toBe(editor.document.root);
+    expect(xml(editor)).toBe('<doc><list kind="order"><item><p>First</p></item></list><p/><list kind="order"><item><p>Last</p></item></list></doc>');
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toContain('<item><p>First</p></item><item><p/></item><item><p>Last</p></item>');
+    editor.redo();
+    expect(xml(editor)).toContain('</list><p/><list kind="order">');
+  });
+
+  it.each([
+    ['<list><item><p/></item></list>', '<p/>'],
+    ['<list kind="order"><item><p/></item><item><p>Last</p></item></list>',
+      '<p/><list kind="order"><item><p>Last</p></item></list>'],
+    ['<list>\n<item>\n<p/>\n</item>\n</list>', '\n\n\n\n<p/>'],
+  ])('exits an initially empty paragraph item and preserves whitespace: %s', (body, expected) => {
+    const editor = makeEditor(`<doc>${body}</doc>`, xsd, roles);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.firstElementChild);
+    expect(xml(editor)).toBe(`<doc>${expected}</doc>`);
+    editor.undo();
+    expect(xml(editor)).toBe(`<doc>${body}</doc>`);
+  });
+
+  it('preserves preceding XML metadata, attributed items and live child identity when advancing', () => {
+    const source = '<doc><list><item id="keep"><p><![CDATA[First]]><!--note--><?keep value?></p>\n<p/>\n</item></list></doc>';
+    const editor = makeEditor(source, xsd, roles);
+    const item = editor.document.root.firstElementChild.firstElementChild;
+    const first = item.firstElementChild;
+    const next = enter(editor, item.elementChildNodes[1])!;
+    expect(next.parentNode).not.toBe(item);
+    expect(item.firstElementChild).toBe(first);
+    expect(xml(editor)).toBe('<doc><list><item id="keep"><p><![CDATA[First]]><!--note--><?keep value?></p>\n\n</item><item><p/></item></list></doc>');
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+  });
+
+  it('uses the item insertion template without overwriting its default content', () => {
+    const mappings = { nodes: roles.nodes.map(node => node.node === 'item' ?
+      { ...node, insertTemplate: '<item><p>Seed</p></item>' } : node) };
+    const source = '<doc><list><item><p>First</p><p/></item></list></doc>';
+    const editor = makeEditor(source, xsd, mappings);
+    const focus = enter(editor, editor.document.root.firstElementChild.firstElementChild.elementChildNodes[1])!;
+    expect(focus.childNodes[0]).toMatchObject({ value: 'Seed' });
+    expect(xml(editor)).toBe('<doc><list><item><p>First</p></item><item><p>Seed</p></item></list></doc>');
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+  });
+
+  it('uses the paragraph insertion template on exit', () => {
+    const mappings = { nodes: roles.nodes.map(node => node.node === 'p' ?
+      { ...node, insertTemplate: '<p>After</p>' } : node) };
+    const editor = makeEditor('<doc><list><item><p/></item></list></doc>', xsd, mappings);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.firstElementChild);
+    expect(xml(editor)).toBe('<doc><p>After</p></doc>');
+  });
+
+  it('creates required paragraphs using the same schema defaults as ordinary insertion', () => {
+    const schema = xsd.replace('ref="p" minOccurs="1"', 'ref="p" minOccurs="2"');
+    const mappings = { nodes: roles.nodes.map(({ insertTemplate: _template, ...node }) => node) };
+    const source = '<doc><list><item><p>First</p><p>Second</p><p/></item></list></doc>';
+    const editor = makeEditor(source, schema, mappings);
+    const focus = enter(editor, editor.document.root.firstElementChild.firstElementChild.elementChildNodes[2])!;
+    expect(xml(editor)).toBe('<doc><list><item><p>First</p><p>Second</p></item><item><p/><p/></item></list></doc>');
+    expect(focus).toBe(editor.document.root.firstElementChild.elementChildNodes[1].firstElementChild);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+  });
+
+  it('uses item template required attributes without copying the original ID', () => {
+    const schema = xsd.replace('<xs:attribute name="id" type="xs:ID"/></xs:complexType></xs:element>',
+      '<xs:attribute name="id" type="xs:ID" use="required"/></xs:complexType></xs:element>');
+    const mappings = { nodes: roles.nodes.map(node => node.node === 'item' ?
+      { ...node, insertTemplate: '<item id="new"><p/></item>' } : node) };
+    const editor = makeEditor('<doc><list><item id="original"><p>First</p><p/></item></list></doc>', schema, mappings);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.elementChildNodes[1]);
+    expect(xml(editor)).toBe('<doc><list><item id="original"><p>First</p></item><item id="new"><p/></item></list></doc>');
+    validateDocument(editor.document.getXML(), editor.document.schema);
+  });
+
+  it.each([
+    ['<xs:element name="label" type="xs:string" minOccurs="0"/><xs:element ref="item" maxOccurs="unbounded"/>',
+      '<label>Keep</label><item><p/></item><item><p>Last</p></item>',
+      '<p/><list><label>Keep</label><item><p>Last</p></item></list>'],
+    ['<xs:element ref="item" maxOccurs="unbounded"/><xs:element name="note" type="xs:string" minOccurs="0"/>',
+      '<item><p>First</p></item><item><p/></item><note>Keep</note>',
+      '<list><item><p>First</p></item><note>Keep</note></list><p/>'],
+  ])('does not mistake list metadata for preceding or following items', (content, body, expected) => {
+    const schema = xsd.replace('<xs:element ref="item" maxOccurs="unbounded"/>', content);
+    const editor = makeEditor(`<doc><list>${body}</list></doc>`, schema, roles);
+    const item = editor.document.root.firstElementChild.elementChildNodes.find(child =>
+      child.name === 'item' && !child.firstElementChild.childNodes.length)!;
+    enter(editor, item.firstElementChild);
+    expect(xml(editor)).toBe(`<doc>${expected}</doc>`);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+  });
+
+  it.each([
+    '<list><item><p>First</p><p id="draft"/></item></list>',
+    '<list><item><p>First</p><p><![CDATA[]]></p></item></list>',
+    '<list><item><p>First</p><p><em/></p></item></list>',
+    '<list><item><p>First</p><p><!--keep--></p></item></list>',
+    '<list><item><p>First</p><p><?keep value?></p></item></list>',
+    '<list><item id="keep"><p/></item></list>',
+    '<list id="keep"><item><p/></item></list>',
+    '<list><!--keep--><item><p/></item></list>',
+    '<list id="unique"><item><p>First</p></item><item><p/></item><item><p>Last</p></item></list>',
+  ])('refuses transitions that would discard metadata, markup or duplicate an ID: %s', body => {
+    const source = `<doc>${body}</doc>`;
+    const editor = makeEditor(source, xsd, roles);
+    const list = editor.document.root.firstElementChild;
+    const item = list.elementChildNodes.find(child => child.elementChildNodes.at(-1)?.childNodes.every(
+      node => !(node instanceof ComplexText) || node.value === ''))!;
+    const error = jest.fn();
+    editor.on('editError', error);
+    enter(editor, item.elementChildNodes.at(-1)!);
+    expect(xml(editor)).toBe(source);
+    expect(editor.canUndo).toBe(false);
+    expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.stringContaining('cannot advance or exit') }));
+  });
+
+  it.each([
+    xsd.replace('ref="p" minOccurs="1"', 'ref="p" minOccurs="2"'),
+    xsd.replace('ref="item" maxOccurs="unbounded"', 'ref="item" maxOccurs="1"'),
+  ])('refuses a new item when required content or the container would become invalid', schema => {
+    const source = '<doc><list><item><p>First</p><p/></item></list></doc>';
+    const editor = makeEditor(source, schema, roles);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.elementChildNodes[1]);
+    expect(xml(editor)).toBe(source);
+    expect(editor.canUndo).toBe(false);
+  });
+
+  it('splits an item when its paragraph cannot have a following paragraph, without splitItems config', () => {
+    const schema = xsd.replace('ref="p" minOccurs="1" maxOccurs="unbounded"', 'ref="p" minOccurs="1" maxOccurs="1"');
+    const source = '<doc><list><item><p>First</p></item></list></doc>';
+    const editor = makeEditor(source, schema, roles);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.firstElementChild, 'First', 2);
+    expect(xml(editor)).toBe('<doc><list><item><p>Fi</p></item><item><p>rst</p></item></list></doc>');
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+  });
+
+  it('splits a string paragraph before creating another item', () => {
+    const schema = xsd.replace(/<xs:element name="p"><xs:complexType mixed="true">[\s\S]*?<\/xs:complexType><\/xs:element>/,
+      '<xs:element name="p" type="xs:string"/>');
+    const editor = makeEditor('<doc><list><item><p>First</p></item></list></doc>', schema, roles);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.firstElementChild, 'First', 2);
+    expect(xml(editor)).toBe('<doc><list><item><p>Fi</p><p>rst</p></item></list></doc>');
+  });
+
+  it('supports direct string list items without requiring a list-style role', () => {
+    const schema = xsd.replace(/<xs:element name="item"><xs:complexType>[\s\S]*?<\/xs:complexType><\/xs:element>/,
+      '<xs:element name="item" type="xs:string"/>');
+    const mappings = { nodes: roles.nodes.map(({ insertTemplate: _template, ...node }) => node) };
+    const editor = makeEditor('<doc><list><item>First</item></list></doc>', schema, mappings);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild, 'First', 2);
+    expect(xml(editor)).toBe('<doc><list><item>Fi</item><item>rst</item></list></doc>');
+    const empty = makeEditor('<doc><list><item/></list></doc>', schema, mappings);
+    enter(empty, empty.document.root.firstElementChild.firstElementChild);
+    expect(xml(empty)).toBe('<doc><p/></doc>');
+  });
+
+  it('refuses list exit when the enclosing schema does not allow a paragraph', () => {
+    const schema = xsd.replace('<xs:element ref="list"/><xs:element ref="p"/>', '<xs:element ref="list"/>');
+    const source = '<doc><list><item><p/></item></list></doc>';
+    const editor = makeEditor(source, schema, roles);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.firstElementChild);
+    expect(xml(editor)).toBe(source);
+    expect(editor.canUndo).toBe(false);
+  });
+});
+
 it.each(['ul', 'ol'] as const)('exits a terminal empty %s item to a paragraph with undo and redo', listName => {
   for (const leading of ['', '<li>First</li>']) {
     const source = `<article><title>Example</title><section><heading>A</heading><${listName}>${leading}<li/></${listName}></section></article>`;

@@ -223,6 +223,11 @@ not editable or selectable XML content, and never enter saved XML or history.
 
 ## Structured item splitting
 
+List items with direct paragraphs use the `listItem` and `paragraph` semantic
+roles for Enter behavior; no `splitItems` entry or list-style role is required.
+New items and exit paragraphs reuse ordinary schema-driven insertion defaults
+and templates. See [list Enter behavior](editing.md#inline-and-block-formatting).
+
 For structured repeating items, `splitItems` can map `container`, `item` and
 direct `content` child element names (each with an optional `namespaceURI`).
 Enter in the mapped child splits it into a new sibling item if both items meet

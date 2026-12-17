@@ -179,6 +179,20 @@ other ambiguous choices remain unavailable.
 Enter in a final empty list item exits the list into a paragraph when the schema
 permits; other list items split normally. An unsafe exit is refused without
 discarding XML metadata or changing the document.
+For items containing paragraph-role children, Enter in a nonempty paragraph first
+creates another paragraph when permitted. Enter in that final empty paragraph
+consumes it and creates a following item using its insertion template. Enter in
+an item containing only that empty paragraph exits to a paragraph, using the
+paragraph insertion template.
+These behaviors use `listItem` and `paragraph` roles, not element names,
+`splitItems` or list-style conversion mappings. If another paragraph is not
+allowed, Enter can instead split a compatible paragraph into a following item.
+Exiting from the middle separates the preceding and following items into two
+schema-valid lists; exiting from the first empty item places the paragraph before
+the remaining list. Nonempty item content and trailing XML nodes are retained.
+Transitions that would remove attributes, markup or XML metadata, duplicate an
+ID while splitting a list, or violate required content are refused explicitly.
+Each Enter is a separate undoable operation with its caret in the new paragraph.
 Typing `- ` or `1. ` at the start of a mapped paragraph converts it to a
 bulleted or numbered list when the configured list and item roles and schema
 permit it. The marker is removed and the remaining content is retained.

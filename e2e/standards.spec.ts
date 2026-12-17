@@ -1,6 +1,116 @@
 import { expect, test } from '@playwright/test';
 import type { JigsawXML } from '../src/jigsaw/jigsaw-xml';
 
+for (const demo of ['docbook', 'jats'] as const) {
+ for (const processor of ['fallback', 'native'] as const) {
+  for (const position of ['middle', 'end'] as const) {
+   test(`advances and exits a ${demo} list at its ${position} with three Enter presses using ${processor} XSLT`, async ({ page, baseURL }) => {
+    const external: string[] = [];
+    await page.route('**/*', route => {
+      if (new URL(route.request().url()).origin !== baseURL) {
+        external.push(route.request().url());
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto(`/${demo}/${demo}-demo.html`);
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This engine has no native XSLTProcessor; forced fallback is tested separately.');
+    const list = page.locator(`.${demo}-document ol`).first();
+    const items = list.locator(':scope > li');
+    await expect(items.first().locator(':scope > p').first()).toHaveAttribute('contenteditable', 'true', { timeout: 20000 });
+    const count = await items.count();
+    const index = position === 'middle' ? 0 : count - 1;
+    const snapshots = await page.evaluate(({ demo, index }) => {
+      const source = document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML()!;
+      const xml = new DOMParser().parseFromString(source, 'application/xml');
+      const namespace = demo === 'docbook' ? 'http://docbook.org/ns/docbook' : null;
+      const list = xml.getElementsByTagNameNS(namespace, demo === 'docbook' ? 'orderedlist' : 'list')[0];
+      const itemName = demo === 'docbook' ? 'listitem' : 'list-item';
+      const paragraphName = demo === 'docbook' ? 'para' : 'p';
+      const item = Array.from(list.children).filter(child => child.localName === itemName)[index];
+      const paragraph = Array.from(item.children).filter(child => child.localName === paragraphName).at(-1)!;
+      const save = () => new XMLSerializer().serializeToString(xml);
+      const snapshots = [source];
+      const empty = xml.createElementNS(namespace, paragraphName);
+      item.insertBefore(empty, paragraph.nextSibling);
+      snapshots.push(save());
+      const next = xml.createElementNS(namespace, itemName);
+      if (namespace) next.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns', namespace);
+      next.appendChild(xml.createElementNS(namespace, paragraphName));
+      item.removeChild(empty);
+      list.insertBefore(next, item.nextSibling);
+      snapshots.push(save());
+      const after: Node[] = [];
+      for (let child = next.nextSibling; child; child = child.nextSibling) after.push(child);
+      list.removeChild(next);
+      const outside = xml.createElementNS(namespace, paragraphName);
+      list.parentNode!.insertBefore(outside, list.nextSibling);
+      if (after.some(child => child.nodeType === Node.ELEMENT_NODE)) {
+        const following = list.cloneNode(false);
+        after.forEach(child => following.appendChild(child));
+        list.parentNode!.insertBefore(following, outside.nextSibling);
+      }
+      snapshots.push(save());
+      outside.textContent = '!';
+      snapshots.push(save());
+      return snapshots;
+    }, { demo, index });
+    const currentXML = () => page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML());
+    const paragraph = items.nth(index).locator(':scope > p').last();
+    await paragraph.evaluate(element => {
+      element.focus();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+    });
+    await page.keyboard.press('Enter');
+    expect(await currentXML()).toBe(snapshots[1]);
+    await expect(items.nth(index).locator(':scope > p').last()).toHaveAttribute('contenteditable', 'true');
+    await page.keyboard.press('Enter');
+    expect(await currentXML()).toBe(snapshots[2]);
+    const next = items.nth(index + 1).locator(':scope > p');
+    await expect(next).toBeEmpty();
+    await expect(next).toHaveAttribute('contenteditable', 'true');
+    expect(await next.evaluate(element => element.contains(document.getSelection()!.anchorNode))).toBe(true);
+    await page.keyboard.press('Enter');
+    expect(await currentXML()).toBe(snapshots[3]);
+    const outside = list.locator('xpath=following-sibling::*[1]');
+    await expect(outside).toHaveJSProperty('localName', 'p');
+    await expect(outside).toHaveAttribute('contenteditable', 'true');
+    expect(await outside.evaluate(element => element.contains(document.getSelection()!.anchorNode))).toBe(true);
+    expect((await outside.boundingBox())!.height).toBeGreaterThan(0);
+    await page.keyboard.type('!');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(snapshots[4]);
+    for (let step = 3; step >= 0; step--) {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(await currentXML()).toBe(snapshots[step]);
+    }
+    for (let step = 1; step <= 4; step++) {
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      expect(await currentXML()).toBe(snapshots[step]);
+      if (step === 2) {
+        await expect(items.nth(index + 1).locator(':scope > p')).toHaveAttribute('contenteditable', 'true');
+        expect(await items.nth(index + 1).locator(':scope > p').evaluate(element =>
+          element.contains(document.getSelection()!.anchorNode))).toBe(true);
+      }
+    }
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#saved-xml')).toHaveValue(snapshots[4]);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+    expect(external).toEqual([]);
+   });
+  }
+ }
+}
+
 for (const processor of ['fallback', 'native'] as const) {
  test(`keeps a DocBook list paragraph editable after Enter using ${processor} XSLT`, async ({ page }) => {
   await page.addInitScript(forceFallback => {

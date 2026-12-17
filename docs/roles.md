@@ -51,7 +51,7 @@ structure. The [recipe](https://github.com/Soesah/JigsawXML/blob/develop/demo/re
 | `codeBlock` | Preformatted block; Enter inserts a newline for a string-valued mapped block. Its XSL/CSS must preserve whitespace. |
 | `bulletList` | Bulleted-list conversion and `- ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
 | `orderedList` | Numbered-list conversion and `1. ` shortcut; requires `listItem` for its control and `paragraph` for the shortcut and removal. |
-| `listItem` | Content element within configured lists; supports item splitting and, with `paragraph`, exiting a list from its final empty item. |
+| `listItem` | List content element; supports item splitting and, with `paragraph`, paragraph/item/exit Enter transitions without list-style mappings. See [Editing](editing.md#inline-and-block-formatting). |
 | `link` | Link insertion, editing and content-preserving removal; requires a declared destination attribute. See [Links](editing.md#links). |
 | `image` | Image insertion and editing; requires a declared source attribute. See [Images and CMS pickers](editing.md#images-and-cms-pickers). |
 | `section` | Structural section for indent/outdent and section Enter behavior; must be configured with `sectionHeading`. See [Section commands](editing.md#section-commands). |
@@ -68,7 +68,8 @@ structure. The [recipe](https://github.com/Soesah/JigsawXML/blob/develop/demo/re
 Configuration rejects an incomplete table role set or an unpaired `section` and
 `sectionHeading`. Those two roles must identify distinct elements; when
 `paragraph` is configured, it must differ from both. Incomplete list role sets
-are accepted, but their dependent commands are unavailable.
+are accepted; list-style conversion requires its dependent roles, but list-item
+Enter behavior does not require `bulletList` or `orderedList`.
 
 The `table` node may set `tableModel: "cals"` when `tableGrid` is configured.
 This opts into CALS column counts, named columns and spans rather than HTML

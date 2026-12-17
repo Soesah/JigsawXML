@@ -85,7 +85,11 @@ shared `demo/standards.css` provide a deliberately generic presentation, not
 the upstream DocBook XSL distribution.
 
 Paragraphs, headings, inline emphasis/code, program listings, list paragraphs
-and CALS cells have editable mappings. The table controls create a titled table
+and CALS cells have editable mappings. In list paragraphs, Enter creates another
+paragraph, Enter in the final empty paragraph advances to a new list item, and
+Enter in that empty item exits the list where the schema permits. These are
+editor-core semantic-role behaviors shared with JATS, not DocBook-specific commands.
+The table controls create a titled table
 and edit rows, columns and rectangular cell spans. `tgroup/@cols` and named
 column references are updated together, preserving titles, IDs and surviving
 column metadata. The stylesheet renders `namest`/`nameend` and `morerows`;
@@ -153,8 +157,13 @@ preserve the wrapper's label, caption, ID and footnotes, and create the wrapper
 rather than an invalid bare grid. Other unsupported mappings remain protected.
 JATS distinguishes list styles using the `list-type` attribute rather than
 different element names, so toolbar list conversion is deliberately not mapped.
-Existing list paragraphs still edit and split within their list item; list-item
-conversion shortcuts are not mapped. Change list type in Attributes.
+List paragraphs edit and split within their item. Enter in a final empty
+paragraph creates a following list item; Enter in the resulting empty item exits
+to a paragraph, splitting the list around remaining items when necessary and
+schema-valid. This uses the editor's `paragraph` and `listItem` roles without
+list-style mappings or demo-specific Enter handlers. Unsafe transitions that
+would discard metadata or violate required content are refused.
+List conversion shortcuts are not mapped. Change list type in Attributes.
 List and list-item insertion templates explicitly include an empty paragraph;
 manually inserted paragraphs and those created by Enter are immediately editable
 with a placeholder and restored caret, without saving placeholder whitespace.
