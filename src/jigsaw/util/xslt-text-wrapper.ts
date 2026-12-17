@@ -4,7 +4,7 @@ import { isStaticAttributeCopy } from './xslt-attribute-copy';
 
 const XSL = 'http://www.w3.org/1999/XSL/Transform';
 const XML = 'http://www.w3.org/XML/1998/namespace';
-const elementPattern = /^(?:[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?|\*)(?:\/(?:[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?|\*))*$/;
+const elementPattern = /^(?:[A-Za-z_][\w.-]*(?::(?:[A-Za-z_][\w.-]*|\*))?|\*)(?:\/(?:[A-Za-z_][\w.-]*(?::(?:[A-Za-z_][\w.-]*|\*))?|\*))*$/;
 
 export function markTextWrappers(stylesheet: Document, token: string): void {
   const elements = Array.from(stylesheet.getElementsByTagName('*'));

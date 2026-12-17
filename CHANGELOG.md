@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Recognize element-only namespace wildcard XSLT matches when proving text mappings, making new empty DocBook paragraphs visible and editable without relaxing rendered-model checks.
 - Make newly inserted JATS list paragraphs visible and immediately editable, preserving ordered/bulleted lists, selection and undo/redo without placeholder text in saved XML.
 - Defer closed breadcrumb table-command planning until opening, avoiding repeated full-document validation while typing in cells or editing table structure.
 - Add reproducible production-library benchmarks for the actual DITA, DocBook and JATS demos, with native/fallback phase timings and exact XML/history checks.

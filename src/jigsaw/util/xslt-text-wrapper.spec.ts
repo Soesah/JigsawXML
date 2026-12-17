@@ -34,6 +34,18 @@ it('marks a direct template root only for proven identity output', () => {
   expect(document.querySelector('p')?.hasAttributeNS(EDITOR_NAMESPACE, 'text-wrapper')).toBe(false);
 });
 
+it.each(['db:*', 'db:section/db:*', 'db:* | other:*'])(
+  'allows element-only namespace wildcard dispatch: %s', match => {
+    expect(marked('<xsl:apply-templates/>', `<xsl:template match="${match}"/>`)).toBe('token');
+  },
+);
+
+it.each(['db:*/text()', 'db:* | text()', 'db:* | node()', 'db:*[@id]'])(
+  'does not infer unchanged text dispatch from %s', match => {
+    expect(marked('<xsl:apply-templates/>', `<xsl:template match="${match}"/>`)).toBeNull();
+  },
+);
+
 it('refuses supplied internal provenance metadata', () => {
   const document = stylesheet(`<xsl:template match="p"><div><p xmlns:editor="${EDITOR_NAMESPACE}"
     editor:text-wrapper="token"><xsl:apply-templates/></p></div></xsl:template>`);

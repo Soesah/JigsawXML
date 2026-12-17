@@ -1,6 +1,51 @@
 import { expect, test } from '@playwright/test';
 import type { JigsawXML } from '../src/jigsaw/jigsaw-xml';
 
+for (const processor of ['fallback', 'native'] as const) {
+ test(`keeps a DocBook list paragraph editable after Enter using ${processor} XSLT`, async ({ page }) => {
+  await page.addInitScript(forceFallback => {
+    window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+    if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+  }, processor === 'fallback');
+  await page.goto('/docbook/docbook-demo.html');
+  test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+    'This engine has no native XSLTProcessor; forced fallback is tested separately.');
+  const paragraphs = page.locator('.docbook-document ol > li').last().locator(':scope > p');
+  await expect(paragraphs.last()).toHaveAttribute('contenteditable', 'true', { timeout: 20000 });
+  const original = await page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML());
+  const count = await paragraphs.count();
+  await paragraphs.last().evaluate(element => {
+    element.focus();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+  });
+  await page.keyboard.press('Enter');
+  await expect(paragraphs).toHaveCount(count + 1);
+  await expect(paragraphs.last()).toHaveAttribute('contenteditable', 'true');
+  await expect(paragraphs.last()).toBeEmpty();
+  expect((await paragraphs.last().boundingBox())!.height).toBeGreaterThan(0);
+  expect(await paragraphs.last().evaluate(element => element.contains(document.getSelection()!.anchorNode))).toBe(true);
+  const split = await page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML());
+  await page.keyboard.type('!');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const saved = await page.locator('#saved-xml').inputValue();
+  expect(saved).toContain('<para>!</para>');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML())).toBe(split);
+  await expect(paragraphs.last()).toHaveAttribute('contenteditable', 'true');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML())).toBe(original);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#saved-xml')).toHaveValue(saved);
+  await expect(page.locator('#demo-error')).toBeEmpty();
+ });
+}
+
 for (const demo of ['docbook', 'jats'] as const) {
  for (const processor of ['fallback', 'native'] as const) {
   test(`edits the ${demo} document with save and history using ${processor} XSLT`, async ({ page, baseURL }) => {
