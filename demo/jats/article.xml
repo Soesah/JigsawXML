@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<article article-type="research-article" dtd-version="1.3" xml:lang="en"
+  xmlns:xlink="http://www.w3.org/1999/xlink">
+  <front>
+    <journal-meta>
+      <journal-id journal-id-type="publisher-id">example-systems</journal-id>
+      <journal-title-group><journal-title>Example Journal of Publishing Systems</journal-title></journal-title-group>
+      <issn pub-type="epub">0000-0000</issn>
+      <publisher><publisher-name>Example Research Press</publisher-name></publisher>
+    </journal-meta>
+    <article-meta>
+      <article-id pub-id-type="publisher-id">JX-2026-001</article-id>
+      <title-group>
+        <article-title>Evaluating reproducible document pipelines with structured publishing records</article-title>
+        <subtitle>A synthetic study of validation, review and recovery</subtitle>
+      </title-group>
+      <contrib-group>
+        <contrib contrib-type="author"><name><surname>Example</surname><given-names>Alex</given-names></name><xref ref-type="aff" rid="aff1">1</xref></contrib>
+        <contrib contrib-type="author"><name><surname>Sample</surname><given-names>Robin</given-names></name><xref ref-type="aff" rid="aff1">1</xref></contrib>
+      </contrib-group>
+      <aff id="aff1"><label>1</label><institution>Example Laboratory for Document Engineering</institution></aff>
+      <pub-date publication-format="electronic" date-type="pub"><day>17</day><month>12</month><year>2026</year></pub-date>
+      <volume>4</volume><issue>2</issue><elocation-id>e001</elocation-id>
+      <abstract>
+        <title>Abstract</title>
+        <p>Structured publishing workflows combine article metadata, narrative text, references and reusable data. This demonstration examines how a small publishing service can keep those records reproducible when transformations and human review occur at different times. We compare three synthetic processing strategies using a fixed collection of generated manuscripts. The observations are illustrative rather than empirical research, and no people or production submissions were studied.</p>
+        <p>A versioned input record and an explicit validation boundary made each preview traceable to its source. Delaying publication until all dependent artifacts were available reduced incomplete outputs, while retaining the original XML simplified recovery. The example uses ordinary JATS front matter, nested sections, lists, a table and linked references. MathML is intentionally excluded by the documented editor profile.</p>
+      </abstract>
+      <kwd-group><kwd>structured publishing</kwd><kwd>reproducibility</kwd><kwd>XML validation</kwd><kwd>document pipelines</kwd></kwd-group>
+    </article-meta>
+  </front>
+  <body>
+    <sec id="introduction">
+      <title>Introduction</title>
+      <p>A publishing system rarely performs a single transformation from a manuscript to a finished article. Metadata extraction, reference checks, accessibility review and preview generation may run independently. When these operations use different source revisions, a visually convincing preview can conceal an inconsistent record. The practical problem is therefore not only rendering: it is establishing which inputs and decisions produced the artifact that an editor is about to approve.</p>
+      <p>JATS provides a shared vocabulary for article structure and metadata, while individual publishers choose their own editorial policies. The Publishing tag set separates structural containers from mixed prose and supplies explicit elements for citations and tabular material <xref ref-type="bibr" rid="ref1">[1]</xref>. Schema validity alone does not establish scientific correctness, accessible presentation or adherence to a journal's house style. Those checks require additional rules and human judgment.</p>
+      <p>We use the term <italic>processing record</italic> for the combination of an immutable source revision, a transformation revision and a result status. Our question is whether keeping that record explicit makes a modest workflow easier to inspect and recover. The examples below are deliberately small enough to reproduce locally, but include the dependencies commonly encountered in a larger publishing application.</p>
+    </sec>
+    <sec id="methods">
+      <title>Methods</title>
+      <sec id="study-design">
+        <title>Study design and materials</title>
+        <p>The study material is synthetic. A local generator produced sixty manuscript records with stable identifiers and predictable differences in title length, reference count and table size. Each record included front matter, at least three body sections and a reference list. We did not import external articles, make network requests or use confidential submission data. All quantities reported in this demonstration are invented to explain the workflow, not measured performance claims.</p>
+        <p>We compared an immediate-preview strategy, a queued strategy and a versioned queued strategy. The same source collection and transformation were used in every run. Each strategy processed the collection in a different fixed order so that the effect of scheduling could be inspected without introducing random input changes. The processing stages were:</p>
+        <list list-type="order">
+          <list-item><p>Validate the submitted XML and record the selected schema profile.</p></list-item>
+          <list-item><p>Assign a source revision before scheduling dependent transformations.</p></list-item>
+          <list-item><p>Create a preview and a reference report from the same revision.</p></list-item>
+          <list-item><p>Expose the result for review only after both artifacts are available.</p></list-item>
+        </list>
+        <p>Revision keys were treated as opaque strings. A task did not infer the latest document from a mutable filename; it received the exact revision in its input. The following pseudocode illustrates that boundary without prescribing an application framework or storage provider:</p>
+        <preformat preformat-type="code">record = validate(source, selected_profile)
+revision = store_original(record)
+preview = transform(revision, stylesheet_revision)
+report = inspect_references(revision)
+publish_for_review(revision, preview, report)</preformat>
+      </sec>
+      <sec id="evaluation">
+        <title>Evaluation criteria</title>
+        <p>We assessed whether each output could be associated with an exact source, whether incomplete artifacts reached the review queue, and whether a failed transformation could be retried without modifying the original. These are operational criteria, not substitutes for editorial review. A failed result remained visible with its reason and revision, rather than being replaced by an apparently successful empty preview.</p>
+        <def-list>
+          <def-item><term>Traceable output</term><def><p>An artifact whose source and transformation revisions are both recorded.</p></def></def-item>
+          <def-item><term>Complete review unit</term><def><p>A preview and reference report that belong to the same source revision.</p></def></def-item>
+          <def-item><term>Recoverable task</term><def><p>A task that can be repeated from retained inputs without reconstructing the original from rendered HTML.</p></def></def-item>
+        </def-list>
+      </sec>
+    </sec>
+    <sec id="results">
+      <title>Illustrative results</title>
+      <p>The example results are summarized in <xref ref-type="table" rid="table1">Table 1</xref>. They demonstrate the distinctions between the strategies, not a benchmark. In the immediate-preview case, some review entries lacked their reference report. Queueing reduced that mismatch, but only the versioned strategy retained a direct association between every output and its source. All three strategies eventually produced a preview for every synthetic manuscript.</p>
+      <table-wrap id="table1">
+        <label>Table 1</label>
+        <caption><title>Synthetic outcomes for sixty generated manuscript records</title><p>Illustrative counts chosen for this demonstration; they are not experimental measurements.</p></caption>
+        <table>
+          <thead><tr><th>Strategy</th><th>Traceable outputs</th><th>Incomplete review units</th></tr></thead>
+          <tbody>
+            <tr><td>Immediate preview</td><td>42</td><td>9</td></tr>
+            <tr><td>Queued processing</td><td>54</td><td>3</td></tr>
+            <tr><td>Versioned queue</td><td>60</td><td>0</td></tr>
+          </tbody>
+        </table>
+        <table-wrap-foot><p>Counts refer only to the generated collection and should not be generalized to a production platform.</p></table-wrap-foot>
+      </table-wrap>
+      <p>Recovery was easiest to explain when the review screen showed the revision alongside the task status. An editor could distinguish a retry of the same input from a newly submitted manuscript. This also made it possible to keep a previous accepted preview available while clearly marking a later transformation as failed. The system did not need to alter article text or silently remove invalid content to recover.</p>
+      <p>Several checks remained intentionally outside the schema. A structurally valid citation could still be incomplete, and a table could be valid while using unclear headings. We therefore kept validation results separate from the human review decision. <bold>Successful XML validation was never presented as approval of the article.</bold></p>
+    </sec>
+    <sec id="discussion">
+      <title>Discussion</title>
+      <p>The main benefit of an explicit processing record is that failures become explainable. A reviewer can identify the relevant input without guessing whether the current document has changed since a background task started. This approach also keeps the source XML as the authoritative record: a saved article retains its identifiers, citation targets and metadata rather than being reconstructed from the visible HTML.</p>
+      <p>The synthetic design has clear limitations. We did not evaluate real network latency, concurrent editing, stylesheet upgrades during a run or distributed storage failures. The counts in the table cannot establish a speed or reliability advantage. A production evaluation would need representative submissions, agreed operational definitions and an independently reviewable measurement method. The JATS standard and its supporting schemas provide a vocabulary, not that methodology <xref ref-type="bibr" rid="ref1 ref2">[1, 2]</xref>.</p>
+      <disp-quote><p>A reproducible preview is an artifact with a known source and transformation, not merely a page that currently looks correct.</p></disp-quote>
+      <p>The editor profile used here explicitly rejects MathML, including an empty math element. Inline and display formula containers should not be mistaken for supported mathematical notation. Publishers requiring formulas must use a processor and validation profile that support their chosen MathML version. This demonstration makes that boundary visible instead of relaxing the schema or flattening mathematical content into ordinary prose.</p>
+    </sec>
+    <sec id="conclusions">
+      <title>Conclusions</title>
+      <p>A small structured publishing workflow can retain clear boundaries between source validation, transformation and review. Versioned records make those boundaries inspectable and make recovery easier to reason about. The demonstration is intended as an editing and integration example: it combines realistic article structure with fictional material, preserves the XML model on save and leaves publisher-specific policy to the host application.</p>
+    </sec>
+  </body>
+  <back>
+    <ack><title>Acknowledgments</title><p>This fictional example was prepared for the JigsawXML demo collection. The names, journal and observations are illustrative. No funding, research participants or external article text were used.</p></ack>
+    <ref-list>
+      <title>References</title>
+      <ref id="ref1"><label>1</label><mixed-citation publication-type="web">National Library of Medicine. <italic>JATS Publishing 1.3: W3C XML Schema</italic>. 2021. <ext-link ext-link-type="uri" xlink:href="https://jats.nlm.nih.gov/publishing/1.3/xsd.html">Schema documentation</ext-link>.</mixed-citation></ref>
+      <ref id="ref2"><label>2</label><mixed-citation publication-type="web">National Library of Medicine. <italic>Journal Article Tag Suite: background and standardization</italic>. <ext-link ext-link-type="uri" xlink:href="https://jats.nlm.nih.gov/about.html">JATS background</ext-link>.</mixed-citation></ref>
+    </ref-list>
+  </back>
+</article>

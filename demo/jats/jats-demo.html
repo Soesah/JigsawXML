@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JATS demo</title>
+    <link rel="stylesheet" href="../standards.css" />
+    <link rel="stylesheet" href="../demo.css" />
+  </head>
+  <body class="demo-shell">
+    <main class="demo-page">
+      <h1 class="demo-title">JATS demo</h1>
+      <p class="demo-nav"><a href="../">All demos</a></p>
+      <p class="demo-intro">A fictional scholarly article using an explicitly
+        MathML-disabled profile of the official JATS Publishing 1.3 declarations.
+        This is not full JATS validation. Tables are displayed; table-structure
+        commands are not configured. <a href="./jats-publishing-1.3/NOTICE.html">Profile and schema notices</a>.
+        Save displays XML without persisting it.</p>
+      <p id="demo-error" role="alert"></p>
+      <jigsaw-xml></jigsaw-xml>
+      <section id="saved-section" hidden>
+        <h2 class="demo-heading" id="saved-heading">Saved XML</h2>
+        <textarea id="saved-xml" aria-labelledby="saved-heading" readonly rows="18" spellcheck="false"></textarea>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

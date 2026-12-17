@@ -10,6 +10,9 @@ const demoFiles = new Set(['/index.html',
   '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css', '/article/config.json',
   '/dita/dita-demo.html', '/dita/topic.xml', '/dita/topic.xsl', '/dita/config.json', '/dita/oasis-dita-1.3/NOTICE.html',
   '/standards.css', '/docbook/docbook-demo.html', '/docbook/guide.xml', '/docbook/guide.xsl', '/docbook/config.json',
+  '/jats/jats-demo.html', '/jats/article.xml', '/jats/article.xsl', '/jats/config.json', '/jats/jats-editor-profile.xsd', '/jats/mathml-disabled.xsd',
+  '/jats/jats-publishing-1.3/NOTICE.html', '/jats/jats-publishing-1.3/JATS-journalpublishing1-3-elements.xsd',
+  ...['xml.xsd', 'xlink.xsd', 'module-ali.xsd'].map(name => `/jats/jats-publishing-1.3/standard-modules/${name}`),
   ...readdirSync(resolve(root, 'demo/docbook/oasis-docbook-5.0')).map(name => `/docbook/oasis-docbook-5.0/${name}`),
   ...readdirSync(resolve(root, 'demo/dita/oasis-dita-1.3/base/xsd')).map(name => `/dita/oasis-dita-1.3/base/xsd/${name}`)]);
 const types = {

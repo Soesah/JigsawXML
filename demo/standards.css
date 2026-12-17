@@ -32,3 +32,6 @@ jigsaw-xml .standard-document :is(th, td) { padding: 8px 12px; border: 1px solid
 jigsaw-xml .standard-document thead { background: var(--hover-background); font-family: Ubuntu, system-ui, sans-serif; }
 jigsaw-xml .standard-document td p { margin-block: 0; }
 jigsaw-xml .standard-document .references { font-size: .9em; }
+jigsaw-xml .standard-document figure { margin-inline: 0; }
+jigsaw-xml .standard-document .reference > p { display: inline; }
+jigsaw-xml .standard-document .reference { margin-block: .8em; }

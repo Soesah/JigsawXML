@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  targetNamespace="http://www.w3.org/1998/Math/MathML">
+  <xs:annotation><xs:documentation>
+    Based in part on, but not fully compatible with, the ANSI/NISO Z39.96
+    Journal Article Tag Suite (JATS).
+    Intentional denial module for the JigsawXML demo profile.
+    No concrete MathML element is permitted, including an empty math element.
+  </xs:documentation></xs:annotation>
+  <xs:element name="math" type="xs:string" abstract="true"/>
+</xs:schema>

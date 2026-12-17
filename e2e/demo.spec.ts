@@ -20,6 +20,7 @@ test('describes each demo and navigates back to the full listing', async ({ page
     { name: 'Article demo', description: /nested sections, formatted text and tables/ },
     { name: 'DITA topic demo', description: /OASIS DITA 1\.3 Base schema/ },
     { name: 'DocBook demo', description: /OASIS DocBook 5\.0 XSD/ },
+    { name: 'JATS demo', description: /MathML-disabled profile.*JATS Publishing 1\.3/ },
   ];
   await page.goto('/');
   for (const demo of demos) {

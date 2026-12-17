@@ -8,6 +8,9 @@ const demoAssets = [
   'article/article.xml', 'article/article.xsd', 'article/article.xsl', 'article/article.css', 'article/config.json',
   'dita/topic.xml', 'dita/topic.xsl', 'dita/config.json', 'dita/oasis-dita-1.3/NOTICE.html',
   'standards.css', 'docbook/guide.xml', 'docbook/guide.xsl', 'docbook/config.json',
+  'jats/article.xml', 'jats/article.xsl', 'jats/config.json', 'jats/jats-editor-profile.xsd', 'jats/mathml-disabled.xsd',
+  'jats/jats-publishing-1.3/NOTICE.html', 'jats/jats-publishing-1.3/JATS-journalpublishing1-3-elements.xsd',
+  ...['xml.xsd', 'xlink.xsd', 'module-ali.xsd'].map(name => `jats/jats-publishing-1.3/standard-modules/${name}`),
   ...readdirSync(fileURLToPath(new URL('./demo/docbook/oasis-docbook-5.0', import.meta.url)))
     .map(name => `docbook/oasis-docbook-5.0/${name}`),
   ...readdirSync(fileURLToPath(new URL('./demo/dita/oasis-dita-1.3/base/xsd', import.meta.url)))
@@ -36,6 +39,7 @@ export default defineConfig({
       fileURLToPath(new URL('./demo/article/article-demo.html', import.meta.url)),
       fileURLToPath(new URL('./demo/dita/dita-demo.html', import.meta.url)),
       fileURLToPath(new URL('./demo/docbook/docbook-demo.html', import.meta.url)),
+      fileURLToPath(new URL('./demo/jats/jats-demo.html', import.meta.url)),
     ] },
   },
 });

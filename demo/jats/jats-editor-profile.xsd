@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation><xs:documentation>
+    Based in part on, but not fully compatible with, the ANSI/NISO Z39.96
+    Journal Article Tag Suite (JATS).
+    JigsawXML demo profile of JATS Publishing 1.3. The included official
+    declarations are unmodified. MathML is explicitly disabled by an abstract
+    math head without substitution members; this is not the full JATS schema.
+  </xs:documentation></xs:annotation>
+  <xs:import namespace="http://www.w3.org/1999/xlink"
+    schemaLocation="jats-publishing-1.3/standard-modules/xlink.xsd"/>
+  <xs:import namespace="http://www.w3.org/1998/Math/MathML"
+    schemaLocation="mathml-disabled.xsd"/>
+  <xs:import namespace="http://www.niso.org/schemas/ali/1.0/"
+    schemaLocation="jats-publishing-1.3/standard-modules/module-ali.xsd"/>
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace"
+    schemaLocation="jats-publishing-1.3/standard-modules/xml.xsd"/>
+  <xs:include schemaLocation="jats-publishing-1.3/JATS-journalpublishing1-3-elements.xsd"/>
+</xs:schema>

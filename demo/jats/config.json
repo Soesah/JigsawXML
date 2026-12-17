@@ -1,0 +1,40 @@
+{
+  "nodes": [
+    { "node": "article", "name": "Article", "attributes": [
+      { "attribute": "article-type", "name": "Article type" },
+      { "attribute": "dtd-version", "name": "JATS version", "readOnly": true }
+    ] },
+    { "node": "front", "name": "Front matter" },
+    { "node": "body", "name": "Body" },
+    { "node": "back", "name": "Back matter" },
+    { "node": "article-title", "name": "Article title" },
+    { "node": "title", "name": "Title", "roles": ["sectionHeading"] },
+    { "node": "sec", "name": "Section", "roles": ["section", "blockContainer"],
+      "insertTemplate": "<sec><title>New section</title><p/></sec>" },
+    { "node": "p", "name": "Paragraph", "roles": ["paragraph"], "placeholder": "Write a paragraph" },
+    { "node": "italic", "name": "Italic", "roles": ["italic"] },
+    { "node": "bold", "name": "Bold", "roles": ["bold"] },
+    { "node": "monospace", "name": "Inline code", "roles": ["code"] },
+    { "node": "preformat", "name": "Code block", "roles": ["codeBlock"] },
+    { "node": "list", "name": "List",
+      "help": "JATS uses list-type to distinguish numbered and bulleted lists. Change it in Attributes; toolbar list conversion is not mapped.",
+      "attributes": [{ "attribute": "list-type", "name": "List type",
+        "values": [{ "name": "Bulleted", "value": "bullet" }, { "name": "Numbered", "value": "order" }],
+        "restrictValues": false }],
+      "insertTemplate": "<list list-type=\"bullet\"><list-item><p/></list-item></list>" },
+    { "node": "list-item", "name": "List item", "roles": ["listItem"],
+      "insertTemplate": "<list-item><p/></list-item>" },
+    { "node": "ext-link", "name": "External link", "roles": ["link"],
+      "linkAttribute": { "name": "href", "namespaceURI": "http://www.w3.org/1999/xlink" } },
+    { "node": "xref", "name": "Cross-reference", "attributes": [
+      { "attribute": "rid", "name": "Target XML IDs" }
+    ] },
+    { "node": "table-wrap", "name": "Table with caption",
+      "insertTemplate": "<table-wrap><caption><title>Table caption</title></caption><table><tbody><tr><td>Cell</td></tr></tbody></table></table-wrap>" },
+    { "node": "ref-list", "name": "References",
+      "insertTemplate": "<ref-list><title>References</title><ref><mixed-citation>Reference</mixed-citation></ref></ref-list>" }
+  ],
+  "splitItems": [
+    { "container": { "name": "list" }, "item": { "name": "list-item" }, "content": { "name": "p" } }
+  ]
+}

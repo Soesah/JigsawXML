@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Add a substantial scholarly JATS demo using official Publishing 1.3 declarations with an explicit MathML-disabled profile and generic presentation.
+
 - Index global schema declarations once per parse instead of repeatedly scanning the full schema, reducing DocBook startup time.
 
 - Support notation metadata and namespace-only imports within explicitly located schema graphs; reject abstract heads with no concrete substitution members.
