@@ -16,7 +16,7 @@ export type ContextAction =
 export function appendContextActions(container: HTMLElement, editor: JigsawEditor, target: ComplexNode,
   locale: 'en' | 'nl', onAction: (action: ContextAction) => void, role?: string, onHelpToggle?: () => void,
   includeAttributes = true, translate?: (key: TranslationKey) => string,
-  bind?: (element: HTMLElement, refresh: () => void) => void): void {
+  bind?: (element: HTMLElement, refresh: () => void) => void, deferInsertions = false): () => void {
   const localization = new Localization(); localization.locale = locale;
   const label = translate ?? ((key: TranslationKey) => localization.text(key));
   const attributes = role ? container : node('section', undefined, 'jigsaw-context-group');
@@ -48,33 +48,38 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
   } else if (editor.isImageNode(target)) {
     add(() => label("editImage"), { type: 'attributes', target }, false, attributes);
   }
-  const definitions = editor.document.schema.childElements(target.schema);
-  const insertable = editor.getInsertableNames(target).map(name => {
-    const definition = definitions.find(child => child.name === name)!;
-    return { name, namespaceURI: definition.namespaceURI,
-      configured: editor.nodeConfig.hasNodeConfiguration(name, definition.namespaceURI) };
-  });
-  let more: ReturnType<typeof submenu> | undefined;
-  for (const { name, namespaceURI, configured } of insertable) {
-    if (role && !configured) continue;
-    if (!role && hasInlineToolbarControl(editor, name, namespaceURI)) continue;
-    if (role && inlineRoles.some(inlineRole => {
-      const mapping = editor.nodeConfig.getMapping(inlineRole);
-      return mapping?.name === name && mapping.namespaceURI === namespaceURI;
-    })) continue;
-    if (!role && !configured && !more) {
-      more = submenu(label('more'), false, 'more');
-      bind?.(more.trigger, () => {
-        more!.trigger.querySelector('span')!.textContent = label('more');
-        more!.trigger.title = label('more');
-        more!.trigger.setAttribute('aria-label', label('more'));
-        more!.panel.setAttribute('aria-label', label('more'));
-      });
+  const populateInsertions = () => {
+    if (deferInsertions) insertions.replaceChildren();
+    const definitions = editor.document.schema.childElements(target.schema);
+    const insertable = editor.getInsertableNames(target).map(name => {
+      const definition = definitions.find(child => child.name === name)!;
+      return { name, namespaceURI: definition.namespaceURI,
+        configured: editor.nodeConfig.hasNodeConfiguration(name, definition.namespaceURI) };
+    });
+    let more: ReturnType<typeof submenu> | undefined;
+    for (const { name, namespaceURI, configured } of insertable) {
+      if (role && !configured) continue;
+      if (!role && hasInlineToolbarControl(editor, name, namespaceURI)) continue;
+      if (role && inlineRoles.some(inlineRole => {
+        const mapping = editor.nodeConfig.getMapping(inlineRole);
+        return mapping?.name === name && mapping.namespaceURI === namespaceURI;
+      })) continue;
+      if (!role && !configured && !more) {
+        more = submenu(label('more'), false, 'more');
+        bind?.(more.trigger, () => {
+          more!.trigger.querySelector('span')!.textContent = label('more');
+          more!.trigger.title = label('more');
+          more!.trigger.setAttribute('aria-label', label('more'));
+          more!.panel.setAttribute('aria-label', label('more'));
+        });
+      }
+      add(() => editor.nodeConfig.getNodePrettyName(name, namespaceURI),
+        { type: 'insert', target, name }, false, !role && !configured ? more!.panel : insertions);
     }
-    add(() => editor.nodeConfig.getNodePrettyName(name, namespaceURI),
-      { type: 'insert', target, name }, false, !role && !configured ? more!.panel : insertions);
-  }
-  if (more) insertions.append(more.container);
+    if (more) insertions.append(more.container);
+    if (deferInsertions) insertions.hidden = !insertions.childElementCount;
+  };
+  if (!deferInsertions) populateInsertions();
   if (editor.isInlineNode(target)) {
     if (!role && !hasInlineToolbarControl(editor, target.schema.name, target.namespaceURI)) {
       add(() => `${label("remove")} ${editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI)}`, { type: 'unwrap', target }, false, removal);
@@ -94,8 +99,10 @@ export function appendContextActions(container: HTMLElement, editor: JigsawEdito
     helpGroup.append(toggle, content);
   }
   if (!role) for (const group of [attributes, insertions, removal, helpGroup]) {
-    if (group.childElementCount) container.append(group);
+    if (group.childElementCount || (deferInsertions && group === insertions &&
+        editor.document.schema.childElements(target.schema).length)) container.append(group);
   }
+  return populateInsertions;
 }
 
 export class EditorBreadcrumbs extends HTMLElement {
@@ -160,10 +167,11 @@ export class EditorBreadcrumbs extends HTMLElement {
       const summary = node('summary', editor.nodeConfig.getNodePrettyName(item.name, item.namespaceURI));
       if (index === path.length - 1) summary.setAttribute('aria-current', 'location');
       const actions = node('div', undefined, 'jigsaw-menu-actions');
-      appendContextActions(actions, editor, item, locale, (detail) => {
+      const emptyStatus = node('p', label('noActionsAvailable'));
+      const populateInsertions = appendContextActions(actions, editor, item, locale, (detail) => {
         this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', { detail, bubbles: true, composed: true }));
         details.open = false;
-      }, undefined, () => positionMenu(details), true, translate);
+      }, undefined, () => positionMenu(details), true, translate, undefined, true);
       const mapping = editor.nodeConfig.getTableMapping();
       if (mapping) {
         const is = (target: ComplexNode | null, role: { name: string; namespaceURI: string | null }) =>
@@ -205,6 +213,9 @@ export class EditorBreadcrumbs extends HTMLElement {
       details.addEventListener('toggle', () => {
         if (details.open) {
           this.closeMenus(details);
+          populateInsertions();
+          emptyStatus.remove();
+          if (!actions.querySelector('button')) actions.append(emptyStatus);
           actions.style.width = '';
           actions.style.width = `${actions.getBoundingClientRect().width}px`;
           positionMenu(details);

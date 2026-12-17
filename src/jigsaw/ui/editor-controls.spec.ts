@@ -11,6 +11,11 @@ import { appendContextActions } from './editor-breadcrumbs';
 
 jest.mock('../assets/front-crafter.svg', () => 'logo.svg');
 
+function openMenu(menu: HTMLDetailsElement): void {
+  menu.open = true;
+  menu.dispatchEvent(new Event('toggle'));
+}
+
 const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="doc"><xs:complexType><xs:sequence>
     <xs:element ref="p" minOccurs="1" maxOccurs="2"/>
@@ -730,6 +735,7 @@ it('provides save, disabled history and breadcrumb insertion actions', () => {
   expect(host.querySelector<HTMLButtonElement>('button[aria-label="Undo"]')?.disabled).toBe(true);
   host.querySelector<HTMLButtonElement>('button[aria-label="Save"]')!.click();
   expect(editor.save).toHaveBeenCalledTimes(1);
+  openMenu(host.querySelector<HTMLDetailsElement>('.jigsaw-breadcrumbs details')!);
   const insert = Array.from(host.querySelectorAll<HTMLButtonElement>('.jigsaw-breadcrumbs button'))
     .find((button) => button.textContent === 'p')!;
   insert.click();
@@ -1199,6 +1205,8 @@ it('omits repeated table context help but retains specific failure explanations'
   const toolbar = document.createElement('jigsaw-editor-toolbar') as EditorToolbar;
   toolbar.render(editor, 'en');
   toolbar.update(editor, documentModel.root);
+  expect(editor.tableFailure).not.toHaveBeenCalled();
+  openMenu(toolbar.querySelector<HTMLDetailsElement>('[data-action="table"]')!);
   const tableGroups = toolbar.querySelectorAll<HTMLElement>('[data-action="table"] > .jigsaw-menu-actions > .jigsaw-context-group');
   expect(tableGroups).toHaveLength(3);
   expect(tableGroups[1].getAttribute('aria-label')).toBe('Row actions');
@@ -1245,22 +1253,67 @@ it('shows schema-valid insertions for the current context and ancestors in the t
   controls.setContext(documentModel.root.firstElementChild);
   const menu = host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!;
   expect(menu.hidden).toBe(false);
+  openMenu(menu);
   const more = menu.querySelector<HTMLButtonElement>('.jigsaw-submenu-trigger')!;
   expect(more.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   const add = menu.querySelector<HTMLButtonElement>('.jigsaw-submenu-panel button')!;
   expect(more.textContent).toBe('More');
   expect(add.textContent).toBe('p');
   expect(add.getAttribute('aria-label')).toBe('p (Document)');
-  menu.querySelector('summary')!.click();
   more.click();
   expect(more.getAttribute('aria-expanded')).toBe('true');
   add.click();
   expect(menu.open).toBe(false);
   expect(editor.insertChild).toHaveBeenCalledWith(documentModel.root, 'p');
   editor.getInsertableNames.mockReturnValue([]);
+  openMenu(menu);
   controls.update();
-  expect(menu.hidden).toBe(true);
+  expect(menu.hidden).toBe(false);
   expect(menu.querySelector('button')).toBeNull();
+  expect(menu.textContent).toContain('No actions are available here.');
+  controls.dispose();
+});
+
+it('does not rebuild closed insertion menus while typing and refreshes choices on opening', () => {
+  const { controls, editor, documentModel, host } = setup();
+  controls.setContext(documentModel.root.firstElementChild);
+  editor.getInsertableNames.mockClear();
+  for (let index = 0; index < 5; index++) controls.update();
+  expect(editor.getInsertableNames).not.toHaveBeenCalled();
+
+  const insert = host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!;
+  openMenu(insert);
+  expect(editor.getInsertableNames).toHaveBeenCalledWith(documentModel.root);
+  expect(insert.querySelector('[aria-label="p (Document)"]')).not.toBeNull();
+  insert.open = false;
+  editor.getInsertableNames.mockReturnValue([]);
+  controls.update();
+  openMenu(insert);
+  expect(insert.querySelector('button')).toBeNull();
+  expect(insert.textContent).toContain('No actions are available here.');
+
+  insert.open = false;
+  const breadcrumb = host.querySelector<HTMLDetailsElement>('.jigsaw-breadcrumbs details')!;
+  openMenu(breadcrumb);
+  expect(breadcrumb.querySelector('[data-context-action="insert"]')).toBeNull();
+  breadcrumb.open = false;
+  editor.getInsertableNames.mockImplementation(target => target === documentModel.root ? ['p'] : []);
+  openMenu(breadcrumb);
+  expect(breadcrumb.querySelector('[aria-label="p"]')).not.toBeNull();
+  expect(breadcrumb.querySelector('p')).toBeNull();
+  controls.dispose();
+});
+
+it('keeps an unavailable breadcrumb menu informative without duplicating its empty status', () => {
+  const { controls, host } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient></ingredients></recipe>');
+  const menu = host.querySelector<HTMLDetailsElement>('.jigsaw-breadcrumbs details')!;
+  openMenu(menu);
+  expect(menu.textContent).toContain('No actions are available here.');
+  expect(menu.querySelector('button')).toBeNull();
+  menu.open = false;
+  openMenu(menu);
+  expect(menu.querySelectorAll('p')).toHaveLength(1);
   controls.dispose();
 });
 
@@ -1284,6 +1337,7 @@ it('separates Insert choices by current and ancestor element, including inside M
   editor.getInsertableNames = jest.fn(target => target.name === 'doc' ? ['top', 'topExtra'] :
     target.name === 'section' ? ['inner', 'innerExtra'] : []);
   controls.setContext(editor.document.root.firstElementChild.firstElementChild);
+  openMenu(host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!);
   const menu = host.querySelector<HTMLElement>('[data-action="insert"] .jigsaw-menu-actions')!;
   const groups = Array.from(menu.children) as HTMLElement[];
   expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Section', 'Document', null]);
@@ -1444,6 +1498,7 @@ it('refreshes focused breadcrumbs after deleting ingredients', () => {
   remove.click();
   expect(host.querySelector('.jigsaw-breadcrumbs [aria-current]')?.textContent).toBe('Recipe');
   expect(host.querySelector('[aria-label="Delete Ingredients"]')).toBeNull();
+  openMenu(host.querySelector<HTMLDetailsElement>('.jigsaw-breadcrumbs details')!);
   expect(host.querySelector('[aria-label="Ingredients"]')).not.toBeNull();
   expect(document.activeElement?.textContent).toBe('Recipe');
   controls.dispose();
@@ -1464,9 +1519,30 @@ it('inserts a schema-valid ingredient from the toolbar without losing the target
   const { controls, host, documentModel } = recipeControls(
     '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient></ingredients></recipe>');
   controls.setContext(documentModel.root.elementChildNodes[1].firstElementChild.firstElementChild);
+  openMenu(host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!);
   host.querySelector<HTMLButtonElement>('[data-action="insert"] [aria-label="Ingredient (Ingredients)"]')!.click();
   expect(documentModel.root.elementChildNodes[1].elementChildNodes).toHaveLength(2);
   expect(documentModel.root.elementChildNodes[1].elementChildNodes[1].firstElementChild.name).toBe('name');
+  controls.dispose();
+});
+
+it('rebinds reopened insertion choices to live nodes after undo', () => {
+  const { controls, editor, host, documentModel } = recipeControls(
+    '<recipe><title>Food</title><ingredients><ingredient><name>Salt</name></ingredient></ingredients></recipe>');
+  controls.setContext(documentModel.root.elementChildNodes[1]);
+  const menu = host.querySelector<HTMLDetailsElement>('[data-action="insert"]')!;
+  openMenu(menu);
+  const previous = menu.querySelector('[aria-label="Ingredient (Ingredients)"]')!;
+  expect(previous).not.toBeNull();
+  menu.open = false;
+  expect(editor.insertChild(documentModel.root.elementChildNodes[1], 'ingredient')).toBe(true);
+  editor.undo();
+  controls.setContext(documentModel.root.elementChildNodes[1]);
+  openMenu(menu);
+  const current = menu.querySelector<HTMLButtonElement>('[aria-label="Ingredient (Ingredients)"]')!;
+  expect(current).not.toBe(previous);
+  current.click();
+  expect(documentModel.root.elementChildNodes[1].elementChildNodes).toHaveLength(2);
   controls.dispose();
 });
 
@@ -1570,7 +1646,7 @@ it('keeps breadcrumb menus exclusive and dismisses them on Escape, outside click
     '<ingredient><name>Pepper</name></ingredient></ingredients></recipe>');
   controls.setContext(documentModel.root.elementChildNodes[1].firstElementChild);
   const menus = Array.from(host.querySelectorAll<HTMLDetailsElement>('.jigsaw-breadcrumbs details'));
-  expect(menus).toHaveLength(2);
+  expect(menus).toHaveLength(3);
   const first = menus[0].querySelector<HTMLElement>('summary')!;
   const second = menus[1].querySelector<HTMLElement>('summary')!;
   first.click();
@@ -1602,7 +1678,7 @@ it('keeps clicks inside a breadcrumb menu open in a closed shadow root', () => {
   shadow.append(host);
   document.body.append(wrapper);
   controls.setContext(documentModel.root.elementChildNodes[1]);
-  const menu = host.querySelector<HTMLDetailsElement>('.jigsaw-breadcrumbs details')!;
+  const menu = host.querySelectorAll<HTMLDetailsElement>('.jigsaw-breadcrumbs details')[1];
   menu.querySelector('summary')!.click();
   menu.querySelector('button')!.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
   expect(menu.open).toBe(true);
@@ -1777,6 +1853,7 @@ it('emits composed toolbar and breadcrumb actions from native controls', () => {
   wrapper.addEventListener('jigsaw-toolbar-action', toolbarAction);
   wrapper.addEventListener('jigsaw-context-action', contextAction);
   toolbar.querySelector<HTMLButtonElement>('[aria-label="Save"]')!.click();
+  openMenu(breadcrumbs.querySelector<HTMLDetailsElement>('details')!);
   Array.from(breadcrumbs.querySelectorAll<HTMLButtonElement>('button'))
     .find((control) => control.textContent === 'p')!.click();
   expect(toolbarAction).toHaveBeenCalledWith(expect.objectContaining({

@@ -22,8 +22,13 @@ Configured sections support schema-checked indent/outdent, heading-to-paragraph
 splitting, and creating a sibling section from a final empty paragraph. The
 article schema allows nested sections only after their parent's body blocks.
 The toolbar's Insert menu lists schema-valid additions for the current element
-and its ancestors, with a vertical label identifying each parent, and is hidden
-when none are available. With an entire block
+and its ancestors, with a vertical label identifying each parent. Insertion
+choices and table command availability are calculated when their menus open,
+rather than rebuilding closed menus on every keystroke. Insert is hidden when
+the context and its ancestors have no declared children; otherwise an empty
+menu reports that no actions are currently available. Breadcrumb insertion
+choices are likewise refreshed on opening. Commands revalidate the live model
+when invoked. With an entire block
 selected, inserting a compatible text block or list replaces it without dropping
 its content, subject to schema and metadata checks.
 Rich clipboard HTML can be mapped to configured XML roles, including nested lists,

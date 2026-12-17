@@ -48,6 +48,20 @@ export class EditorToolbar extends HTMLElement {
   private locale: Locale = 'en';
   private translator?: (key: TranslationKey) => string;
   private readonly localization = new Localization();
+  private editor?: JigsawEditor;
+  private context?: ComplexNode;
+  private insertionTargets: ComplexNode[] = [];
+
+  constructor() {
+    super();
+    this.toolbar.addEventListener('toggle', event => {
+      const menu = event.target;
+      if (menu instanceof HTMLDetailsElement && menu.open &&
+          menu.matches('[data-action="insert"], [data-action="table"]') && this.editor && this.context) {
+        this.update(this.editor, this.context);
+      }
+    }, true);
+  }
 
   render(editor: JigsawEditor, locale: Locale, translate?: (key: TranslationKey) => string): void {
     this.locale = locale;
@@ -294,6 +308,8 @@ export class EditorToolbar extends HTMLElement {
   }
 
   update(editor: JigsawEditor, context: ComplexNode): void {
+    this.editor = editor;
+    this.context = context;
     this.toolbar.querySelectorAll<HTMLButtonElement>('[data-move-block]').forEach(control => {
       const direction = control.dataset.moveBlock as BlockMoveDirection;
       const available = editor.canMoveBlock(direction, context);
@@ -311,7 +327,7 @@ export class EditorToolbar extends HTMLElement {
       else control.removeAttribute('aria-description');
     });
     const table = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="table"]');
-    if (table) {
+    if (table?.open) {
       table.querySelectorAll<HTMLButtonElement>('[data-table-action]').forEach(control => {
         const action = control.dataset.tableAction as TableAction;
         const failure = editor.tableFailure(action, context);
@@ -325,7 +341,7 @@ export class EditorToolbar extends HTMLElement {
     const targets = context.getPath().reverse();
     const insert = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="insert"]');
     const insertActions = insert?.querySelector<HTMLElement>('.jigsaw-menu-actions');
-    if (insert && insertActions) {
+    if (insert?.open && insertActions) {
       const entries = targets.flatMap((target) => {
         const definitions = editor.document.schema.childElements(target.schema);
         return editor.getInsertableNames(target).map((name) => {
@@ -336,7 +352,8 @@ export class EditorToolbar extends HTMLElement {
       });
       const signature = JSON.stringify(entries.map(({ target, name, namespaceURI, configured }) =>
         [target.uuid, name, namespaceURI, configured]));
-      if (insertActions.dataset.entries !== signature) {
+      if (insertActions.dataset.entries !== signature || targets.length !== this.insertionTargets.length ||
+          targets.some((target, index) => !target.isSameInstance(this.insertionTargets[index]))) {
         const make = ({ target, name, namespaceURI }: typeof entries[number]) => {
           const label = editor.nodeConfig.getNodePrettyName(name, namespaceURI);
           const fullLabel = `${label} (${editor.nodeConfig.getNodePrettyName(target.name, target.namespaceURI)})`;
@@ -367,12 +384,12 @@ export class EditorToolbar extends HTMLElement {
           const group = node('section', undefined, 'jigsaw-context-group');
           group.append(more.container);
           insertActions.replaceChildren(...common, group);
-        } else insertActions.replaceChildren(...common);
+        } else insertActions.replaceChildren(...common.length ? common : [node('p', this.label('noActionsAvailable'))]);
         insertActions.dataset.entries = signature;
+        this.insertionTargets = targets;
       }
-      insert.hidden = !entries.length;
-      if (insert.hidden) insert.open = false;
     }
+    if (insert) insert.hidden = !targets.some(target => editor.document.schema.childElements(target.schema).length);
     const remove = this.toolbar.querySelector<HTMLDetailsElement>('[data-action="delete"]');
     const removeActions = remove?.querySelector<HTMLElement>('.jigsaw-menu-actions');
     if (remove && removeActions) {
