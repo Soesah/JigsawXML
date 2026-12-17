@@ -46,7 +46,24 @@
   <xsl:template match="caption"><figcaption><xsl:apply-templates/></figcaption></xsl:template>
   <xsl:template match="caption/title"><p><strong><xsl:apply-templates/></strong></p></xsl:template>
   <xsl:template match="table"><div class="table-scroll"><table><xsl:apply-templates/></table></div></xsl:template>
-  <xsl:template match="thead | tbody | tfoot | tr | th | td"><xsl:element name="{local-name()}"><xsl:apply-templates/></xsl:element></xsl:template>
+  <xsl:template match="thead"><thead><xsl:apply-templates/></thead></xsl:template>
+  <xsl:template match="tbody"><tbody><xsl:apply-templates/></tbody></xsl:template>
+  <xsl:template match="tfoot"><tfoot><xsl:apply-templates/></tfoot></xsl:template>
+  <xsl:template match="tr"><tr><xsl:apply-templates/></tr></xsl:template>
+  <xsl:template match="th">
+    <xsl:variable name="columns"><xsl:call-template name="span-value"><xsl:with-param name="value" select="@colspan"/></xsl:call-template></xsl:variable>
+    <xsl:variable name="rows"><xsl:call-template name="span-value"><xsl:with-param name="value" select="@rowspan"/></xsl:call-template></xsl:variable>
+    <th colspan="{$columns}" rowspan="{$rows}" align="{@align}"><xsl:apply-templates/></th>
+  </xsl:template>
+  <xsl:template match="td">
+    <xsl:variable name="columns"><xsl:call-template name="span-value"><xsl:with-param name="value" select="@colspan"/></xsl:call-template></xsl:variable>
+    <xsl:variable name="rows"><xsl:call-template name="span-value"><xsl:with-param name="value" select="@rowspan"/></xsl:call-template></xsl:variable>
+    <td colspan="{$columns}" rowspan="{$rows}" align="{@align}"><xsl:apply-templates/></td>
+  </xsl:template>
+  <xsl:template name="span-value">
+    <xsl:param name="value"/>
+    <xsl:choose><xsl:when test="$value"><xsl:value-of select="$value"/></xsl:when><xsl:otherwise>1</xsl:otherwise></xsl:choose>
+  </xsl:template>
   <xsl:template match="table-wrap-foot"><div class="metadata"><xsl:apply-templates/></div></xsl:template>
   <xsl:template match="ack | ref-list"><section class="references"><xsl:apply-templates/></section></xsl:template>
   <xsl:template match="ref"><div class="reference"><xsl:apply-templates/></div></xsl:template>

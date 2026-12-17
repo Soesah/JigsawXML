@@ -37,8 +37,33 @@
   <xsl:template match="db:thead"><thead><xsl:apply-templates/></thead></xsl:template>
   <xsl:template match="db:tbody"><tbody><xsl:apply-templates/></tbody></xsl:template>
   <xsl:template match="db:row"><tr><xsl:apply-templates/></tr></xsl:template>
-  <xsl:template match="db:entry"><td><xsl:apply-templates/></td></xsl:template>
-  <xsl:template match="db:thead/db:row/db:entry"><th><xsl:apply-templates/></th></xsl:template>
+  <xsl:template match="db:entry">
+    <xsl:variable name="columns"><xsl:call-template name="cals-colspan"/></xsl:variable>
+    <td colspan="{$columns}" rowspan="{number(translate(concat('0', @morerows), '+', '')) + 1}" align="{@align}"><xsl:apply-templates/></td>
+  </xsl:template>
+  <xsl:template match="db:thead/db:row/db:entry">
+    <xsl:variable name="columns"><xsl:call-template name="cals-colspan"/></xsl:variable>
+    <th colspan="{$columns}" rowspan="{number(translate(concat('0', @morerows), '+', '')) + 1}" align="{@align}"><xsl:apply-templates/></th>
+  </xsl:template>
+  <xsl:template name="cals-colspan">
+    <xsl:choose>
+      <xsl:when test="@namest and @nameend">
+        <xsl:variable name="start"><xsl:call-template name="column-number"><xsl:with-param name="column" select="ancestor::db:tgroup[1]/db:colspec[@colname=current()/@namest]"/></xsl:call-template></xsl:variable>
+        <xsl:variable name="end"><xsl:call-template name="column-number"><xsl:with-param name="column" select="ancestor::db:tgroup[1]/db:colspec[@colname=current()/@nameend]"/></xsl:call-template></xsl:variable>
+        <xsl:value-of select="number($end) - number($start) + 1"/>
+      </xsl:when>
+      <xsl:otherwise>1</xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+  <xsl:template name="column-number">
+    <xsl:param name="column"/>
+    <xsl:variable name="previous" select="$column/preceding-sibling::db:colspec[@colnum][1]"/>
+    <xsl:choose>
+      <xsl:when test="$column/@colnum"><xsl:value-of select="number(translate($column/@colnum, '+', ''))"/></xsl:when>
+      <xsl:when test="$previous"><xsl:value-of select="number(translate($previous/@colnum, '+', '')) + count($column/preceding-sibling::db:colspec) - count($previous/preceding-sibling::db:colspec)"/></xsl:when>
+      <xsl:otherwise><xsl:value-of select="count($column/preceding-sibling::db:colspec) + 1"/></xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
   <xsl:template match="db:bibliography"><section class="references"><xsl:apply-templates/></section></xsl:template>
   <xsl:template match="db:bibliography/db:title"><h2><xsl:apply-templates/></h2></xsl:template>
   <xsl:template match="db:bibliomixed"><p><xsl:apply-templates/></p></xsl:template>

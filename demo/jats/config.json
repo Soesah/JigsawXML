@@ -77,15 +77,22 @@
       { "attribute": "ref-type", "name": "Reference type" },
       { "attribute": "rid", "name": "Target XML IDs" }
     ] },
-    { "node": "table-wrap", "name": "Table with caption",
+    { "node": "table-wrap", "name": "Table", "roles": ["table"],
       "insertTemplate": "<table-wrap><caption><title>Table caption</title></caption><table><tbody><tr><td>Cell</td></tr></tbody></table></table-wrap>" },
     { "node": "caption", "name": "Caption" },
-    { "node": "table", "name": "Table" },
-    { "node": "thead", "name": "Table header" },
-    { "node": "tbody", "name": "Table body" },
-    { "node": "tr", "name": "Table row" },
-    { "node": "th", "name": "Table header cell" },
-    { "node": "td", "name": "Table cell" },
+    { "node": "table", "name": "Table grid", "roles": ["tableGrid"],
+      "insertTemplate": "<table><tbody><tr><td/></tr></tbody></table>" },
+    { "node": "thead", "name": "Table header", "roles": ["tableHeader"] },
+    { "node": "tbody", "name": "Table body", "roles": ["tableBody"] },
+    { "node": "tr", "name": "Table row", "roles": ["tableRow"] },
+    { "node": "th", "name": "Table header cell", "roles": ["tableHeaderCell"], "attributes": [
+      { "attribute": "colspan", "name": "Columns spanned" }, { "attribute": "rowspan", "name": "Rows spanned" },
+      { "attribute": "align", "name": "Alignment" }
+    ] },
+    { "node": "td", "name": "Table cell", "roles": ["tableCell"], "attributes": [
+      { "attribute": "colspan", "name": "Columns spanned" }, { "attribute": "rowspan", "name": "Rows spanned" },
+      { "attribute": "align", "name": "Alignment" }
+    ] },
     { "node": "table-wrap-foot", "name": "Table footnotes" },
     { "node": "ack", "name": "Acknowledgments" },
     { "node": "ref-list", "name": "References",

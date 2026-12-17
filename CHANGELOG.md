@@ -6,6 +6,7 @@ earlier dated sections describe pre-release development and use commit dates.
 ## Unreleased
 
 - Support nested table grids and CALS column counts, named columns and cell spans with schema-checked, metadata-preserving table commands.
+- Map the DocBook and JATS demos to table controls, render their supported spans, and restore safe JATS cell text editing; label the optional-caption JATS wrapper “Table”.
 - Add shared attribute configuration defaults with namespace-exact matching and field-by-field element overrides, including explicit false values.
 - Label the elements and attributes used in the DITA, DocBook and JATS samples, with consistent shared ID, language and link labels.
 

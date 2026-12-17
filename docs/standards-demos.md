@@ -84,12 +84,21 @@ cross-references, links and a bibliography. The self-contained XSLT 1.0 and
 shared `demo/standards.css` provide a deliberately generic presentation, not
 the upstream DocBook XSL distribution.
 
-Paragraphs, headings, inline emphasis/code, program listings and list paragraph
-content have editable mappings. Unsupported presentation mappings remain
-protected rather than converting generated HTML back into XML. The stylesheet
-renders the sample's simple CALS table but does not implement CALS spans,
-column widths or table-structure commands. Do not infer general DocBook
-presentation support from this demonstration.
+Paragraphs, headings, inline emphasis/code, program listings, list paragraphs
+and CALS cells have editable mappings. The table controls create a titled table
+and edit rows, columns and rectangular cell spans. `tgroup/@cols` and named
+column references are updated together, preserving titles, IDs and surviving
+column metadata. The stylesheet renders `namest`/`nameend` and `morerows`;
+column widths remain XML metadata rather than being interpreted as CSS.
+
+The exact XSD contains both titled `table` and untitled `informaltable`, with
+CALS `tgroup` or HTML-style alternatives. CALS tables may contain multiple
+groups, column specifications, named span definitions and nested `entrytbl`.
+The demo maps CALS groups, not the alternative HTML table vocabulary or
+media-object tables. Existing rectangular groups in untitled tables are also
+editable. Named `spanspec`, nested `entrytbl`, footer/section-local column
+definitions and irregular geometry remain protected. See
+[table commands](editing.md#table-commands) for precise limits.
 
 The configuration supplies explicit insertion templates for common containers
 and lists, rather than asking the editor to invent a structure from DocBook's
@@ -130,9 +139,18 @@ The journal and names are illustrative; the placeholder ISSN is not a real
 journal identifier. All study observations and counts are explicitly synthetic.
 No external article text, image or stylesheet is required.
 
-Generic self-contained XSLT and the shared CSS map paragraph, heading, emphasis
-and code content to editable surfaces. Tables are displayed, but spans and table
-commands are not configured. Other unsupported mappings remain protected.
+Generic self-contained XSLT and the shared CSS map paragraph, heading, emphasis,
+code and literal `th`/`td` output to editable surfaces. Cell text editing is
+independent of structural table commands: it uses the same unique source mapping
+and text/child checks as paragraphs.
+
+The **Table** entry denotes `table-wrap`; its caption is optional, not a
+different table variant. The inner `table` contains an HTML-style grid.
+The exact schema also permits direct rows, repeated bodies, column groups and
+a footer. The demo maps one sectioned body with an optional header, including
+`colspan`/`rowspan`; unsupported structural variants are refused. Table controls
+preserve the wrapper's label, caption, ID and footnotes, and create the wrapper
+rather than an invalid bare grid. Other unsupported mappings remain protected.
 JATS distinguishes list styles using the `list-type` attribute rather than
 different element names, so toolbar list conversion is deliberately not mapped.
 Existing list paragraphs still edit and split within their list item; list-item
