@@ -36,6 +36,22 @@ for (const demo of ['docbook', 'jats'] as const) {
       await expect(cell).toHaveText(originalText!);
       await page.getByRole('button', { name: 'Redo', exact: true }).click();
       await expect(cell).toHaveText(`${originalText}!`);
+      const breadcrumb = (name: string) => page.locator('jigsaw-editor-breadcrumbs details').filter({
+        has: page.locator('summary').filter({ hasText: new RegExp(`^${name}$`) }),
+      });
+      for (const [context, action] of [['Table row', 'Add row after'], ['Table cell', 'Add column after']]) {
+        await cell.click();
+        const menu = breadcrumb(context);
+        await menu.locator('summary').click();
+        await menu.getByRole('button', { name: action, exact: true }).click();
+        const changed = await save();
+        expect(changed).not.toBe(typed);
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        expect(await save()).toBe(typed);
+        await page.getByRole('button', { name: 'Redo', exact: true }).click();
+        expect(await save()).toBe(changed);
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      }
       const toolbarMenu = page.locator('details[data-action="table"]');
       for (const action of ['Add row after', 'Add column after']) {
         await cell.click();

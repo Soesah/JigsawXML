@@ -290,7 +290,9 @@ not support for every DocBook table model. Wrapped/CALS rich-table paste is
 not mapped; use the size picker and cell editing instead.
 
 Row breadcrumb menus offer row actions; cell breadcrumb menus offer column
-actions. The cell context menu offers merge and split direction submenus. Merging uses a
+actions. Their availability and failure explanations are checked when the menu
+opens, not while typing with it closed; commands still validate the live model
+when executed. The cell context menu offers merge and split direction submenus. Merging uses a
 single adjacent cell in the same header or body section; the cells must have
 matching edges and form a rectangle. Their content is kept in document order,
 without inserting whitespace. Merging is refused if the removed cell has

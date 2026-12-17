@@ -128,7 +128,8 @@ try {
       }, true);
     }, { processor });
     await page.goto(`${origin}/${demo.name}/${demo.name}-demo.html`);
-    await page.evaluate(() => customElements.whenDefined('jigsaw-xml'));
+    assert.deepEqual(failures, []);
+    await page.waitForFunction(() => customElements.get('jigsaw-xml'));
     if (processor === 'native' && !await page.evaluate(() => typeof XSLTProcessor === 'function')) {
       throw new Error(`${engine} has no native XSLTProcessor; use --processor=fallback.`);
     }
@@ -143,12 +144,16 @@ try {
         element.stylesheetUrl = `./${demo.xsl}`;
         element.configUrl = './config.json';
         const start = performance.now();
+        let timeout;
         const ready = new Promise((resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error('Benchmark initialization did not become ready.')), 30000);
           element.addEventListener('ready', () => resolve(performance.now() - start), { once: true });
           element.addEventListener('error', event => reject(new Error(event.detail.message)), { once: true });
         });
-        document.querySelector('jigsaw-xml').replaceWith(element);
-        return ready;
+        try {
+          document.querySelector('jigsaw-xml').replaceWith(element);
+          return await ready;
+        } finally { clearTimeout(timeout); }
       }, { demo, phase });
       await settle();
       await page.evaluate(() => { window.__bench.phase = 'idle'; });

@@ -172,6 +172,7 @@ export class EditorBreadcrumbs extends HTMLElement {
         this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', { detail, bubbles: true, composed: true }));
         details.open = false;
       }, undefined, () => positionMenu(details), true, translate, undefined, true);
+      const refreshTableActions: (() => void)[] = [];
       const mapping = editor.nodeConfig.getTableMapping();
       if (mapping) {
         const is = (target: ComplexNode | null, role: { name: string; namespaceURI: string | null }) =>
@@ -185,20 +186,20 @@ export class EditorBreadcrumbs extends HTMLElement {
           : inTable && (is(item, mapping.cell) || is(item, mapping.headerCell))
             ? ['addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const : [];
         for (const action of tableActions) {
-          const failure = editor.tableFailure(action, item);
           const control = button(label(action), () => {
             this.dispatchEvent(new CustomEvent<ContextAction>('jigsaw-context-action', {
               detail: { type: 'table', target: item, action }, bubbles: true, composed: true,
             }));
             details.open = false;
           }, true);
-          control.disabled = !!failure;
           const help = menuActionHelp(control, false, () => positionMenu(details));
-          if (failure) {
-            control.title = label(tableFailureKey[failure]);
-          }
-          help.update(label('helpForName').replace('{name}', label(action)),
-            failure ? label(tableFailureKey[failure]) : null);
+          refreshTableActions.push(() => {
+            const failure = editor.tableFailure(action, item);
+            control.disabled = !!failure;
+            control.title = label(failure ? tableFailureKey[failure] : action);
+            help.update(label('helpForName').replace('{name}', label(action)),
+              failure ? label(tableFailureKey[failure]) : null);
+          });
           actions.append(help.row);
         }
       }
@@ -214,6 +215,7 @@ export class EditorBreadcrumbs extends HTMLElement {
         if (details.open) {
           this.closeMenus(details);
           populateInsertions();
+          refreshTableActions.forEach(refresh => refresh());
           emptyStatus.remove();
           if (!actions.querySelector('button')) actions.append(emptyStatus);
           actions.style.width = '';

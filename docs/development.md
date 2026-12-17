@@ -246,6 +246,40 @@ staged documents repeatedly; that remains a correctness-sensitive cost.
 Paragraph typing performed no XSLT or full component render. Startup was
 primarily schema loading/parsing rather than XSLT or DOM construction.
 
+#### Deferring closed breadcrumb table checks
+
+The general fix keeps breadcrumb row/column controls but calculates their
+availability and localized failure help only when the corresponding menu opens.
+Reopening rechecks the live model and clears stale disabled/help state. No
+validation result is cached across edits; executing a command still constructs
+and validates its full staged plan. Context menus and open toolbar checks are
+unchanged.
+
+The identical uninstrumented workloads before / after produced:
+
+| Engine / processor | Demo | Cell key ms | Add row ms |
+|---|---|---:|---:|
+| Chromium fallback | DocBook | 66.9 / 24.5 | 108.7 / 65.9 |
+| Chromium fallback | JATS | 62.2 / 28.2 | 102.7 / 66.9 |
+| Firefox native | DocBook | 140 / 50 | 176 / 82 |
+| Firefox native | JATS | 136 / 57 | 171 / 90 |
+
+Separate instrumented windows confirm the cause: table-cell typing now makes
+zero table plans rather than 30; row insertion makes one actual plan rather
+than 31. DocBook cell-key document validations fell from 40 to 10, and JATS
+from 45 to 15. Inclusive breadcrumb-render medians fell from 85.9 to 12.7 ms
+and 65.4 to 6.3 ms respectively in Chromium, and from 179 to 20 ms and
+148 to 11 ms in Firefox. These phase windows and inclusive times are not the
+latency measurements in the table.
+
+DITA has no mapped table in this workload and should not benefit from this fix.
+Paragraph next-key medians remained approximately 16 ms in Chromium and
+13-23 ms in Firefox. Startup and non-table commands showed no consistent
+improvement; small changes between runs are noise, not claimed gains.
+Repeated visible move/section eligibility, removal checks and UI rebuilding
+remain potential general costs. They were not bypassed or cached because
+changes there require separate evidence and correctness/invalidation work.
+
 ## Presentation wrappers
 
 The renderer accepts safe noninteractive HTML presentation wrappers inside

@@ -56,6 +56,12 @@ beforeAll(() => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 
+afterEach(async () => {
+  document.querySelectorAll<HTMLDetailsElement>('details[open]').forEach(menu => { menu.open = false; });
+  // Drain jsdom's queued native toggle events before tearing down the document.
+  await new Promise(resolve => setTimeout(resolve, 0));
+});
+
 it('keeps boolean value, optional presence and configured help independent', () => {
   const { editor, controls, host } = setup();
   editor.nodeConfig = new NodeConfiguration([{ node: 'doc', name: 'Document', attributes: [
@@ -1245,6 +1251,68 @@ it('explains why an active list cannot be converted', () => {
   expect(toggle.disabled).toBe(true);
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
   expect(toggle.getAttribute('aria-description')).toContain('zonder inhoud te verliezen');
+  controls.dispose();
+});
+
+it('plans only opened breadcrumb table actions and refreshes their disabled reasons on reopening', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<doc><table><body><row><td>Cell</td></row></body></table></doc>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="table"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="table"><xs:complexType><xs:sequence>
+        <xs:element ref="head" minOccurs="0"/><xs:element ref="body"/>
+      </xs:sequence></xs:complexType></xs:element>
+      ${['head', 'body'].map(name => `<xs:element name="${name}"><xs:complexType><xs:sequence>
+        <xs:element ref="row" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>`).join('')}
+      <xs:element name="row"><xs:complexType><xs:choice maxOccurs="unbounded">
+        <xs:element ref="th"/><xs:element ref="td"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="th" type="xs:string"/><xs:element name="td" type="xs:string"/>
+    </xs:schema>`));
+  editor.nodeConfig = new NodeConfiguration({ nodes: [
+    { node: 'table', name: 'Table', roles: ['table'] },
+    { node: 'head', name: 'Head', roles: ['tableHeader'] },
+    { node: 'body', name: 'Body', roles: ['tableBody'] },
+    { node: 'row', name: 'Row', roles: ['tableRow'] },
+    { node: 'th', name: 'Header cell', roles: ['tableHeaderCell'] },
+    { node: 'td', name: 'Cell', roles: ['tableCell'] },
+  ] });
+  editor.getInsertableNames.mockReturnValue([]);
+  const failure = jest.spyOn(editor, 'tableFailure').mockImplementation(action => action === 'deleteColumn' ? 'spans' : null);
+  const execute = jest.spyOn(editor, 'editTable').mockReturnValue(null);
+  const row = editor.document.root.firstElementChild.firstElementChild.firstElementChild;
+  const cell = row.firstElementChild;
+  controls.setContext(cell);
+  for (let index = 0; index < 5; index++) controls.update();
+  expect(failure).not.toHaveBeenCalled();
+  const menus = Array.from(host.querySelectorAll<HTMLDetailsElement>('.jigsaw-breadcrumbs details'));
+  const rowMenu = menus.find(menu => menu.querySelector('summary')!.textContent === 'Row')!;
+  const cellMenu = menus.find(menu => menu.querySelector('summary')!.textContent === 'Cell')!;
+  openMenu(rowMenu);
+  expect(failure.mock.calls).toEqual([
+    ['addRowBefore', row], ['addRowAfter', row], ['deleteRow', row],
+  ]);
+  failure.mockClear();
+  openMenu(cellMenu);
+  expect(rowMenu.open).toBe(false);
+  expect(failure.mock.calls).toEqual([
+    ['addColumnBefore', cell], ['addColumnAfter', cell], ['deleteColumn', cell],
+  ]);
+  const remove = Array.from(cellMenu.querySelectorAll('button')).find(control => control.textContent === 'Delete column')!;
+  expect(remove.disabled).toBe(true);
+  expect(remove.getAttribute('aria-description')).toContain('spanning cells');
+  cellMenu.open = false;
+  failure.mockClear().mockReturnValue(null);
+  openMenu(cellMenu);
+  expect(failure).toHaveBeenCalledTimes(3);
+  expect(remove.disabled).toBe(false);
+  expect(remove.title).toBe('Delete column');
+  expect(remove.hasAttribute('aria-description')).toBe(false);
+  expect(remove.parentElement!.querySelector<HTMLButtonElement>('.jigsaw-help-toggle')!.hidden).toBe(true);
+  expect(cellMenu.querySelectorAll('.jigsaw-menu-action-help')).toHaveLength(3);
+  remove.click();
+  expect(execute).toHaveBeenCalledWith('deleteColumn', cell);
+  expect(cellMenu.open).toBe(false);
   controls.dispose();
 });
 
