@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Apply mapped inline formats to the whole word at a collapsed caret, preserving Unicode boundaries, existing markup, caret position and undo/redo; skip empty or ambiguous word ranges.
 - Avoid rebuilding closed insertion menus and planning closed toolbar table commands on every keystroke, improving DocBook and JATS typing without deferring edit validation.
 - Support nested table grids and CALS column counts, named columns and cell spans with schema-checked, metadata-preserving table commands.
 - Map the DocBook and JATS demos to table controls, render their supported spans, and restore safe JATS cell text editing; label the optional-caption JATS wrapper “Table”.

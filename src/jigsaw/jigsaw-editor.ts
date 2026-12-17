@@ -24,6 +24,7 @@ import { ComplexProcessingInstruction } from './document/elements/complex-proces
 import { isProcessingInstruction, isElement, isText } from './document/elements/complex-node-base';
 import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
+import { wordRangeAtCaret } from './util/word-range';
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
 import { flattenRichListItem, parseRichPaste, RichBlock, RichInline, RichList, RichPaste, RichPasteError } from './document/rich-paste';
 import { planTable, validMappedTableGeometry, TableAction, TableFailure, TablePlan } from './document/table-edit';
@@ -1355,8 +1356,9 @@ export class JigsawEditor extends EventEmitter {
     this.emit('changedDocument', { id: focus.uuid, offset });
   }
 
-  private inlinePlan(role: InlineRole): InlinePlan | null {
+  private inlinePlan(role: InlineRole): InlinePlan | 'noop' | null {
     const plan = this.buildInlinePlan(role);
+    if (plan === 'noop') return plan;
     return plan && !this.valueTreeError(plan.parent, plan.children) ? plan : null;
   }
 
@@ -1383,7 +1385,7 @@ export class JigsawEditor extends EventEmitter {
     });
   }
 
-  private buildInlinePlan(role: InlineRole): InlinePlan | null {
+  private buildInlinePlan(role: InlineRole): InlinePlan | 'noop' | null {
     const mapping = this.nodeConfig.getMapping(role);
     const selection = document.getSelection();
     if (!mapping || !selection?.rangeCount || this.composing) return null;
@@ -1402,9 +1404,21 @@ export class JigsawEditor extends EventEmitter {
     };
     const active = activeElement(range.startContainer);
     const sharedActive = active && active === activeElement(range.endContainer) ? active : null;
-    const element = sharedActive ?? mapped(range.commonAncestorContainer);
-    if (!element ||
-        element.getAttribute('contenteditable') !== 'true') return null;
+    const initialElement = sharedActive ?? mapped(range.commonAncestorContainer);
+    if (!initialElement ||
+        initialElement.getAttribute('contenteditable') !== 'true') return null;
+    let element: Element = initialElement;
+    if (selection.isCollapsed && !sharedActive) {
+      let candidate = this.document.root.getComplexNode(element.getAttribute('data-editor-node-id')!);
+      while (candidate && !this.nodeConfig.isBlockElement(candidate.schema.name, candidate.namespaceURI) &&
+          candidate.parentNode?.mixed && !this.isBlockContainer(candidate.parentNode)) {
+        const parent: Element | null | undefined = element.parentElement?.closest('[data-editor-node-id]');
+        if (!parent || parent.getAttribute('data-editor-node-id') !== candidate.parentNode.uuid ||
+            parent.getAttribute('contenteditable') !== 'true') return null;
+        candidate = candidate.parentNode;
+        element = parent;
+      }
+    }
     const id = element.getAttribute('data-editor-node-id');
     const node = id && this.document.root.getComplexNode(id);
     if (!node || !this.matchesRenderedModel(node, element)) return null;
@@ -1475,7 +1489,16 @@ export class JigsawEditor extends EventEmitter {
       return { kind: 'unwrap', parent, children, start: before + start, end: before + end, caretBoundary };
     }
 
-    if (selection.isCollapsed) return null;
+    if (selection.isCollapsed) {
+      const word = wordRangeAtCaret(element, range, child => {
+        const id = child.getAttribute('data-editor-node-id');
+        const model = id && this.document.root.getComplexNode(id);
+        return !!model && this.nodeConfig.isBlockElement(model.schema.name, model.namespaceURI);
+      });
+      if (!word) return 'noop';
+      const plan = this.buildInlineTextPlan(node, mapping, word.start, word.end);
+      return plan ? { ...plan, start, end: start } : null;
+    }
     return this.buildInlineTextPlan(node, mapping, start, end);
   }
 
@@ -1567,7 +1590,8 @@ export class JigsawEditor extends EventEmitter {
   }
 
   public canApplyInline(role: InlineRole): boolean {
-    return this.inlinePlan(role) !== null || this.crossInlinePlan(role) !== null;
+    const plan = this.inlinePlan(role);
+    return (plan !== null && plan !== 'noop') || this.crossInlinePlan(role) !== null;
   }
 
   public isInlineActive(role: InlineRole): boolean {
@@ -1587,7 +1611,8 @@ export class JigsawEditor extends EventEmitter {
     };
     const first = find(range.startContainer);
     if (first !== null && first === find(range.endContainer)) return true;
-    return this.inlinePlan(role)?.kind === 'unwrap' ||
+    const plan = this.inlinePlan(role);
+    return (plan !== null && plan !== 'noop' && plan.kind === 'unwrap') ||
       this.crossInlinePlan(role)?.plans.every(plan => plan.kind === 'unwrap') === true;
   }
 
@@ -1610,6 +1635,7 @@ export class JigsawEditor extends EventEmitter {
       return true;
     }
     const plan = this.inlinePlan(role);
+    if (plan === 'noop') return false;
     if (!plan) {
       this.emit('editError', 'This formatting is not allowed for the current selection.');
       return false;

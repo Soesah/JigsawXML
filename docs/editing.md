@@ -13,6 +13,15 @@ The paragraph role resolves a required choice when exactly one viable branch
 contains it, and lets list buttons turn compatible lists back into paragraphs.
 Assign semantic roles to node entries; see the
 [semantic role reference](roles.md#semantic-node-roles).
+With a collapsed caret, mapped inline formatting applies to the whole word
+inside or unambiguously beside the caret, using Unicode word boundaries and a
+letter-and-number fallback when word segmentation is unavailable. The caret
+stays at its original text offset. Empty content, punctuation, whitespace away
+from a word and ambiguous boundaries do nothing; no empty inline is inserted.
+An already active format still toggles off as before, and nonempty selections
+retain their existing behavior. Toolbar actions and formatting shortcuts use
+the same schema-checked command; other markup is preserved or the edit is
+explicitly refused when it cannot be represented safely.
 Configured tables also offer a size picker and schema-checked row and column
 insertion and deletion. These operations adjust spanning cells when allowed by
 the schema. Compatible adjacent cells can be

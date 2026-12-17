@@ -66,6 +66,7 @@ async function selectText(locator: Locator, start: number, end: number): Promise
     const texts: Text[] = [];
     while (walker.nextNode()) texts.push(walker.currentNode as Text);
     const boundary = (offset: number): [Node, number] => {
+      if (!texts.length && offset === 0) return [element, 0];
       for (const text of texts) {
         if (offset <= text.length) return [text, offset];
         offset -= text.length;
@@ -84,6 +85,42 @@ async function selectText(locator: Locator, start: number, end: number): Promise
 const recipe = (paragraph: string): string =>
   '<recipe id="1" slug="soup" servings="2" preparation_time="3" category_id="4">' +
   `<title>Soup</title><description><paragraph>${paragraph}</paragraph></description></recipe>`;
+
+const wordFormats = [
+  { role: 'bold', name: 'Bold', tag: 'strong', shortcut: 'ControlOrMeta+B' },
+  { role: 'italic', name: 'Italic', tag: 'em', shortcut: 'ControlOrMeta+I' },
+  { role: 'underline', name: 'Underline', tag: 'u', shortcut: 'ControlOrMeta+U' },
+  { role: 'strikethrough', name: 'Strikethrough', tag: 's', shortcut: 'ControlOrMeta+Shift+X' },
+  { role: 'code', name: 'Inline code', tag: 'code', shortcut: null },
+  { role: 'superscript', name: 'Superscript', tag: 'sup', shortcut: null },
+  { role: 'subscript', name: 'Subscript', tag: 'sub', shortcut: null },
+] as const;
+
+function wordFixture(content: string): Parameters<Harness['mount']>[0] {
+  return {
+    xml: `<doc><p>${content}</p></doc>`,
+    schema: `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p" type="inlineText"/><xs:element name="a" type="inlineText"/>
+      <xs:complexType name="inlineText" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+        ${wordFormats.map(format => `<xs:element ref="${format.role}"/>`).join('')}
+        <xs:element ref="a"/>
+      </xs:choice><xs:attribute name="href" type="xs:string"/></xs:complexType>
+      ${wordFormats.map(format => `<xs:element name="${format.role}" type="inlineText"/>`).join('')}
+    </xs:schema>`,
+    stylesheet: `<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+      <xsl:template match="/"><main><xsl:apply-templates/></main></xsl:template>
+      <xsl:template match="doc"><xsl:apply-templates/></xsl:template>
+      <xsl:template match="p"><p><xsl:apply-templates/></p></xsl:template>
+      <xsl:template match="a"><a href="{@href}"><xsl:apply-templates/></a></xsl:template>
+      ${wordFormats.map(format => `<xsl:template match="${format.role}"><${format.tag}><xsl:apply-templates/></${format.tag}></xsl:template>`).join('')}
+    </xsl:stylesheet>`,
+    config: { nodes: [
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      ...wordFormats.map(format => ({ node: format.role, name: format.name, roles: [format.role] })),
+    ] },
+  };
+}
 
 for (const processor of ['fallback', 'native'] as const) {
   test.describe(`${processor} XSLT`, () => {
@@ -185,6 +222,94 @@ for (const processor of ['fallback', 'native'] as const) {
       await insert.locator('summary').click();
       await expect(insert.getByText('No actions are available here.')).toBeVisible();
       await expect(insert.getByRole('button', { name: 'Paragraph (Document)', exact: true })).toHaveCount(0);
+    });
+
+    test('formats the cursor word through every mapped toolbar action and formatting shortcut', async ({ localPage: page }) => {
+      test.setTimeout(60000);
+      for (const format of wordFormats) {
+        for (const offset of [0, 2, 5]) {
+          await mount(page, wordFixture('hello world'));
+          const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+          await selectText(paragraph, offset, offset);
+          await page.getByRole('button', { name: format.name, exact: true }).click();
+          await expect(paragraph.locator(format.tag)).toHaveText('hello');
+          expect(await save(page)).toBe(`<doc><p><${format.role}>hello</${format.role}> world</p></doc>`);
+          expect(await paragraph.evaluate(() => ({
+            text: document.getSelection()!.anchorNode?.textContent,
+            offset: document.getSelection()!.anchorOffset,
+            collapsed: document.getSelection()!.isCollapsed,
+          }))).toEqual({ text: 'hello', offset, collapsed: true });
+          if (offset === 2) {
+            await page.getByRole('button', { name: 'Undo', exact: true }).click();
+            expect(await save(page)).toBe('<doc><p>hello world</p></doc>');
+            await page.getByRole('button', { name: 'Redo', exact: true }).click();
+            await expect(paragraph.locator(format.tag)).toHaveText('hello');
+          }
+        }
+        if (format.shortcut) {
+          await mount(page, wordFixture('hello world'));
+          const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+          await selectText(paragraph, 2, 2);
+          await page.keyboard.press(format.shortcut);
+          await expect(paragraph.locator(format.tag)).toHaveText('hello');
+        }
+      }
+    });
+
+    test('does not create empty inline formats or history without an unambiguous cursor word', async ({ localPage: page }) => {
+      test.setTimeout(60000);
+      for (const [content, offset] of [['', 0], ['foo  bar', 4], ['...', 1], ['hello世界', 5], ['😀', 1]] as const) {
+        await mount(page, wordFixture(content));
+        const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+        for (const format of wordFormats) {
+          await selectText(paragraph, offset, offset);
+          await expect(page.getByRole('button', { name: format.name, exact: true })).toBeDisabled();
+          if (format.shortcut) await page.keyboard.press(format.shortcut);
+          expect(await save(page)).toBe(content ? `<doc><p>${content}</p></doc>` : '<doc><p/></doc>');
+        }
+        await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+        expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+      }
+    });
+
+    test('keeps nested formatting, links, Unicode words and the original cursor through history', async ({ localPage: page }) => {
+      test.setTimeout(60000);
+      for (const format of wordFormats) {
+        const other = format.role === 'italic' ? 'bold' : 'italic';
+        const content = `un<${other}>believ</${other}>able <a href="/friend">café</a>`;
+        await mount(page, wordFixture(content));
+        const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+        await selectText(paragraph, 5, 5);
+        await page.getByRole('button', { name: format.name, exact: true }).click();
+        const formatted = `<doc><p><${format.role}>un<${other}>believ</${other}>able</${format.role}> <a href="/friend">café</a></p></doc>`;
+        expect(await save(page)).toBe(formatted);
+        await expect(paragraph.locator('a')).toHaveAttribute('href', '/friend');
+        const caret = () => paragraph.evaluate(() => ({
+          text: document.getSelection()!.anchorNode?.textContent,
+          offset: document.getSelection()!.anchorOffset,
+          collapsed: document.getSelection()!.isCollapsed,
+        }));
+        expect(await caret()).toEqual({ text: 'believ', offset: 3, collapsed: true });
+        await page.keyboard.press('ControlOrMeta+z');
+        expect(await save(page)).toBe(`<doc><p>${content}</p></doc>`);
+        expect(await caret()).toEqual({ text: 'believ', offset: 3, collapsed: true });
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        expect(await save(page)).toBe(formatted);
+        expect(await caret()).toEqual({ text: 'believ', offset: 3, collapsed: true });
+      }
+      for (const word of ['café', 'élan', '𐐀word', '42']) {
+        await mount(page, wordFixture(`${word} next`));
+        const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+        await selectText(paragraph, 2, 2);
+        await page.keyboard.press('ControlOrMeta+B');
+        await expect(paragraph.locator('strong')).toHaveText(word);
+      }
+      await page.evaluate(() => { Reflect.deleteProperty(Intl, 'Segmenter'); });
+      await mount(page, wordFixture('élan 42'));
+      const paragraph = page.locator('.jigsaw-content p[contenteditable="true"]');
+      await selectText(paragraph, 2, 2);
+      await page.getByRole('button', { name: 'Italic', exact: true }).click();
+      await expect(paragraph.locator('em')).toHaveText('élan');
     });
 
     test('edits and formats text through safe presentation wrappers', async ({ localPage: page }) => {

@@ -5,7 +5,7 @@ import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
 import { ComplexText } from './document/elements/complex-text';
 import { JigsawEditor } from './jigsaw-editor';
-import { NodeConfiguration } from './node-config/node-configuration';
+import { inlineRoles, InlineRole, NodeConfiguration } from './node-config/node-configuration';
 import { parseXMLDocument } from './util/dom.util';
 import { DOMRenderer } from './renderer/dom-renderer';
 import { validateDocument } from './schema/schema-validation';
@@ -49,8 +49,8 @@ const select = (node: ComplexNode, html: string, start: number, end: number) => 
   mapChildren(node, element);
   document.body.appendChild(element);
   const range = document.createRange();
-  range.setStart(element.firstChild!, start);
-  range.setEnd(element.firstChild!, end);
+  range.setStart(element.firstChild ?? element, start);
+  range.setEnd(element.firstChild ?? element, end);
   document.getSelection()!.removeAllRanges();
   document.getSelection()!.addRange(range);
   return element;
@@ -1142,6 +1142,129 @@ it('inserts an empty Cook, accepts a caret and text, and preserves save and undo
   editor.redo();
   expect(xml(editor)).toContain('<cook>Carl</cook>');
   expect(xml(editor)).not.toContain('<cook> van ');
+});
+
+describe('inline words at a collapsed caret', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="p" type="inlineText"/>
+    <xs:complexType name="inlineText" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+      ${inlineRoles.map(role => `<xs:element ref="${role}"/>`).join('')}
+      <xs:element name="a"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded">
+        ${inlineRoles.map(role => `<xs:element ref="${role}"/>`).join('')}
+      </xs:choice><xs:attribute name="href" type="xs:string" use="required"/></xs:complexType></xs:element>
+      <xs:element name="img"><xs:complexType/></xs:element>
+    </xs:choice></xs:complexType>
+    ${inlineRoles.map(role => `<xs:element name="${role}" type="inlineText"/>`).join('')}
+  </xs:schema>`;
+  const mappings = { nodes: [
+    { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+    ...inlineRoles.map(role => ({ node: role, name: role, roles: [role] })),
+  ] };
+  const setupWord = (content: string, offset: number) => {
+    const source = `<doc><p>${content}</p></doc>`;
+    const editor = makeEditor(source, xsd, mappings);
+    const paragraph = editor.document.root.firstElementChild;
+    const element = select(paragraph, content, 0, 0);
+    element.querySelectorAll('[data-editor-node-id]').forEach(child => child.setAttribute('contenteditable', 'true'));
+    const range = document.createRange();
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let remaining = offset;
+    let point: Node = element;
+    while (walker.nextNode()) {
+      point = walker.currentNode;
+      if (remaining <= point.textContent!.length) break;
+      remaining -= point.textContent!.length;
+    }
+    range.setStart(point, remaining); range.collapse(true);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    return { editor, source, paragraph, element };
+  };
+
+  it.each(inlineRoles)('formats the whole word at its beginning, middle and end with %s', role => {
+    for (const offset of [0, 2, 5]) {
+      const { editor, source, paragraph } = setupWord('hello world', offset);
+      const changed = jest.fn();
+      editor.on('changedDocument', changed);
+      expect(editor.canApplyInline(role)).toBe(true);
+      expect(editor.applyInline(role)).toBe(true);
+      expect(xml(editor)).toBe(`<doc><p><${role}>hello</${role}> world</p></doc>`);
+      expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({
+        data: { id: paragraph.uuid, offset, selectionEnd: offset },
+      }));
+      const formatted = xml(editor);
+      editor.undo();
+      expect(xml(editor)).toBe(source);
+      editor.redo();
+      expect(xml(editor)).toBe(formatted);
+    }
+  });
+
+  it.each(inlineRoles)('does nothing without a single word for %s', role => {
+    for (const [content, offset] of [['', 0], ['foo  bar', 4], ['...', 1], ['hello世界', 5], ['😀', 1]] as const) {
+      const { editor, source } = setupWord(content, offset);
+      const error = jest.fn(); const changed = jest.fn();
+      editor.on('editError', error); editor.on('changedDocument', changed);
+      expect(editor.canApplyInline(role)).toBe(false);
+      expect(editor.applyInline(role)).toBe(false);
+      expect(xml(editor)).toBe(source.replace('<p></p>', '<p/>'));
+      expect(editor.canUndo).toBe(false);
+      expect(error).not.toHaveBeenCalled();
+      expect(changed).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(inlineRoles)('retains nested and adjacent other formats and links with %s', role => {
+    const other: InlineRole = role === 'italic' ? 'bold' : 'italic';
+    const content = `un<${other}>believ</${other}>able <a href="/friend">café</a>`;
+    const { editor } = setupWord(content, 5);
+    expect(editor.applyInline(role)).toBe(true);
+    expect(xml(editor)).toBe(`<doc><p><${role}>un<${other}>believ</${other}>able</${role}> <a href="/friend">café</a></p></doc>`);
+  });
+
+  it.each(['café', 'élan', '𐐀word', '42'])('uses complete Unicode word boundaries for %s', word => {
+    const { editor } = setupWord(`${word} next`, 2);
+    expect(editor.applyInline('bold')).toBe(true);
+    expect(xml(editor)).toBe(`<doc><p><bold>${word}</bold> next</p></doc>`);
+  });
+
+  it('uses the Unicode fallback when Intl.Segmenter is unavailable', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(Intl, 'Segmenter')!;
+    Object.defineProperty(Intl, 'Segmenter', { value: undefined, configurable: true });
+    try {
+      const { editor } = setupWord('élan 42', 2);
+      expect(editor.applyInline('italic')).toBe(true);
+      expect(xml(editor)).toBe('<doc><p><italic>élan</italic> 42</p></doc>');
+    } finally { Object.defineProperty(Intl, 'Segmenter', descriptor); }
+  });
+
+  it.each([
+    '<italic>un</italic><underline>believable</underline>',
+    'pre<a href="/friend">fix</a>ed',
+  ])('formats across adjacent markup without discarding it: %s', content => {
+    const { editor } = setupWord(content, 4);
+    expect(editor.applyInline('bold')).toBe(true);
+    expect(xml(editor)).toBe(`<doc><p><bold>${content}</bold></p></doc>`);
+  });
+
+  it('refuses word formatting when the schema does not allow the mapped wrapper', () => {
+    const source = '<doc><p>hello</p></doc>';
+    const editor = makeEditor(source, xsd.replace('name="p" type="inlineText"', 'name="p" type="xs:string"'), mappings);
+    select(editor.document.root.firstElementChild, 'hello', 2, 2);
+    const error = jest.fn();
+    editor.on('editError', error);
+    expect(editor.canApplyInline('bold')).toBe(false);
+    expect(editor.applyInline('bold')).toBe(false);
+    expect(xml(editor)).toBe(source);
+    expect(editor.canUndo).toBe(false);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.stringContaining('not allowed') }));
+  });
+
+  it('keeps images outside the adjacent word', () => {
+    const { editor } = setupWord('foo<img/>bar', 3);
+    expect(editor.applyInline('bold')).toBe(true);
+    expect(xml(editor)).toBe('<doc><p><bold>foo</bold><img/>bar</p></doc>');
+  });
 });
 
 it('wraps selected text, preserves inline elements and supports undo and redo', () => {
