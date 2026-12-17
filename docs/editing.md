@@ -5,7 +5,7 @@
 The interface includes schema-aware insertion and deletion, an attribute
 side panel, undo/redo, search and replace, word count, display settings and
 configurable help. Rich-text controls use explicit roles on configured schema
-nodes; structured item splitting requires an explicit configuration.
+nodes; non-list structured item splitting requires an explicit configuration.
 The toolbar's **Enter fullscreen** button expands the editor to the browser
 viewport while keeping browser controls visible. Use **Exit fullscreen** or Escape to exit; availability
 depends on browser popover support and the host page.
@@ -438,6 +438,15 @@ to configured node roles. A heading can create a section and its required
 heading and body when the schema requires that structure. Pasted content is
 validated against the live schema and configured values, and is one undoable
 change, including when replacing a selection across compatible adjacent blocks.
+Fresh pasted elements use the same insertion templates, contextual targets and
+role-guided required-child construction as insertion and splitting. This includes
+paragraph-containing list items and table cells with a unique editable paragraph.
+Matching empty structural defaults can be filled; protected template content is
+never overwritten to force a paste. Compatible text-block merges use the same
+additions-only completion without reapplying templates to existing elements.
+Clipboard interpretation, heading hierarchy, list flattening and table geometry
+remain specialized. Wrapped/CALS table paste is not supported; the existing
+schema-valid text fallback may apply. Plain-text paste remains a text edit.
 Existing text around the selection is retained when it can be placed
 without losing XML metadata or violating the schema. If a heading cannot be
 placed as a heading or section without moving existing content, it is pasted

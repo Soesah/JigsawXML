@@ -1043,13 +1043,13 @@ describe('Jigsaw editor regressions', () => {
     container.remove();
   });
 
-  it('does not split a configured item if a required sibling would be missing', () => {
+  it('completes required siblings when splitting a configured item', () => {
     const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
       <xs:element name="list"><xs:complexType><xs:sequence><xs:element ref="item" maxOccurs="2"/></xs:sequence></xs:complexType></xs:element>
       <xs:element name="item"><xs:complexType><xs:sequence><xs:element ref="name"/><xs:element ref="amount"/></xs:sequence></xs:complexType></xs:element>
       <xs:element name="name" type="xs:string"/><xs:element name="amount" type="xs:string"/>
     </xs:schema>`;
-    const xml = '<list><item><name>hello</name><amount>1</amount></item></list>';
+    const xml = '<list><item><name xmlns:x="urn:kept">hello</name><amount>1</amount></item></list>';
     const doc = new ComplexDocument(parseXMLDocument(xml), parseXMLDocument(schema));
     const editor = Object.create(JigsawEditor.prototype) as JigsawEditor;
     Object.assign(editor, { document: doc, subscribers: [], nodeConfig: new NodeConfiguration({
@@ -1068,8 +1068,13 @@ describe('Jigsaw editor regressions', () => {
     document.getSelection()!.addRange(range);
     el.addEventListener('keydown', editor.handleDomEvent.bind(editor), { once: true });
     el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const expected = '<list><item><name xmlns:x="urn:kept">he</name><amount>1</amount></item>' +
+      '<item><name xmlns:x="urn:kept">llo</name><amount/></item></list>';
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(expected);
+    editor.undo();
     expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(xml);
-    expect(editor.canUndo).toBe(false);
+    editor.redo();
+    expect(new XMLSerializer().serializeToString(doc.getXML())).toBe(expected);
     el.remove();
   });
 

@@ -22,18 +22,21 @@ export function createInsertableNode(
   namespaceURI: string | null = null,
   createChild?: ChildFactory,
   preferred?: ElementMapping | ((parent: ComplexNode) => ElementMapping | undefined),
+  deferChildren = false,
 ): ComplexNode | null {
   const definitions = schema.childElements(parent.schema).filter((element) => element.name === name && element.namespaceURI === namespaceURI);
   const definition = definitions.length === 1 ? definitions[0] : undefined;
   const key = `${namespaceURI ?? ''}|${name}`;
   if (!definition || ancestors.includes(key) || ancestors.length >= 32 ||
-      (definition.valueType === SchemaType.Number && definition.fixedValue === undefined) ||
-      (definition.simpleType && validateElementValue('', definition.simpleType, definition.fixedValue) !== null) ||
+      (!deferChildren && ((definition.valueType === SchemaType.Number && definition.fixedValue === undefined) ||
+        (definition.simpleType && validateElementValue('', definition.simpleType, definition.fixedValue) !== null))) ||
       definition.attributes.some((attribute) => attribute.use === SchemaAttributeUse.Required)) return null;
 
   const prefix = namespaceURI && namespaceURI === parent.namespaceURI && parent.name.includes(':')
     ? `${parent.name.split(':')[0]}:` : '';
   const node = new ComplexNode(`${prefix}${name}`, parent, definition, 0, namespaceURI);
+  // Supplied-content plans complete and validate their detached shells before committing.
+  if (deferChildren) return node;
   if (definition.valueType === SchemaType.String ||
       (definition.valueType === SchemaType.Number && definition.fixedValue !== undefined)) return node;
   const type = definition.complexType;

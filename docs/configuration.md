@@ -170,18 +170,36 @@ name and namespace URI. Declare namespaces on the root when needed; prefixes
 need not match the document. XML document types, entity declarations and reserved
 editor IDs are rejected. The supported XSD rules and configured value choices
 are checked; missing required children are created as in normal insertion,
-including the unique paragraph-role choice where applicable. Unsupported, ambiguous or invalid templates produce a console
+including their own configured templates and role-guided/contextual defaults.
+Unsupported, ambiguous or invalid templates produce a console
 configuration warning and fall back to ordinary insertion. Completion is
-bounded and does not synthesize required attributes or choose between alternatives
-without a unique paragraph-role branch.
+bounded, rejects recursive template construction, and does not invent required
+attribute values. Supply those attributes in an applicable template. Alternatives
+need a unique schema-valid completion or a uniquely preferred default branch.
 
 Templates apply to newly created elements, including required descendants and
-configured `splitItems`, not to existing, moved, wrapped or pasted content.
+configured `splitItems` and elements constructed from rich clipboard HTML.
+They do not rewrite existing, moved or wrapped XML. Plain-text paste retains the
+normal text-editing path.
 For a split item, the template must have exactly one matching direct content
 child; split text is appended to that child's defaults. If it cannot be
 combined safely, the split is refused. Insertion and its defaults are one
 undoable change. Focus moves to the first text-editable template element.
 The demo creates an empty `amount` alongside `name` for new ingredients.
+
+Supplied content fills matching empty structural placeholders. Nonempty defaults,
+attributes, CDATA, comments and processing instructions are not disposable
+placeholders: a conflicting replacement is refused rather than losing XML.
+Mixed/simple text defaults are retained before supplied text. When untouched
+defaults must appear between supplied children, construction preserves both
+relative orders and requires a unique schema-valid placement. Required-child
+completion, splitting, compatible text-block merging and rich paste share this
+additions-only planner. Roles suggest suitable content; contextual policies
+resolve choices without changing schema requirements. Final document validation
+also rejects duplicate IDs and invalid references before committing a change.
+Specialized table geometry/span operations, section moves and block/list
+conversions retain their dedicated planners and conservative refusal rules;
+this is not automatic completion for every structural command.
 
 ### Preferred insertion positions
 
@@ -270,6 +288,7 @@ and templates. See [list Enter behavior](editing.md#inline-and-block-formatting)
 For structured repeating items, `splitItems` can map `container`, `item` and
 direct `content` child element names (each with an optional `namespaceURI`).
 Enter in the mapped child splits it into a new sibling item if both items meet
-the schema. Other children remain on the original item; items or content with
-non-namespace attributes, or schemas requiring additional children on the new
-item, cannot be split this way.
+the schema. Other children remain on the original item; required siblings on the
+new item use normal construction defaults and templates. Items or content with
+non-namespace attributes, ambiguous completions or unavailable required values
+cannot be split this way.

@@ -1,6 +1,5 @@
 import { EDITOR_NAMESPACE } from '../core/info';
 import { NodeConfiguration, validateConfiguredValue } from '../node-config/node-configuration';
-import { SchemaContentTypes, SchemaComplexTypeStructure, isSchemaElementOccurance } from '../schema/definition/schema-complex-type';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { SchemaElement } from '../schema/definition/schema-element';
 import { validateElement } from '../schema/schema-validation';
@@ -10,12 +9,14 @@ import { ComplexDocument } from './complex-document';
 import { ComplexNode } from './elements/complex-node';
 import { isElement, isText } from './elements/complex-node-base';
 import { createInsertableNode } from './insertable-nodes';
+import { completeChildren } from './child-construction';
 
 type Result = { element: Element } | { error: string };
 
 /** Parse and validate a configured template before using it as a source of new model nodes. */
 export function prepareInsertionTemplate(documentModel: ComplexDocument, config: NodeConfiguration,
-  name: string, namespaceURI: string | null, input: unknown, definition?: SchemaElement): Result {
+  name: string, namespaceURI: string | null, input: unknown, definition?: SchemaElement,
+  ancestors: SchemaElement[] = []): Result {
   try {
     if (typeof input !== 'string' && !(Array.isArray(input) && input.every(part => typeof part === 'string'))) {
       throw new Error('The template must be an XML string or an array of strings.');
@@ -34,65 +35,31 @@ export function prepareInsertionTemplate(documentModel: ComplexDocument, config:
     };
     inspect(root);
     const model = documentModel.parseComplexNode(root, null, 0, definition);
-
+    if (ancestors.includes(model.schema) || ancestors.length >= 32) {
+      throw new Error('Insertion templates require recursive construction.');
+    }
+    const preference = (parent: ComplexNode) => config.getDefaultChild(
+      { name: parent.schema.name, namespaceURI: parent.namespaceURI },
+      documentModel.schema.childElements(parent.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI })));
+    const create = (name: string, parent: ComplexNode, trail: string[], namespaceURI: string | null): ComplexNode | null => {
+      const definitions = documentModel.schema.childElements(parent.schema).filter(child =>
+        child.name === name && child.namespaceURI === namespaceURI);
+      if (definitions.length !== 1) return null;
+      const input = config.getInsertTemplate(name, namespaceURI);
+      if (input !== undefined) {
+        const result = prepareInsertionTemplate(documentModel, config, name, namespaceURI, input, definitions[0],
+          [...ancestors, model.schema]);
+        if ('error' in result) throw new Error(result.error);
+        return documentModel.parseComplexNode(result.element, parent, 0, definitions[0]);
+      }
+      return createInsertableNode(documentModel.schema, name, parent, trail, namespaceURI, create, preference);
+    };
     const complete = (node: ComplexNode): void => {
       node.elementChildNodes.forEach(complete);
-      if (node.acceptsChildren(node.childNodes)) return;
-      const type = node.schema.complexType;
-      if (!type || type.mixed) throw new Error(`Invalid contents for '${node.name}'.`);
-      const candidates = new Map<string, { name: string; namespaceURI: string | null }>();
-      const collect = (item: SchemaComplexTypeStructure, multiplier: number): number => {
-        const minimum = multiplier * item.min;
-        if (!minimum) return 0;
-        if (!Number.isSafeInteger(minimum) || minimum > 100) throw new Error('The template requires too many default children.');
-        if (isSchemaElementOccurance(item)) {
-          const identity = { name: item.name, namespaceURI: item.namespaceURI ?? null };
-          candidates.set(JSON.stringify(identity), identity);
-          return minimum;
-        }
-        if (item.type === SchemaContentTypes.Empty) return 0;
-        return item.structure.reduce((sum, child) => sum + collect(child, minimum), 0);
-      };
-      const limit = collect(type, 1);
-      if (limit > 100) throw new Error('The template requires too many default children.');
-      const original = node.childNodes.map((child, index) => ({ child, key: `o${index}` }));
-      let states = [original];
-      const signature = (parts: typeof original) => parts.filter(part => isElement(part.child)).map(part => part.key).join('|');
-      const seen = new Set([signature(original)]);
-      for (let count = 0; count <= limit && states.length; count++) {
-        const matches = states.filter(state => node.acceptsChildren(state.map(part => part.child)));
-        const preferred = config.getDefaultChild(
-          { name: node.schema.name, namespaceURI: node.namespaceURI },
-          documentModel.schema.childElements(node.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI })));
-        const containsPreferred = (child: ComplexNode): boolean => !!preferred &&
-          ((child.schema.name === preferred.name && child.namespaceURI === preferred.namespaceURI) ||
-            child.elementChildNodes.some(containsPreferred));
-        const preferredMatches = matches.filter(state => state.some(part =>
-          part.key.startsWith('g') && isElement(part.child) && containsPreferred(part.child)));
-        const match = matches.length === 1 ? matches[0] : preferredMatches.length === 1 ? preferredMatches[0] : null;
-        if (match) {
-          node.setChildNodes(match.map(part => part.child));
-          return;
-        }
-        if (matches.length > 1) throw new Error(`Required children of '${node.name}' are ambiguous.`);
-        const next: typeof states = [];
-        for (const state of states) for (const candidate of candidates.values()) {
-          const child = createInsertableNode(documentModel.schema, candidate.name, node, [], candidate.namespaceURI,
-            undefined, preferred);
-          if (!child) continue;
-          for (let index = 0; index <= state.length; index++) {
-            const parts = [...state];
-            parts.splice(index, 0, { child, key: `g${JSON.stringify(candidate)}` });
-            const key = signature(parts);
-            if (seen.has(key)) continue;
-            seen.add(key);
-            next.push(parts);
-            if (seen.size > 10000) throw new Error('The template requires an unsupported amount of schema completion.');
-          }
-        }
-        states = next;
-      }
-      throw new Error(`Required children of '${node.name}' cannot be completed.`);
+      const result = completeChildren(node, node.childNodes, (name, namespaceURI) =>
+        create(name, node, [], namespaceURI), preference(node));
+      if ('error' in result) throw new Error(result.error);
+      node.setChildNodes(result.children);
     };
     complete(model);
     const resultDocument = new Document();

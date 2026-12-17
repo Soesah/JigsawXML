@@ -19,6 +19,32 @@ it('completes omitted required children around supplied defaults', () => {
     .toBe('<item code="5"><name/><amount>100</amount></item>');
 });
 
+it('uses nested templates for omitted children that require attributes', () => {
+  const mappings = new NodeConfiguration([{ node: 'item', name: 'Item', insertTemplate: '<item code="5"/>' }]);
+  const result = prepareInsertionTemplate(doc(), mappings, 'list', null, '<list/>');
+  expect('element' in result && new XMLSerializer().serializeToString(result.element))
+    .toBe('<list><item code="5"><name/></item></list>');
+});
+
+it('refuses cyclic template completion without modifying the source', () => {
+  const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="branch"><xs:complexType><xs:choice>
+      <xs:element ref="p"/><xs:element ref="container"/>
+    </xs:choice></xs:complexType></xs:element>
+    <xs:element name="container"><xs:complexType><xs:sequence>
+      <xs:element ref="branch"/>
+    </xs:sequence></xs:complexType></xs:element>
+    <xs:element name="p" type="xs:string"/>
+  </xs:schema>`;
+  const source = '<branch><p/></branch>';
+  const model = new ComplexDocument(parseXMLDocument(source), parseXMLDocument(xsd));
+  const input = '<branch><container/></branch>';
+  const mappings = new NodeConfiguration([{ node: 'branch', name: 'Branch', insertTemplate: input }]);
+  expect(prepareInsertionTemplate(model, mappings, 'branch', null, input))
+    .toHaveProperty('error', expect.stringContaining('recursive'));
+  expect(new XMLSerializer().serializeToString(model.getXML())).toBe(source);
+});
+
 it('uses the paragraph role to resolve a required choice in an incomplete template', () => {
   const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
     <xs:element name="section"><xs:complexType><xs:sequence>

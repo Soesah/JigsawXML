@@ -2399,6 +2399,244 @@ it('does not route Enter in a table cell to section creation', () => {
   expect(editor.canUndo).toBe(false);
 });
 
+describe('shared schema-valid content construction', () => {
+  it('pastes blocks into a structurally classified mixed container without changing surrounding XML', () => {
+    const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType mixed="true"><xs:sequence>
+        <xs:element ref="p" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p" type="xs:string"/>
+    </xs:schema>`;
+    const source = '<doc>\n<p xmlns:x="urn:kept">Before</p>\n<p>After</p>\n</doc>';
+    const editor = makeEditor(source, xsd, { nodes: [
+      { node: 'doc', name: 'Document', roles: ['blockContainer'] },
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+    ] });
+    pasteHTML(editor, select(editor.document.root.firstElementChild, 'Before', 6, 6), '<p>One</p><p>Two</p>');
+    const expected = '<doc>\n<p xmlns:x="urn:kept">Before</p><p>One</p><p>Two</p>\n<p>After</p>\n</doc>';
+    expect(xml(editor)).toBe(expected);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(expected);
+  });
+
+  const key = (editor: JigsawEditor, element: HTMLElement, value = 'Enter') => {
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
+  };
+  const paragraphSchema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element ref="p" maxOccurs="unbounded"/>
+    </xs:sequence></xs:complexType></xs:element>
+    <xs:element name="p"><xs:complexType mixed="true"><xs:sequence>
+      <xs:element name="mark" type="xs:string"/>
+    </xs:sequence><xs:attribute name="id" type="xs:ID"/></xs:complexType></xs:element>
+  </xs:schema>`;
+  const paragraphRoles = { nodes: [{ node: 'p', name: 'Paragraph', roles: ['paragraph'] }] };
+
+  it('completes required mixed children on split and restores exact XML with history', () => {
+    const source = '<doc><p><mark/>First</p></doc>';
+    const editor = makeEditor(source, paragraphSchema, paragraphRoles);
+    const paragraph = editor.document.root.firstElementChild;
+    const element = select(paragraph, '<span></span>First', 0, 0);
+    const range = document.createRange();
+    range.setStart(element.lastChild!, 2);
+    range.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    key(editor, element);
+    const expected = '<doc><p><mark/>Fi</p><p><mark/>rst</p></doc>';
+    expect(xml(editor)).toBe(expected);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(expected);
+  });
+
+  it('uses supplied split content rather than guessing an otherwise ambiguous required choice', () => {
+    const xsd = paragraphSchema.replace('<xs:element name="mark" type="xs:string"/>',
+      '<xs:choice><xs:element name="strong" type="xs:string"/><xs:element name="em" type="xs:string"/></xs:choice>');
+    const source = '<doc><p><strong>First</strong></p></doc>';
+    const editor = makeEditor(source, xsd, paragraphRoles);
+    const paragraph = editor.document.root.firstElementChild;
+    const element = select(paragraph, '<strong>First</strong>', 0, 0);
+    const range = document.createRange();
+    range.setStart(element.firstChild!.firstChild!, 2);
+    range.collapse(true);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    key(editor, element);
+    const expected = '<doc><p><strong>Fi</strong></p><p><strong>rst</strong></p></doc>';
+    expect(xml(editor)).toBe(expected);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(expected);
+  });
+
+  it('refuses a split whose template duplicates an existing ID without changing live nodes', () => {
+    const xsd = paragraphSchema.replace('<xs:element name="mark" type="xs:string"/>', '');
+    const source = '<doc><p id="reserved">Other</p><p>First</p></doc>';
+    const editor = makeEditor(source, xsd, { nodes: [
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'], insertTemplate: '<p id="reserved"/>' },
+    ] });
+    const root = editor.document.root;
+    const paragraph = root.elementChildNodes[1];
+    const error = jest.fn();
+    editor.on('editError', error);
+    key(editor, select(paragraph, 'First', 2, 2));
+    expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.any(String) }));
+    expect(xml(editor)).toBe(source);
+    expect(editor.document.root).toBe(root);
+    expect(paragraph.parentNode).toBe(root);
+    expect(editor.canUndo).toBe(false);
+  });
+
+  it('does not drop required children to force a merge', () => {
+    const source = '<doc><p><mark>One</mark>A</p><p><mark>Two</mark>B</p></doc>';
+    const editor = makeEditor(source, paragraphSchema, paragraphRoles);
+    const root = editor.document.root;
+    const paragraph = root.elementChildNodes[1];
+    const marker = paragraph.firstElementChild;
+    key(editor, select(paragraph, '<span>Two</span>B', 0, 0), 'Backspace');
+    expect(xml(editor)).toBe(source);
+    expect(paragraph.firstElementChild).toBe(marker);
+    expect(marker.parentNode).toBe(paragraph);
+    expect(paragraph.parentNode).toBe(root);
+    expect(editor.canUndo).toBe(false);
+  });
+
+  it('merges compatible text blocks without losing metadata, node identity or history', () => {
+    const xsd = paragraphSchema.replace('<xs:element name="mark" type="xs:string"/>', '');
+    const source = '<doc><p>A<!--keep--><![CDATA[B]]></p><p>C<?keep value?></p></doc>';
+    const editor = makeEditor(source, xsd, paragraphRoles);
+    const first = editor.document.root.firstElementChild;
+    const originalChildren = [...first.childNodes];
+    key(editor, select(editor.document.root.elementChildNodes[1], 'C', 0, 0), 'Backspace');
+    const expected = '<doc><p>A<!--keep--><![CDATA[B]]>C<?keep value?></p></doc>';
+    expect(xml(editor)).toBe(expected);
+    expect(editor.document.root.firstElementChild).toBe(first);
+    expect(first.childNodes.slice(0, originalChildren.length)).toEqual(originalChildren);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(expected);
+  });
+
+  it('shares nested templates between insertion and configured item splitting', () => {
+    const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:sequence>
+        <xs:element ref="item" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence>
+        <xs:element ref="p"/><xs:element ref="tag"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="p" type="xs:string"/>
+      <xs:element name="tag"><xs:complexType mixed="true">
+        <xs:attribute name="code" type="xs:integer" use="required"/>
+      </xs:complexType></xs:element>
+    </xs:schema>`;
+    const mappings = { nodes: [
+      { node: 'item', name: 'Item', roles: ['listItem'], insertTemplate: '<item/>' },
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      { node: 'tag', name: 'Tag', insertTemplate: '<tag code="1">New</tag>' },
+    ] };
+    const source = '<doc><item><p>First</p><tag code="7">Keep</tag></item></doc>';
+    const editor = makeEditor(source, xsd, mappings);
+    key(editor, select(editor.document.root.firstElementChild.firstElementChild, 'First', 2, 2));
+    const expected = '<doc><item><p>Fi</p><tag code="7">Keep</tag></item><item><p>rst</p><tag code="1">New</tag></item></doc>';
+    expect(xml(editor)).toBe(expected);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(expected);
+    expect(editor.insertChild(editor.document.root, 'item')).toBe(true);
+    expect(xml(editor)).toContain('<item><p/><tag code="1">New</tag></item>');
+  });
+
+  it('pastes paragraph-containing items and empty items using contextual defaults and templates', () => {
+    const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
+        <xs:element ref="p"/><xs:element ref="list"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="list"><xs:complexType><xs:sequence>
+        <xs:element ref="item" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="item"><xs:complexType><xs:sequence>
+        <xs:element ref="p" maxOccurs="unbounded"/>
+      </xs:sequence><xs:attribute name="kind" type="xs:string" use="required"/></xs:complexType></xs:element>
+      <xs:element name="p"><xs:complexType mixed="true"><xs:sequence>
+        <xs:element ref="strong" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="strong"><xs:complexType mixed="true">
+        <xs:attribute name="kind" type="xs:string" use="required"/>
+      </xs:complexType></xs:element>
+    </xs:schema>`;
+    const mappings = { nodes: [
+      { node: 'p', name: 'Paragraph', roles: ['paragraph'] },
+      { node: 'list', name: 'List', roles: ['bulletList'] },
+      { node: 'item', name: 'Item', roles: ['listItem'], insertTemplate: '<item kind="bullet"><p/></item>' },
+      { node: 'strong', name: 'Strong', roles: ['bold'], insertTemplate: '<strong kind="bold"/>' },
+    ] };
+    const source = '<doc><p>Before</p></doc>';
+    const editor = makeEditor(source, xsd, mappings);
+    pasteHTML(editor, select(editor.document.root.firstElementChild, 'Before', 6, 6),
+      '<ul><li>One <b>bold</b></li><li></li></ul>');
+    const expected = '<doc><p>Before</p><list><item kind="bullet"><p>One <strong kind="bold">bold</strong></p></item>' +
+      '<item kind="bullet"><p/></item></list></doc>';
+    expect(xml(editor)).toBe(expected);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(expected);
+  });
+
+  it('pastes cell text into an independently selected required paragraph variant', () => {
+    const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
+        <xs:element ref="p"/><xs:element ref="table"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="p" type="xs:string"/><xs:element name="q" type="xs:string"/>
+      <xs:element name="table"><xs:complexType><xs:sequence>
+        <xs:element ref="thead" minOccurs="0"/><xs:element ref="tbody"/>
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="thead"><xs:complexType><xs:sequence><xs:element ref="row" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="tbody"><xs:complexType><xs:sequence><xs:element ref="row" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="row"><xs:complexType><xs:choice maxOccurs="unbounded">
+        <xs:element ref="th"/><xs:element ref="td"/>
+      </xs:choice></xs:complexType></xs:element>
+      <xs:element name="th"><xs:complexType><xs:sequence><xs:element ref="p"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="td"><xs:complexType><xs:choice><xs:element ref="p"/><xs:element ref="q"/></xs:choice></xs:complexType></xs:element>
+    </xs:schema>`;
+    const mappings = {
+      nodes: [
+        { node: 'p', name: 'Paragraph', roles: ['paragraph'] }, { node: 'q', name: 'Cell text', roles: ['paragraph'] },
+        { node: 'table', name: 'Table', roles: ['table'] },
+        { node: 'thead', name: 'Header', roles: ['tableHeader'] }, { node: 'tbody', name: 'Body', roles: ['tableBody'] },
+        { node: 'row', name: 'Row', roles: ['tableRow'] }, { node: 'th', name: 'Heading cell', roles: ['tableHeaderCell'] },
+        { node: 'td', name: 'Cell', roles: ['tableCell'] },
+      ],
+      defaultChildren: [{ parent: { name: 'td' }, child: { name: 'q' } }],
+    };
+    const source = '<doc><p>Before</p></doc>';
+    const editor = makeEditor(source, xsd, mappings);
+    pasteHTML(editor, select(editor.document.root.firstElementChild, 'Before', 6, 6),
+      '<table><tr><td>Cell</td></tr></table>');
+    const expected = '<doc><p>Before</p><table><tbody><row><td><q>Cell</q></td></row></tbody></table></doc>';
+    expect(xml(editor)).toBe(expected);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+    editor.undo();
+    expect(xml(editor)).toBe(source);
+    editor.redo();
+    expect(xml(editor)).toBe(expected);
+  });
+
+});
+
 describe('Enter in paragraph-containing listItem roles', () => {
   const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
     <xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
@@ -2670,6 +2908,22 @@ describe('Enter in paragraph-containing listItem roles', () => {
     const editor = makeEditor('<doc><list><item><p>First</p></item></list></doc>', schema, roles);
     enter(editor, editor.document.root.firstElementChild.firstElementChild.firstElementChild, 'First', 2);
     expect(xml(editor)).toBe('<doc><list><item><p>Fi</p><p>rst</p></item></list></doc>');
+  });
+
+  it.each([0, 2])('checks supplied split text against nonempty string facets at offset %s', offset => {
+    const schema = xsd.replace(/<xs:element name="p"><xs:complexType mixed="true">[\s\S]*?<\/xs:complexType><\/xs:element>/,
+      '<xs:element name="p"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1"/></xs:restriction></xs:simpleType></xs:element>');
+    const source = '<doc><list><item><p>First</p></item></list></doc>';
+    const editor = makeEditor(source, schema, roles);
+    enter(editor, editor.document.root.firstElementChild.firstElementChild.firstElementChild, 'First', offset);
+    if (offset === 0) {
+      expect(xml(editor)).toBe(source);
+      expect(editor.canUndo).toBe(false);
+    } else {
+      expect(xml(editor)).toBe('<doc><list><item><p>Fi</p><p>rst</p></item></list></doc>');
+      editor.undo();
+      expect(xml(editor)).toBe(source);
+    }
   });
 
   it('supports direct string list items without requiring a list-style role', () => {

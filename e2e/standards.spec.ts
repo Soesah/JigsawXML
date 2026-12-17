@@ -1,6 +1,88 @@
 import { expect, test } from '@playwright/test';
 import type { JigsawXML } from '../src/jigsaw/jigsaw-xml';
 
+for (const demo of ['dita', 'docbook', 'jats'] as const) {
+ for (const processor of ['fallback', 'native'] as const) {
+  test(`constructs editable pasted ${demo} content with save and exact history using ${processor} XSLT`, async ({ page, baseURL }) => {
+    const external: string[] = [];
+    await page.route('**/*', route => {
+      if (new URL(route.request().url()).origin !== baseURL) {
+        external.push(route.request().url());
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await page.addInitScript(forceFallback => {
+      window.hadNativeXslt = typeof window.XSLTProcessor === 'function';
+      if (forceFallback) Object.defineProperty(window, 'XSLTProcessor', { value: undefined, configurable: true, writable: true });
+    }, processor === 'fallback');
+    await page.goto(`/${demo}/${demo}-demo.html`);
+    test.skip(processor === 'native' && !await page.evaluate(() => window.hadNativeXslt),
+      'This engine has no native XSLTProcessor; forced fallback is tested separately.');
+    const paragraph = page.locator(`.jigsaw-content ${demo === 'dita' ? '.section' : 'section'} > p`).first();
+    await expect(paragraph).toHaveAttribute('contenteditable', 'true', { timeout: 20000 });
+    const currentXML = () => page.evaluate(() => document.querySelector<JigsawXML>('jigsaw-xml')!.getCurrentXML()!);
+    const original = await currentXML();
+    await page.locator('jigsaw-xml').evaluate(element => {
+      element.addEventListener('error', event => {
+        element.setAttribute('data-construction-error', (event as CustomEvent<{ message: string }>).detail.message);
+      });
+    });
+    await paragraph.evaluate((element, demo) => {
+      (element as HTMLElement).focus();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      const clipboard = new DataTransfer();
+      clipboard.setData('text/plain', 'Construction one\nConstruction two');
+      clipboard.setData('text/html', demo === 'jats'
+        ? '<p>Construction one</p><p>Construction two</p>' : '<ul><li>Construction one</li><li></li></ul>');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: clipboard });
+      element.dispatchEvent(event);
+    }, demo);
+    const pasted = await currentXML();
+    const retained = await page.evaluate(({ pasted, demo }) => {
+      const document = new DOMParser().parseFromString(pasted, 'application/xml');
+      const namespace = demo === 'docbook' ? 'http://docbook.org/ns/docbook' : null;
+      const tag = demo === 'docbook' ? 'itemizedlist' : demo === 'dita' ? 'ul' : 'p';
+      const added = Array.from(document.getElementsByTagNameNS(namespace, tag)).filter(element =>
+        element.textContent?.startsWith('Construction '));
+      const shape = added.map(element => [element.localName, ...Array.from(element.children).map(child => child.localName)]);
+      added.forEach(element => element.remove());
+      return { shape, xml: new XMLSerializer().serializeToString(document) };
+    }, { pasted, demo });
+    expect(retained.shape).toEqual(demo === 'jats' ? [['p'], ['p']] :
+      [[demo === 'docbook' ? 'itemizedlist' : 'ul', demo === 'docbook' ? 'listitem' : 'li', demo === 'docbook' ? 'listitem' : 'li']]);
+    expect(retained.xml).toBe(original);
+    const item = page.locator('.jigsaw-content ul').filter({ hasText: 'Construction one' }).locator(':scope > li').last();
+    const target = demo === 'jats' ? page.locator('.jigsaw-content p').filter({ hasText: /^Construction two!?$/ })
+      : demo === 'docbook' ? item.locator(':scope > p') : item;
+    await expect(target).toHaveAttribute('contenteditable', 'true');
+    expect(await target.evaluate(element => element.contains(document.getSelection()!.anchorNode))).toBe(true);
+    await page.keyboard.type('!');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const typed = await currentXML();
+    expect(typed).not.toBe(pasted);
+    await expect(target).toHaveText(demo === 'jats' ? 'Construction two!' : '!');
+    await expect(page.locator('#saved-xml')).toHaveValue(typed);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await currentXML()).toBe(pasted);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(await currentXML()).toBe(original);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await currentXML()).toBe(pasted);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(await currentXML()).toBe(typed);
+    await expect(page.locator('jigsaw-xml')).not.toHaveAttribute('data-construction-error', /.+/);
+    await expect(page.locator('#demo-error')).toBeEmpty();
+    expect(external).toEqual([]);
+  });
+ }
+}
+
 for (const demo of ['docbook', 'jats'] as const) {
  for (const processor of ['fallback', 'native'] as const) {
   for (const position of ['middle', 'end'] as const) {

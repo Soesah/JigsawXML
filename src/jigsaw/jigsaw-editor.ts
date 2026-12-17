@@ -27,6 +27,7 @@ import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { wordRangeAtCaret } from './util/word-range';
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
+import { completeChildren, supplyChildren } from './document/child-construction';
 import { flattenRichListItem, parseRichPaste, RichBlock, RichInline, RichList, RichPaste, RichPasteError } from './document/rich-paste';
 import { planTable, validMappedTableGeometry, TableAction, TableFailure, TablePlan } from './document/table-edit';
 import { validTableGeometry } from './document/table-cells';
@@ -964,12 +965,16 @@ export class JigsawEditor extends EventEmitter {
 
     const mapped = (role: InlineRole | BlockRole | 'bulletList' | 'orderedList' | 'listItem' |
       'section' | 'sectionHeading' | TableRole, parent: ComplexNode): ComplexNode => {
-      const mapping = this.nodeConfig.getMapping(role);
+      const mapping = this.mappingFor(role, parent);
       if (!mapping) return fail(`the '${role}' role is not configured.`);
-      if (this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined) {
-        return fail(`the '${role}' role uses an insertion template.`);
-      }
-      return this.mappedNode(mapping, parent, current) ?? fail(`'${role}' is not allowed in this location.`);
+      return this.createInsertionNode(parent, mapping.name, mapping.namespaceURI, [], true) ??
+        fail(`'${role}' cannot be constructed in this location.`);
+    };
+    const fill = (node: ComplexNode, content: ComplexNodes[], defaults = true): ComplexNode => {
+      const result = this.constructChildren(node, content, defaults);
+      if ('error' in result) return fail(result.error);
+      node.setChildNodes(result.children);
+      return node;
     };
     const makeInline = (parent: ComplexNode, parts: RichInline[]): ComplexNodes[] => parts.flatMap(part => {
       if (typeof part === 'string') {
@@ -980,20 +985,20 @@ export class JigsawEditor extends EventEmitter {
       }
       let child: ComplexNode;
       if (part.role === 'link') {
-        const mapping = this.nodeConfig.getMapping('link');
-        const attribute = this.nodeConfig.getLinkAttribute();
+        const mapping = this.mappingFor('link', parent);
+        const attribute = this.nodeConfig.getLinkAttribute(mapping);
         if (!mapping || !attribute) return makeInline(parent, part.children);
         const definitions = this.document.schema.childElements(parent.schema).filter(schema =>
           schema.name === mapping.name && schema.namespaceURI === mapping.namespaceURI);
-        if (definitions.length !== 1 || this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) !== undefined) {
-          return makeInline(parent, part.children);
-        }
+        if (definitions.length !== 1) return makeInline(parent, part.children);
         const prefix = mapping.namespaceURI && parent.namespaceURI === mapping.namespaceURI && parent.name.includes(':')
           ? `${parent.name.split(':')[0]}:` : '';
-        child = new ComplexNode(`${prefix}${mapping.name}`, parent, definitions[0], 0, mapping.namespaceURI);
+        const template = this.templateElement(definitions[0]);
+        child = template ? this.document.parseComplexNode(template, parent, 0)
+          : new ComplexNode(`${prefix}${mapping.name}`, parent, definitions[0], 0, mapping.namespaceURI);
         const fields = attributeFields(child, this.nodeConfig);
         const url = fields.find(field => field.name === attribute.name && field.namespaceURI === attribute.namespaceURI);
-        if (!url?.editable || fields.some(field => field.required && field !== url)) {
+        if (!url?.editable || fields.some(field => field.required && field !== url && !field.present)) {
           return makeInline(parent, part.children);
         }
         const result = buildAttributes(child, fields.filter(field => field.editable).map(field => ({
@@ -1003,24 +1008,20 @@ export class JigsawEditor extends EventEmitter {
         if ('error' in result) return fail(result.error);
         child.setAttributes(result.attributes);
       } else {
-        const mapping = this.nodeConfig.getMapping(part.role);
-        const candidate = mapping && this.nodeConfig.getInsertTemplate(mapping.name, mapping.namespaceURI) === undefined
-          ? this.mappedNode(mapping, parent, current) : null;
+        const mapping = this.mappingFor(part.role, parent);
+        const candidate = mapping && this.createInsertionNode(parent, mapping.name, mapping.namespaceURI, [], true);
         if (!candidate) return makeInline(parent, part.children);
         child = candidate;
       }
       const children = makeInline(child, part.children);
-      if ((!child.mixed && child.schema.valueType !== SchemaType.String) || !child.acceptsChildren(children)) {
+      if (!child.mixed && child.schema.valueType !== SchemaType.String) {
         return fail(`'${part.role}' cannot contain the pasted content.`);
       }
-      child.setChildNodes(children);
+      fill(child, children);
       return [child];
     });
 
-    const paragraph = this.nodeConfig.getMapping('paragraph');
-    const listItem = this.nodeConfig.getMapping('listItem');
-    const acceptsParagraphFragment = !!paragraphs || [paragraph, listItem].some(mapping => mapping &&
-      mapping.name === current.schema.name && mapping.namespaceURI === current.namespaceURI);
+    const acceptsParagraphFragment = !!paragraphs || this.matchesRole(current, 'paragraph') || this.matchesRole(current, 'listItem');
     const inline = paste.inline ?? (acceptsParagraphFragment && paste.blocks?.length === 1 &&
       paste.blocks[0].kind === 'text' && paste.blocks[0].role === 'paragraph' ? paste.blocks[0].children : undefined);
     let parent: ComplexNode;
@@ -1031,10 +1032,11 @@ export class JigsawEditor extends EventEmitter {
     if (inline) {
       if (!inline.length && range.collapsed) return;
       const inserted = makeInline(current, inline);
-      children = [...head[0], ...inserted, ...tail[1]];
-      if ((!current.mixed && inserted.some(isElement)) || !current.acceptsChildren(children)) {
+      const completed = this.constructChildren(current, [...head[0], ...inserted, ...tail[1]]);
+      if ((!current.mixed && inserted.some(isElement)) || 'error' in completed) {
         return fail('inline content is not allowed in this element.');
       }
+      children = completed.children;
       parent = current;
       focus = current;
       if (paragraphs) {
@@ -1047,25 +1049,26 @@ export class JigsawEditor extends EventEmitter {
         sum + (isText(child) ? child.value.length : isElement(child) ? this.textValue(child).length : 0), 0);
     } else {
       const blockParent = current.parentNode;
-      if (!blockParent || blockParent.mixed || current.hasAttributes || this.isTableStructure(current)) {
+      if (!blockParent || (blockParent.mixed && !this.isBlockContainer(blockParent)) ||
+          current.hasAttributes || this.isTableStructure(current)) {
         return fail('blocks cannot replace this element without losing XML.');
       }
       const blocks = paste.blocks ?? [];
       const makeText = (role: BlockRole | 'sectionHeading', owner: ComplexNode, parts: RichInline[]) => {
         const block = mapped(role, owner);
         const content = makeInline(block, parts);
-        if ((!block.mixed && content.some(isElement)) || !block.acceptsChildren(content)) {
+        if (!block.mixed && content.some(isElement)) {
           return fail(`'${role}' cannot contain the pasted content.`);
         }
-        block.setChildNodes(content);
+        fill(block, content);
         return block;
       };
       const makeBlock = (block: RichBlock, owner: ComplexNode, simplifyNested: boolean): ComplexNode => {
         if (block.kind === 'text') return makeText(block.role, owner, block.children);
         if (block.kind === 'table') {
           if (!block.valid) return fail('the table has unsupported spans or sections.');
-          if (this.nodeConfig.getTableMapping()?.grid) return fail('pasting wrapped or CALS tables is not supported.');
           const table = mapped('table', owner);
+          if (this.tableMapping(table)?.grid) return fail('pasting wrapped or CALS tables is not supported.');
           const sections: ComplexNode[] = [];
           for (const group of block.groups) {
             const section = mapped(group.header ? 'tableHeader' : 'tableBody', table);
@@ -1087,19 +1090,24 @@ export class JigsawEditor extends EventEmitter {
                 }), this.nodeConfig);
                 if ('error' in attributes) return fail(attributes.error);
                 target.setAttributes(attributes.attributes);
-                const content = makeInline(target, cell.children);
-                if ((!target.mixed && content.some(isElement)) || !target.acceptsChildren(content)) {
-                  return fail('a table cell cannot contain the pasted content.');
+                let recipient = target;
+                if (!target.mixed && target.schema.valueType !== SchemaType.String) {
+                  fill(target, []);
+                  const candidates = target.elementChildNodes.filter(child => this.matchesRole(child, 'paragraph'));
+                  const preferred = this.nodeConfig.getDefaultChild(
+                    { name: target.schema.name, namespaceURI: target.namespaceURI });
+                  const selected = candidates.filter(child => child.schema.name === preferred?.name &&
+                    child.namespaceURI === preferred.namespaceURI);
+                  if (candidates.length !== 1 && selected.length !== 1) return fail('the table cell text target is ambiguous.');
+                  recipient = selected[0] ?? candidates[0];
                 }
-                target.setChildNodes(content);
+                fill(recipient, makeInline(recipient, cell.children));
                 return target;
               });
-              if (!row.acceptsChildren(contents)) return fail('the table row is not allowed by the schema.');
-              row.setChildNodes(contents);
+              fill(row, contents);
               return row;
             });
-            if (!section.acceptsChildren(rows)) return fail('the table section is not allowed by the schema.');
-            section.setChildNodes(rows);
+            fill(section, rows);
             sections.push(section);
           }
           if (!validTableGeometry(sections)) return fail('the table has invalid cell geometry.');
@@ -1107,11 +1115,9 @@ export class JigsawEditor extends EventEmitter {
           const body = sections.shift();
           if (!body) return fail('the table requires a body.');
           const rows = [ ...body.childNodes, ...sections.flatMap(section => section.childNodes) ];
-          if (!body.acceptsChildren(rows)) return fail('the table body is not allowed by the schema.');
-          body.setChildNodes(rows);
+          fill(body, rows, false);
           const children = header ? [header, body] : [body];
-          if (!table.acceptsChildren(children)) return fail('the table is not allowed by the schema.');
-          table.setChildNodes(children);
+          fill(table, children);
           return table;
         }
         const list = mapped(block.role, owner);
@@ -1122,8 +1128,7 @@ export class JigsawEditor extends EventEmitter {
           let added = false;
           let previousFlattenedList = false;
           const finishItem = () => {
-            if (!item.acceptsChildren(content)) return fail('a list item cannot contain the pasted content.');
-            item.setChildNodes(content);
+            fill(item, content, !added);
             if (!added) items.push(item);
             added = true;
           };
@@ -1155,8 +1160,7 @@ export class JigsawEditor extends EventEmitter {
           finishItem();
         };
         block.items.forEach(addItem);
-        if (!list.acceptsChildren(items)) return fail('the list is not allowed by the schema.');
-        list.setChildNodes(items);
+        fill(list, items);
         return list;
       };
       const buildBlocks = (owner: ComplexNode, index: number, level: number,
@@ -1167,7 +1171,7 @@ export class JigsawEditor extends EventEmitter {
           const heading = block.kind === 'text' && /^heading[1-6]$/.test(block.role);
           const headingLevel = heading && block.kind === 'text' ? Number(block.role.slice(-1)) : 0;
           if (heading && headingLevel <= level) break;
-          const headingMapping = heading && block.kind === 'text' ? this.nodeConfig.getMapping(block.role) : undefined;
+          const headingMapping = heading && block.kind === 'text' ? this.mappingFor(block.role, owner) : undefined;
           if (block.kind === 'list' && flattened.has(index)) {
             block.items.forEach(item => output.push(makeText('paragraph', owner, flattenRichListItem(item))));
             index++;
@@ -1185,17 +1189,12 @@ export class JigsawEditor extends EventEmitter {
             output.push(makeText('paragraph', owner, block.children));
             index++;
           } else if (heading && block.kind === 'text' &&
-              (!headingMapping || !this.mappedNode(headingMapping, owner, current))) {
+              (!headingMapping || !this.createInsertionNode(owner, headingMapping.name, headingMapping.namespaceURI, [], true))) {
             const section = mapped('section', owner);
             const title = makeText('sectionHeading', section, block.children);
             const [body, next] = buildBlocks(section, index + 1, headingLevel, flattened, simplifiedLists);
             const parts = [title, ...body];
-            if (!section.acceptsChildren(parts)) {
-              const paragraph = mapped('paragraph', section);
-              parts.splice(1, 0, paragraph);
-            }
-            if (!section.acceptsChildren(parts)) return fail('a heading cannot form a valid section.');
-            section.setChildNodes(parts);
+            fill(section, parts);
             output.push(section);
             index = next;
           } else {
@@ -1206,9 +1205,15 @@ export class JigsawEditor extends EventEmitter {
         return [output, index];
       };
       const makeFragment = (parts: ComplexNodes[], source: ComplexNode, retainId: boolean) => {
-        const fragment = new ComplexNode(source.name, blockParent, source.schema, 0, source.namespaceURI);
-        if (retainId) fragment.uuid = source.uuid;
-        fragment.setChildNodes(parts);
+        const fragment = retainId ? new ComplexNode(source.name, blockParent, source.schema, 0, source.namespaceURI)
+          : this.createSplitNode(source, blockParent);
+        if (!fragment) return fail('the surrounding XML cannot be reconstructed.');
+        if (retainId) {
+          fragment.uuid = source.uuid;
+          fragment.setAttributes(source.attributes.map(attribute =>
+            new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
+        }
+        fill(fragment, parts, !retainId);
         return fragment;
       };
       const plan = (flattened: ReadonlySet<number>, simplifiedLists: ReadonlySet<number>) => {
@@ -1975,7 +1980,7 @@ export class JigsawEditor extends EventEmitter {
   }
 
   private createInsertionNode(parent: ComplexNode, name: string, namespaceURI: string | null,
-    ancestors: string[] = []): ComplexNode | null {
+    ancestors: string[] = [], deferChildren = false): ComplexNode | null {
     if (ancestors.includes(`${namespaceURI ?? ''}|${name}`) || ancestors.length >= 32) return null;
     const definitions = this.document.schema.childElements(parent.schema)
       .filter(element => element.name === name && element.namespaceURI === namespaceURI);
@@ -1986,7 +1991,32 @@ export class JigsawEditor extends EventEmitter {
         (childName, owner, parents, childNamespace) => this.createInsertionNode(owner, childName, childNamespace, parents),
         node => this.nodeConfig?.getDefaultChild(
           { name: node.schema.name, namespaceURI: node.namespaceURI },
-          this.document.schema.childElements(node.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI }))));
+          this.document.schema.childElements(node.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI }))),
+        deferChildren);
+  }
+
+  private constructChildren(node: ComplexNode, children: ComplexNodes[], defaults = false) {
+    const preferred = this.nodeConfig?.getDefaultChild(
+      { name: node.schema.name, namespaceURI: node.namespaceURI },
+      this.document.schema.childElements(node.schema).map(child => ({ name: child.name, namespaceURI: child.namespaceURI })));
+    const create = (name: string, namespaceURI: string | null) => this.createInsertionNode(node, name, namespaceURI);
+    if (defaults && !this.templateElement(node.schema)) {
+      const completed = completeChildren(node, children, create, preferred);
+      if ('children' in completed) return completed;
+    }
+    return (defaults ? supplyChildren : completeChildren)(node, children, create, preferred);
+  }
+
+  private createSplitNode(source: ComplexNode, parent: ComplexNode): ComplexNode | null {
+    if (source.hasAttributes) return null;
+    const node = this.createInsertionNode(parent, source.schema.name, source.namespaceURI) ??
+      this.createInsertionNode(parent, source.schema.name, source.namespaceURI, [], true);
+    if (node && !this.templateElement(source.schema)) {
+      node.name = source.name;
+      node.setAttributes(source.attributes.map(attribute =>
+        new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
+    }
+    return node;
   }
 
   private preferredInsertionIndex(parent: ComplexNode, selection: EditorSelection | null): number | undefined {
@@ -3345,26 +3375,33 @@ export class JigsawEditor extends EventEmitter {
     const prefix = new ComplexNode(node.name, null, node.schema, 0, node.namespaceURI);
     prefix.setChildNodes(tail[0]);
     const head = this.splitChildren(prefix, start);
-    if (!head || !node.acceptsChildren(head[0]) || !node.acceptsChildren(tail[1])) return false;
-    const next = new ComplexNode(node.name, parent, node.schema, node.index + 1, node.namespaceURI);
-    next.setAttributes(node.attributes.map((attr) => new ComplexAttribute(attr.name, attr.value, attr.schema, attr.namespaceURI)));
+    if (!head) return false;
+    const first = this.constructChildren(node, head[0]);
+    const next = this.createSplitNode(node, parent);
+    if ('error' in first || !next) return false;
+    const second = this.constructChildren(next, tail[1], true);
+    if ('error' in second) return false;
     const children = [...parent.childNodes];
     children.splice(node.index + 1, 0, next);
-    if (!parent.acceptsChildren(children) || this.valueTreeError(node, head[0]) || this.valueTreeError(next, tail[1])) return false;
-    const derived = this.structuralChangeHooks(root => {
+    if (!parent.acceptsChildren(children) || this.valueTreeError(node, first.children) || this.valueTreeError(next, second.children)) return false;
+    const stage = (root: ComplexNode) => {
       const current = root.getComplexNode(node.uuid)!;
-      this.stageChildren(current, head[0]);
+      this.stageChildren(current, first.children);
       const stagedParent = root.getComplexNode(parent.uuid)!;
       const stagedNext = this.cloneNode(next, stagedParent);
-      this.stageChildren(stagedNext, tail[1]);
+      this.stageChildren(stagedNext, second.children);
       const siblings = [...stagedParent.childNodes];
       siblings.splice(node.index + 1, 0, stagedNext);
       stagedParent.setChildNodes(siblings);
-    });
+    };
+    const root = this.cloneNode(this.document.root, null);
+    stage(root);
+    if (!this.validStagedRoot(root)) return false;
+    const derived = this.structuralChangeHooks(stage);
     if (!derived) return false;
     this.recordHistory(this.snapshot());
-    node.setChildNodes(head[0]);
-    next.setChildNodes(tail[1]);
+    node.setChildNodes(first.children);
+    next.setChildNodes(second.children);
     parent.setChildNodes(children);
     this.applyChangeHooks(derived);
     const focusTarget = (current: ComplexNode): ComplexNode | undefined =>
@@ -3388,46 +3425,45 @@ export class JigsawEditor extends EventEmitter {
     const prefix = new ComplexNode(content.name, null, content.schema, 0, content.namespaceURI);
     prefix.setChildNodes(tail[0]);
     const head = this.splitChildren(prefix, start);
-    if (!head || !content.acceptsChildren(head[0]) || !content.acceptsChildren(tail[1])) return false;
-    const template = this.templateElement(item.schema);
-    const next = template ? this.document.parseComplexNode(template, container, item.index + 1)
-      : new ComplexNode(item.name, container, item.schema, item.index + 1, item.namespaceURI);
-    let nextContent: ComplexNode;
-    if (template) {
-      const matches = next.elementChildNodes.filter(child => child.schema.name === content.schema.name &&
-        child.namespaceURI === content.namespaceURI);
-      if (matches.length !== 1) return false;
-      nextContent = matches[0];
-      nextContent.setChildNodes([...nextContent.childNodes, ...tail[1]]);
-    } else {
-      next.setAttributes(item.attributes.map((attribute) =>
+    if (!head) return false;
+    const first = this.constructChildren(content, head[0]);
+    const next = this.createSplitNode(item, container);
+    if ('error' in first || !next) return false;
+    const matches = next.elementChildNodes.filter(child => child.schema.name === content.schema.name &&
+      child.namespaceURI === content.namespaceURI);
+    if (matches.length !== 1) return false;
+    const nextContent = matches[0];
+    if (!this.templateElement(item.schema) && !this.templateElement(content.schema)) {
+      nextContent.name = content.name;
+      nextContent.setAttributes(content.attributes.map(attribute =>
         new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
-      nextContent = new ComplexNode(content.name, next, content.schema, 0, content.namespaceURI);
-      nextContent.setAttributes(content.attributes.map((attribute) =>
-        new ComplexAttribute(attribute.name, attribute.value, attribute.schema, attribute.namespaceURI)));
-      nextContent.setChildNodes(tail[1]);
-      if (!next.acceptsChildren([nextContent])) return false;
-      next.setChildNodes([nextContent]);
     }
-    if (this.valueTreeError(content, head[0]) || this.valueTreeError(nextContent)) return false;
+    const second = this.constructChildren(nextContent, tail[1], true);
+    if ('error' in second) return false;
+    nextContent.setChildNodes(second.children);
+    if (this.valueTreeError(content, first.children) || this.valueTreeError(next)) return false;
     if (!nextContent.acceptsChildren(nextContent.childNodes) || !next.acceptsChildren(next.childNodes)) return false;
     const children = [...container.childNodes];
     children.splice(item.index + 1, 0, next);
     if (!container.acceptsChildren(children)) return false;
-    const derived = this.structuralChangeHooks(root => {
-      this.stageChildren(root.getComplexNode(content.uuid)!, head[0]);
+    const stage = (root: ComplexNode) => {
+      this.stageChildren(root.getComplexNode(content.uuid)!, first.children);
       const stagedContainer = root.getComplexNode(container.uuid)!;
       const stagedNext = this.cloneNode(next, stagedContainer);
       const siblings = [...stagedContainer.childNodes];
       siblings.splice(item.index + 1, 0, stagedNext);
       stagedContainer.setChildNodes(siblings);
-    });
+    };
+    const root = this.cloneNode(this.document.root, null);
+    stage(root);
+    if (!this.validStagedRoot(root)) return false;
+    const derived = this.structuralChangeHooks(stage);
     if (!derived) return false;
     this.recordHistory(this.snapshot());
-    content.setChildNodes(head[0]);
+    content.setChildNodes(first.children);
     container.setChildNodes(children);
     this.applyChangeHooks(derived);
-    this.emit('changedDocument', { id: (template ? firstEditableTemplateNode(next) ?? nextContent : nextContent).uuid, offset: 0 });
+    this.emit('changedDocument', { id: (firstEditableTemplateNode(next) ?? nextContent).uuid, offset: 0 });
     return true;
   }
 
@@ -3445,14 +3481,20 @@ export class JigsawEditor extends EventEmitter {
     const first = previous ? other : node;
     const second = previous ? node : other;
     const offset = this.textValue(first);
-    const children = [...first.childNodes, ...second.childNodes];
+    const combined = this.constructChildren(first, [...first.childNodes, ...second.childNodes]);
+    if ('error' in combined) return false;
+    const children = combined.children;
     const siblingsAfter = parent.childNodes.filter((child) => child !== second);
     if (!first.acceptsChildren(children) || !parent.acceptsChildren(siblingsAfter)) return false;
-    const derived = this.structuralChangeHooks(root => {
+    const stage = (root: ComplexNode) => {
       this.stageChildren(root.getComplexNode(first.uuid)!, children);
       const stagedParent = root.getComplexNode(parent.uuid)!;
       stagedParent.setChildNodes(stagedParent.childNodes.filter(child => !isElement(child) || child.uuid !== second.uuid));
-    });
+    };
+    const root = this.cloneNode(this.document.root, null);
+    stage(root);
+    if (!this.validStagedRoot(root)) return false;
+    const derived = this.structuralChangeHooks(stage);
     if (!derived) return false;
     this.recordHistory(this.snapshot());
     first.setChildNodes(children);

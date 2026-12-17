@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Share schema-valid required-child construction across insertion templates, text/item splits, compatible merges and rich paste, preserving protected defaults and metadata and checking the staged document before committing.
 - Allow semantic roles on multiple elements, with separate namespace-exact contextual command targets and required-child defaults; retain role-guided construction and existing single-target configuration behavior.
 - Use semantic list-item and paragraph roles for schema-safe Enter transitions from paragraph to item to outside the list, respecting insertion templates, namespaces, metadata, caret placement and per-step undo/redo.
 - Recognize element-only namespace wildcard XSLT matches when proving text mappings, making new empty DocBook paragraphs visible and editable without relaxing rendered-model checks.
