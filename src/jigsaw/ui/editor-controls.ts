@@ -1325,11 +1325,17 @@ export class EditorControls {
     button.hidden = !groups.some(group => group.childElementCount > 0);
     button.setAttribute('aria-expanded', String(this.attributeShowMore));
     for (const group of groups) group.hidden = !this.attributeShowMore || !group.childElementCount;
-    for (const section of panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-section')) {
+    const sections = Array.from(panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-section'));
+    for (const section of sections) {
       const main = section.querySelector<HTMLElement>('.jigsaw-attribute-fields:not(.jigsaw-attribute-extra-fields)');
       const extra = section.querySelector<HTMLElement>('.jigsaw-attribute-extra-fields');
       section.hidden = !section.querySelector('[data-attribute-node-value]') && !main?.childElementCount &&
         !(this.attributeShowMore && extra?.childElementCount);
+    }
+    const grouped = sections.filter(section => !section.hidden).length > 1;
+    for (const section of sections) {
+      section.classList.toggle('jigsaw-vertical-group', grouped);
+      section.querySelector<HTMLElement>(':scope > .jigsaw-vertical-label')!.hidden = !grouped;
     }
   }
 

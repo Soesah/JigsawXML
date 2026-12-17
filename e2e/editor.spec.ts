@@ -2335,6 +2335,8 @@ for (const processor of ['fallback', 'native'] as const) {
       const rootCaption = root.locator(':scope > .jigsaw-vertical-label');
       await expect(rootCaption).toHaveText('Root');
       await expect(rootCaption).toHaveAttribute('aria-hidden', 'true');
+      await expect(rootCaption).toBeHidden();
+      await expect(root.locator(':scope > .jigsaw-vertical-content')).toHaveCSS('padding-inline-start', '0px');
       await expect(rootCaption.locator('span')).toHaveCSS('writing-mode', 'vertical-rl');
       const checkCaption = async (direction: 'ltr' | 'rtl') => {
         const bounds = await root.evaluate(element => {
@@ -2349,10 +2351,6 @@ for (const processor of ['fallback', 'native'] as const) {
         if (direction === 'ltr') expect(bounds.right).toBeLessThanOrEqual(bounds.contentLeft + 1);
         else expect(bounds.left).toBeGreaterThanOrEqual(bounds.contentRight - 1);
       };
-      await checkCaption('ltr');
-      await panel.evaluate(element => element.setAttribute('dir', 'rtl'));
-      await checkCaption('rtl');
-      await panel.evaluate(element => element.removeAttribute('dir'));
       await expect(section).toHaveCount(0);
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       expect(await save(page)).toBe(xml);
@@ -2360,6 +2358,11 @@ for (const processor of ['fallback', 'native'] as const) {
       await toggle.press('Enter');
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await expect(section.getByLabel('defaulted', { exact: true })).toBeVisible();
+      await expect(rootCaption).toBeVisible();
+      await checkCaption('ltr');
+      await panel.evaluate(element => element.setAttribute('dir', 'rtl'));
+      await checkCaption('rtl');
+      await panel.evaluate(element => element.removeAttribute('dir'));
       await expect(root.getByLabel('rootOptional', { exact: true })).toBeVisible();
       await expect(panel.getByLabel('Hidden', { exact: true })).toHaveCount(0);
       await page.locator('jigsaw-xml').evaluate(element => { (element as JigsawXML).locale = 'nl'; });

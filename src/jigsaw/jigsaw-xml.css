@@ -183,7 +183,7 @@ jigsaw-xml .jigsaw-attribute-section.jigsaw-vertical-group {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
 }
-jigsaw-xml .jigsaw-attribute-section.jigsaw-vertical-group[hidden] { display: none; }
+jigsaw-xml .jigsaw-attribute-section[hidden] { display: none; }
 jigsaw-xml .jigsaw-vertical-label {
   position: relative; min-height: 0; color: var(--muted-text); background: var(--surface);
 }
@@ -192,7 +192,7 @@ jigsaw-xml .jigsaw-vertical-label > span {
   overflow: hidden; text-overflow: ellipsis; padding: 4px 2px; font-size: .8em; line-height: 1.2;
 }
 jigsaw-xml .jigsaw-vertical-content { display: grid; min-width: 0; align-content: start; }
-jigsaw-xml .jigsaw-attribute-section > .jigsaw-vertical-content { padding-inline-start: 8px; }
+jigsaw-xml .jigsaw-attribute-section.jigsaw-vertical-group > .jigsaw-vertical-content { padding-inline-start: 8px; }
 jigsaw-xml .jigsaw-context-menu button { overflow-wrap: anywhere; }
 jigsaw-xml .jigsaw-context-menu button:focus-visible { outline-offset: -2px; }
 jigsaw-xml .jigsaw-inline-help {

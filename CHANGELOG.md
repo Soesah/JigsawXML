@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Hide Attributes panel grouping labels when only one element section is visible.
+
 - Remove the "Add:" prefix from context and breadcrumb insertion actions.
 
 ## 1.1.1 — 2026-12-16

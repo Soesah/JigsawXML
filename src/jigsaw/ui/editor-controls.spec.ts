@@ -551,6 +551,9 @@ it('groups configured and present attributes while keeping absent unconfigured f
   const main = panel.querySelector<HTMLElement>('form > .jigsaw-attribute-fields:not(.jigsaw-attribute-extra-fields)')!;
   const more = panel.querySelector<HTMLElement>('.jigsaw-attribute-extra-fields')!;
   const toggle = panel.querySelector<HTMLButtonElement>('.jigsaw-attribute-more-toggle')!;
+  const section = panel.querySelector<HTMLElement>('.jigsaw-attribute-section')!;
+  expect(section.querySelector<HTMLElement>('.jigsaw-vertical-label')!.hidden).toBe(true);
+  expect(section.classList.contains('jigsaw-vertical-group')).toBe(false);
   expect(toggle.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   const labels = (container: HTMLElement) => Array.from(container.querySelectorAll('.jigsaw-attribute-field-heading > label span'))
     .map(label => label.textContent);
@@ -564,6 +567,7 @@ it('groups configured and present attributes while keeping absent unconfigured f
   expect(main.querySelector<HTMLInputElement>('[aria-label="Presence of Locked"]')).toBeNull();
   toggle.click();
   expect(more.hidden).toBe(false);
+  expect(section.querySelector<HTMLElement>('.jigsaw-vertical-label')!.hidden).toBe(true);
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   const presence = more.querySelector<HTMLInputElement>('[aria-label="Presence of defaulted"]')!;
   presence.focus();
@@ -612,6 +616,37 @@ it('toggles unconfigured fields in every ancestor section together', () => {
   toggle.click();
   expect(groups.every(group => group.hidden)).toBe(true);
   expect(sections.every(section => section.hidden)).toBe(true);
+  controls.dispose();
+});
+
+it('updates grouping labels with the number of visible sections without replacing focused fields', () => {
+  const { editor, controls, host } = setup();
+  editor.document = new ComplexDocument(parseXMLDocument('<root actual=""><child/></root>'),
+    parseXMLDocument(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="root"><xs:complexType><xs:sequence><xs:element ref="child"/></xs:sequence>
+        <xs:attribute name="actual" type="xs:string"/></xs:complexType></xs:element>
+      <xs:element name="child"><xs:complexType><xs:attribute name="optional" type="xs:string"/>
+      </xs:complexType></xs:element></xs:schema>`));
+  editor.nodeConfig = new NodeConfiguration([]);
+  controls.openAttributes(editor.document.root.firstElementChild);
+  const panel = host.querySelector<HTMLElement>('.jigsaw-attribute-panel')!;
+  const sections = Array.from(panel.querySelectorAll<HTMLElement>('.jigsaw-attribute-section'));
+  const labels = sections.map(section => section.querySelector<HTMLElement>('.jigsaw-vertical-label')!);
+  const input = panel.querySelector<HTMLInputElement>('input[type="text"]:not(:disabled)')!;
+  const toggle = panel.querySelector<HTMLButtonElement>('.jigsaw-attribute-more-toggle')!;
+  expect(sections.map(section => section.hidden)).toEqual([true, false]);
+  expect(labels.every(label => label.hidden)).toBe(true);
+  input.focus();
+  toggle.click();
+  expect(sections.every(section => !section.hidden)).toBe(true);
+  expect(labels.every(label => !label.hidden)).toBe(true);
+  expect(sections.every(section => section.classList.contains('jigsaw-vertical-group'))).toBe(true);
+  expect(document.activeElement).toBe(input);
+  toggle.click();
+  expect(labels.every(label => label.hidden)).toBe(true);
+  expect(document.activeElement).toBe(input);
+  controls.update();
+  expect(labels.every(label => label.hidden)).toBe(true);
   controls.dispose();
 });
 

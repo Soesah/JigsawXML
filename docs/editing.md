@@ -430,7 +430,8 @@ limited to unambiguously constructible children of non-mixed elements; use
 mapped formatting controls for inline text.
 
 The Attributes toolbar button and context menus open one panel containing
-vertically labeled sections for the focused element and eligible ancestors.
+sections for the focused element and eligible ancestors. Vertical grouping labels
+appear only when multiple sections have visible fields, updating with **More attributes**.
 Configured attributes and unconfigured attributes actually present in XML are
 shown directly; the panel-wide **More attributes** toggle reveals other
 eligible unconfigured fields in all sections, including sections hidden because
