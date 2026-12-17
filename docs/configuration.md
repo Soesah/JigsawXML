@@ -318,3 +318,43 @@ splitting through attributed content, protected metadata, conflicting defaults
 or invalid/ambiguous schema structures is refused. No text or attributes are
 silently discarded or identity attributes duplicated. Accepted splits and
 their defaults remain one undoable change.
+
+### Optional empty-child cleanup after a split
+
+Cleanup is opt-in. For example, the recipe demo removes an empty `amount`
+from the original ingredient while retaining the new ingredient's template:
+
+```json
+{
+  "container": { "name": "ingredients" },
+  "item": { "name": "ingredient" },
+  "content": { "name": "name" },
+  "cleanupEmpty": {
+    "children": [{ "name": "amount" }],
+    "sides": "original"
+  }
+}
+```
+
+Set `sides` explicitly to `original`, `new` or `both`; `children` must be a
+nonempty array of local names with optional exact `namespaceURI` values.
+The policy belongs to the container/item pair, not the content field: it also
+applies to other mapped fields and parent-aware splits initiated in `remark`.
+Declare it on one mapping, or repeat an equivalent policy. Conflicting child
+sets or sides for the same pair are configuration errors; omitting the policy
+on another field inherits the item-wide policy rather than disabling it.
+
+Only direct children containing no text, elements, meaningful attributes or
+metadata are candidates. Whitespace, including user-entered spaces/newlines,
+CDATA, comments, processing instructions and even empty non-namespace
+attributes prevent removal. Namespace declarations alone do not. Cleanup never
+changes normal insertion or non-selected sides and does not remove nonempty
+template defaults.
+
+Cleanup is planned on the staged split and checked against the complete schema
+and configured values. Required children or unsafe removals stay in place
+without rejecting an otherwise valid split. Jointly removable empty children
+are tried together; if that is invalid, individual safe removals are attempted
+in document order. This conservative policy does not search every possible
+subset. If the new split field is removed, focus moves to the first retained
+editable default. The split and accepted cleanup form one undoable action.

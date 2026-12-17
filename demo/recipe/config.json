@@ -1,6 +1,11 @@
 {
   "splitItems": [
-    { "container": { "name": "ingredients" }, "item": { "name": "ingredient" }, "content": { "name": "name" } }
+    {
+      "container": { "name": "ingredients" },
+      "item": { "name": "ingredient" },
+      "content": { "name": "name" },
+      "cleanupEmpty": { "children": [{ "name": "amount" }], "sides": "original" }
+    }
   ],
   "nodes": [
   {

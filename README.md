@@ -42,6 +42,10 @@ properties directly. See the [integration guide](docs/integration.md) for
 loading, security and persistence, and the [element API](docs/editor-api.md)
 for properties and events.
 
+Optional `splitItems.cleanupEmpty` policies can clean selected empty children on
+the original, new or both split sides without removing required content. See
+[split cleanup configuration](docs/configuration.md#optional-empty-child-cleanup-after-a-split).
+
 Editor chrome uses Shadow DOM to isolate it from page CSS. Transformed document
 content stays in light DOM and can be styled through `jigsaw-xml .jigsaw-content`.
 

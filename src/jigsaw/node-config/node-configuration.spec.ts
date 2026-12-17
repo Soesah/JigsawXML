@@ -411,6 +411,47 @@ describe('editor configuration', () => {
     expect(config.canSplitItem(container, item, { name: 'name', namespaceURI: 'urn:list' })).toBe(false);
   });
 
+  it('shares namespace-exact cleanup across content mappings and accepts equivalent policies', () => {
+    const container = { name: 'items', namespaceURI: 'urn:items' };
+    const item = { name: 'item', namespaceURI: 'urn:items' };
+    const children = [{ name: 'amount' }, { name: 'remark', namespaceURI: 'urn:items' }];
+    const mapping = { container, item, content: { name: 'name' } };
+    const config = new NodeConfiguration({ nodes: [], splitItems: [
+      { ...mapping, cleanupEmpty: { children, sides: 'original' } },
+      { ...mapping, content: { name: 'amount' } },
+      { ...mapping, content: { name: 'other' },
+        cleanupEmpty: { children: [...children].reverse().concat(children), sides: 'original' } },
+    ] });
+    expect(config.getSplitCleanup(container, item)).toEqual({
+      children: [{ name: 'amount', namespaceURI: null }, { name: 'remark', namespaceURI: 'urn:items' }],
+      sides: 'original',
+    });
+    expect(config.getSplitCleanup(container, { ...item, namespaceURI: null })).toBeUndefined();
+  });
+
+  it.each([
+    null, [], {}, { children: [], sides: 'original' }, { children: [{ name: 'amount' }] },
+    { children: [{ name: 'amount' }], sides: 'either' },
+    { children: [{ name: 'p:amount' }], sides: 'original' },
+    { children: [{ name: 'amount', namespaceURI: 7 }], sides: 'both' },
+  ])('rejects invalid empty-child cleanup configuration: %j', cleanupEmpty => {
+    expect(() => new NodeConfiguration({ nodes: [], splitItems: [{
+      container: { name: 'items' }, item: { name: 'item' }, content: { name: 'name' }, cleanupEmpty,
+    }] })).toThrow(/editor splitItems/i);
+  });
+
+  it.each(['sides', 'children'])('rejects conflicting item-wide cleanup %s', conflict => {
+    const mapping = { container: { name: 'items' }, item: { name: 'item' } };
+    expect(() => new NodeConfiguration({ nodes: [], splitItems: [
+      { ...mapping, content: { name: 'name' },
+        cleanupEmpty: { children: [{ name: 'amount' }], sides: 'original' } },
+      { ...mapping, content: { name: 'other' }, cleanupEmpty: {
+        children: [{ name: conflict === 'children' ? 'remark' : 'amount' }],
+        sides: conflict === 'sides' ? 'both' : 'original',
+      } },
+    ] })).toThrow(/cleanupEmpty policies.*must agree/);
+  });
+
   it('exposes configured node instructions for array and object configurations', () => {
     const nodes = [{ node: 'p', name: 'Paragraph', help: 'Write a paragraph.' },
       { node: 'b', name: 'Bold' }, { node: 'i', name: 'Italic', help: '  ' }];

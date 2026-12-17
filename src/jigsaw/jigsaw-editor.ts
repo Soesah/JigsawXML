@@ -3375,6 +3375,38 @@ export class JigsawEditor extends EventEmitter {
     return [left, right];
   }
 
+  private cleanupEmptySplit(root: ComplexNode, original: ComplexNode, next: ComplexNode): Set<string> {
+    const removed = new Set<string>();
+    const container = original.parentNode;
+    const policy = container && this.nodeConfig?.getSplitCleanup(
+      { name: container.schema.name, namespaceURI: container.namespaceURI },
+      { name: original.schema.name, namespaceURI: original.namespaceURI });
+    if (!policy) return removed;
+    const plans = [original, next].filter(node =>
+      policy.sides === 'both' || (policy.sides === 'original' ? node === original : node === next))
+      .map(node => ({
+        node, before: node.childNodes,
+        empty: node.elementChildNodes.filter(child => !child.hasAttributes && !child.hasXMLMetadata &&
+          child.childNodes.every(part => isText(part) && part.value === '') &&
+          policy.children.some(mapping => mapping.name === child.schema.name && mapping.namespaceURI === child.namespaceURI)),
+      })).filter(plan => plan.empty.length);
+    if (!plans.length) return removed;
+    for (const plan of plans) plan.node.setChildNodes(plan.before.filter(child =>
+      !isElement(child) || !plan.empty.includes(child)));
+    if (this.validStagedRoot(root)) {
+      plans.forEach(plan => plan.empty.forEach(child => removed.add(child.uuid)));
+      return removed;
+    }
+    plans.forEach(plan => plan.node.setChildNodes(plan.before));
+    for (const plan of plans) for (const child of plan.empty) {
+      const before = plan.node.childNodes;
+      plan.node.setChildNodes(before.filter(part => part !== child));
+      if (this.validStagedRoot(root)) removed.add(child.uuid);
+      else plan.node.setChildNodes(before);
+    }
+    return removed;
+  }
+
   private splitTextNode(node: ComplexNode, start: number, end: number, content?: ComplexNode): boolean {
     const parent = node.parentNode;
     if (!parent || (parent.mixed && !this.isBlockContainer(parent)) ||
@@ -3404,6 +3436,8 @@ export class JigsawEditor extends EventEmitter {
     const children = [...parent.childNodes];
     children.splice(node.index + 1, 0, next);
     if (!parent.acceptsChildren(children) || this.valueTreeError(node, first.children) || this.valueTreeError(next, second.children)) return false;
+    const cleaned = new Set<string>();
+    const keep = (child: ComplexNodes) => !isElement(child) || !cleaned.has(child.uuid);
     const stage = (root: ComplexNode) => {
       const current = root.getComplexNode(node.uuid)!;
       this.stageChildren(current, first.children);
@@ -3413,15 +3447,21 @@ export class JigsawEditor extends EventEmitter {
       const siblings = [...stagedParent.childNodes];
       siblings.splice(node.index + 1, 0, stagedNext);
       stagedParent.setChildNodes(siblings);
+      if (cleaned.size) {
+        current.setChildNodes(current.childNodes.filter(keep));
+        stagedNext.setChildNodes(stagedNext.childNodes.filter(keep));
+      }
     };
     const root = this.cloneNode(this.document.root, null);
     stage(root);
     if (!this.validStagedRoot(root)) return false;
+    this.cleanupEmptySplit(root, root.getComplexNode(node.uuid)!, root.getComplexNode(next.uuid)!)
+      .forEach(id => cleaned.add(id));
     const derived = this.structuralChangeHooks(stage);
     if (!derived) return false;
     this.recordHistory(this.snapshot());
-    node.setChildNodes(first.children);
-    next.setChildNodes(second.children);
+    node.setChildNodes(first.children.filter(keep));
+    next.setChildNodes(second.children.filter(keep));
     parent.setChildNodes(children);
     this.applyChangeHooks(derived);
     const focusTarget = (current: ComplexNode): ComplexNode | undefined =>
@@ -3474,6 +3514,8 @@ export class JigsawEditor extends EventEmitter {
     const children = [...container.childNodes];
     children.splice(item.index + 1, 0, next);
     if (!container.acceptsChildren(children)) return false;
+    const cleaned = new Set<string>();
+    const keep = (child: ComplexNodes) => !isElement(child) || !cleaned.has(child.uuid);
     const stage = (root: ComplexNode) => {
       this.stageChildren(root.getComplexNode(content.uuid)!, first.children);
       const stagedContainer = root.getComplexNode(container.uuid)!;
@@ -3481,17 +3523,29 @@ export class JigsawEditor extends EventEmitter {
       const siblings = [...stagedContainer.childNodes];
       siblings.splice(item.index + 1, 0, stagedNext);
       stagedContainer.setChildNodes(siblings);
+      if (cleaned.size) {
+        const stagedItem = root.getComplexNode(item.uuid)!;
+        stagedItem.setChildNodes(stagedItem.childNodes.filter(keep));
+        stagedNext.setChildNodes(stagedNext.childNodes.filter(keep));
+      }
     };
     const root = this.cloneNode(this.document.root, null);
     stage(root);
     if (!this.validStagedRoot(root)) return false;
+    this.cleanupEmptySplit(root, root.getComplexNode(item.uuid)!, root.getComplexNode(next.uuid)!)
+      .forEach(id => cleaned.add(id));
     const derived = this.structuralChangeHooks(stage);
     if (!derived) return false;
     this.recordHistory(this.snapshot());
     content.setChildNodes(first.children);
+    if (cleaned.size) {
+      item.setChildNodes(item.childNodes.filter(keep));
+      next.setChildNodes(next.childNodes.filter(keep));
+    }
     container.setChildNodes(children);
     this.applyChangeHooks(derived);
-    this.emit('changedDocument', { id: (firstEditableTemplateNode(nextContent) ?? nextContent).uuid, offset: 0 });
+    const focus = next.getComplexNode(nextContent.uuid) ?? next;
+    this.emit('changedDocument', { id: (firstEditableTemplateNode(focus) ?? focus).uuid, offset: 0 });
     return true;
   }
 

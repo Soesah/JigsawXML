@@ -5,7 +5,7 @@ import { ComplexDocument } from './document/complex-document';
 import { ComplexNode } from './document/elements/complex-node';
 import { ComplexText } from './document/elements/complex-text';
 import { JigsawEditor } from './jigsaw-editor';
-import { inlineRoles, InlineRole, NodeConfiguration } from './node-config/node-configuration';
+import { EditorConfiguration, inlineRoles, InlineRole, NodeConfiguration } from './node-config/node-configuration';
 import { parseXMLDocument } from './util/dom.util';
 import { DOMRenderer } from './renderer/dom-renderer';
 import { validateDocument } from './schema/schema-validation';
@@ -2879,6 +2879,159 @@ describe('configured optional split fields', () => {
     expect(xml(editor)).toBe(source);
     expect(editor.canUndo).toBe(false);
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ data: expect.stringContaining('not allowed') }));
+  });
+});
+
+describe('opt-in split empty-child cleanup', () => {
+  const namespaceURI = 'urn:cleanup';
+  const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="${namespaceURI}"
+      targetNamespace="${namespaceURI}" elementFormDefault="qualified">
+    <xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element ref="t:item" maxOccurs="unbounded"/>
+    </xs:sequence></xs:complexType></xs:element>
+    <xs:element name="item"><xs:complexType><xs:sequence>
+      <xs:element ref="t:name"/><xs:element ref="t:amount" minOccurs="0"/>
+      <xs:element ref="t:remark" minOccurs="0"/>
+    </xs:sequence></xs:complexType></xs:element>
+    <xs:element name="name" type="xs:string"/><xs:element name="remark" type="xs:string"/>
+    <xs:element name="amount"><xs:complexType mixed="true"><xs:sequence>
+      <xs:element name="unit" type="xs:string" minOccurs="0"/>
+    </xs:sequence><xs:attribute name="mark" type="xs:string"/><xs:attribute name="id" type="xs:ID"/>
+    </xs:complexType></xs:element>
+  </xs:schema>`;
+  const configuration = (sides: 'original' | 'new' | 'both'): EditorConfiguration => ({
+    nodes: [{ node: 'item', namespaceURI, name: 'Item',
+      insertTemplate: `<item xmlns="${namespaceURI}"><name/><amount/></item>` }],
+    splitItems: ['name', 'amount'].map((name, index) => ({
+      container: { name: 'doc', namespaceURI }, item: { name: 'item', namespaceURI },
+      content: { name, namespaceURI },
+      ...(index === 0 ? { cleanupEmpty: { children: [{ name: 'amount', namespaceURI }], sides } } : {}),
+    })),
+  });
+  const input = (amount = '<amount/>') => `<doc xmlns="${namespaceURI}"><item>` +
+    `<name>AlphaBeta</name>${amount}<remark>AlphaBeta</remark></item></doc>`;
+  const enter = (editor: JigsawEditor, field = 'name', offset = 5) => {
+    const node = editor.document.root.firstElementChild.elementChildNodes.find(child => child.schema.name === field)!;
+    const element = select(node, editor.textValue(node), offset, offset);
+    const changed = jest.fn();
+    editor.on('changedDocument', changed);
+    element.addEventListener('keydown', event => editor.handleDomEvent(event));
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    return changed;
+  };
+  const hasAmount = (node: ComplexNode) => node.elementChildNodes.some(child => child.schema.name === 'amount');
+
+  it.each(['original', 'new', 'both'] as const)(
+    'cleans only %s sides on explicit and parent-aware item splits with atomic history', sides => {
+      for (const field of ['name', 'remark']) {
+        const editor = makeEditor(input(), schema, configuration(sides));
+        const before = xml(editor);
+        const changed = enter(editor, field);
+        const [original, next] = editor.document.root.elementChildNodes;
+        expect(editor.document.root.elementChildNodes).toHaveLength(2);
+        expect(hasAmount(original)).toBe(sides === 'new');
+        expect(hasAmount(next)).toBe(sides === 'original');
+        const target = next.elementChildNodes.find(child => child.schema.name === field)!;
+        expect(editor.textValue(target)).toBe('Beta');
+        expect(changed).toHaveBeenLastCalledWith({
+          name: 'changedDocument', data: { id: target.uuid, offset: 0 },
+        });
+        validateDocument(editor.document.getXML(), editor.document.schema);
+        const after = xml(editor);
+        editor.undo();
+        expect(xml(editor)).toBe(before);
+        editor.redo();
+        expect(xml(editor)).toBe(after);
+      }
+    });
+
+  it('preserves required fields while cleaning other eligible children', () => {
+    const config = configuration('both');
+    config.splitItems![0].cleanupEmpty!.children.push({ name: 'name', namespaceURI });
+    const editor = makeEditor(input(), schema, config);
+    enter(editor, 'name', 0);
+    const [original, next] = editor.document.root.elementChildNodes;
+    expect(original.elementChildNodes.map(child => child.schema.name)).toEqual(['name', 'remark']);
+    expect(next.elementChildNodes.map(child => child.schema.name)).toEqual(['name']);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+  });
+
+  it('retains required amounts without refusing an otherwise valid split', () => {
+    const required = schema.replace('ref="t:amount" minOccurs="0"', 'ref="t:amount"');
+    const editor = makeEditor(input(), required, configuration('both'));
+    enter(editor);
+    expect(editor.document.root.elementChildNodes.map(hasAmount)).toEqual([true, true]);
+    expect(editor.canUndo).toBe(true);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+  });
+
+  it('leaves empty children untouched when cleanup is not opted in', () => {
+    const config = configuration('both');
+    delete config.splitItems![0].cleanupEmpty;
+    const editor = makeEditor(input(), schema, config);
+    enter(editor);
+    expect(editor.document.root.elementChildNodes.map(hasAmount)).toEqual([true, true]);
+  });
+
+  it('can clean an optional group whose children must be removed together', () => {
+    const grouped = schema.replace(/<xs:element ref="t:amount" minOccurs="0"\/>\s*<xs:element ref="t:remark" minOccurs="0"\/>/,
+      '<xs:sequence minOccurs="0"><xs:element ref="t:amount"/><xs:element ref="t:remark"/></xs:sequence>');
+    const config = configuration('both');
+    config.splitItems![0].cleanupEmpty!.children.push({ name: 'remark', namespaceURI });
+    config.nodes[0].insertTemplate = `<item xmlns="${namespaceURI}"><name/><amount/><remark/></item>`;
+    const editor = makeEditor(input().replace('<remark>AlphaBeta</remark>', '<remark/>'), grouped, config);
+    enter(editor);
+    expect(editor.document.root.elementChildNodes.map(node => node.elementChildNodes.map(child => child.schema.name)))
+      .toEqual([['name'], ['name']]);
+    validateDocument(editor.document.getXML(), editor.document.schema);
+  });
+
+  it.each([
+    '<amount> </amount>', '<amount>\n</amount>', '<amount>\u00a0</amount>', '<amount>0</amount>',
+    '<amount mark=""/>', '<amount id="kept"/>', '<amount><!--keep--></amount>',
+    '<amount><?keep yes?></amount>', '<amount><![CDATA[]]></amount>', '<amount><unit/></amount>',
+  ])('preserves non-disposable XML during cleanup: %s', amount => {
+    const editor = makeEditor(input(amount), schema, configuration('original'));
+    const before = xml(editor);
+    enter(editor);
+    expect(editor.document.root.elementChildNodes).toHaveLength(2);
+    expect(xml(editor)).toContain(amount);
+    editor.undo();
+    expect(xml(editor)).toBe(before);
+  });
+
+  it('cleans namespace declarations alone but not another expanded name', () => {
+    const editor = makeEditor(input('<amount xmlns:q="urn:kept"/>'), schema, configuration('original'));
+    enter(editor);
+    expect(hasAmount(editor.document.root.firstElementChild)).toBe(false);
+    const config = configuration('both');
+    config.splitItems![0].cleanupEmpty!.children[0].namespaceURI = null;
+    const other = makeEditor(input(), schema, config);
+    enter(other);
+    expect(other.document.root.elementChildNodes.map(hasAmount)).toEqual([true, true]);
+  });
+
+  it('preserves nonempty template defaults even on a selected cleanup side', () => {
+    const config = configuration('both');
+    config.nodes[0].insertTemplate = `<item xmlns="${namespaceURI}"><name/><amount>Seed</amount></item>`;
+    const editor = makeEditor(input(), schema, config);
+    enter(editor);
+    expect(editor.document.root.elementChildNodes.map(hasAmount)).toEqual([false, true]);
+    expect(editor.textValue(editor.document.root.elementChildNodes[1].elementChildNodes[1])).toBe('Seed');
+  });
+
+  it('moves focus to a retained default if cleanup removes the new split field', () => {
+    const editor = makeEditor(input('<amount>AlphaBeta</amount>'), schema, configuration('new'));
+    const before = xml(editor);
+    const changed = enter(editor, 'amount', 9);
+    const [original, next] = editor.document.root.elementChildNodes;
+    expect(editor.textValue(original.elementChildNodes[1])).toBe('AlphaBeta');
+    expect(next.elementChildNodes.map(child => child.schema.name)).toEqual(['name']);
+    expect(changed).toHaveBeenLastCalledWith({
+      name: 'changedDocument', data: { id: next.firstElementChild.uuid, offset: 0 },
+    });
+    editor.undo();
+    expect(xml(editor)).toBe(before);
   });
 });
 

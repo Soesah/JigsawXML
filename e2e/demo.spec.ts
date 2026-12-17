@@ -14,6 +14,11 @@ const nestedArticleSchema = readFileSync(join(process.cwd(), 'demo/article/artic
     <xs:element name="bold" type="inlineContentType"/><xs:element ref="ul"/><xs:element ref="ol"/>
   </xs:choice></xs:complexType></xs:schema>`);
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://via.placeholder.com/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
+});
+
 test('describes each demo and navigates back to the full listing', async ({ page }) => {
   const demos = [
     { name: 'Recipe demo', description: /ingredients, steps and attributes/ },

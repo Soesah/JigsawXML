@@ -59,9 +59,14 @@ export interface SplitItemMapping {
   container: ElementMapping;
   item: ElementMapping;
   content: ElementMapping;
+  cleanupEmpty?: { children: ElementMapping[]; sides: SplitCleanupConfiguration['sides'] };
 }
 
 export interface ElementReference { name: string; namespaceURI?: string | null }
+export interface SplitCleanupConfiguration {
+  children: ElementReference[];
+  sides: 'original' | 'new' | 'both';
+}
 type InputMapping = ElementReference;
 export interface RoleTargetConfiguration {
   role: Exclude<EditorRole, 'blockContainer'>;
@@ -90,7 +95,8 @@ export interface TableMapping {
 export interface EditorConfiguration {
   nodes: NodeConfig[];
   attributes?: AttributeConfig[];
-  splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping }>;
+  splitItems?: Array<{ container: InputMapping; item: InputMapping; content: InputMapping;
+    cleanupEmpty?: SplitCleanupConfiguration }>;
   insertPositions?: InsertPositionConfiguration[];
   roleTargets?: RoleTargetConfiguration[];
   defaultChildren?: DefaultChildConfiguration[];
@@ -269,8 +275,32 @@ export class NodeConfiguration {
           }
           return { name, namespaceURI: namespaceURI || null };
         };
-        return { container: element(mapping.container), item: element(mapping.item), content: element(mapping.content) };
+        let cleanupEmpty: SplitItemMapping['cleanupEmpty'];
+        if (mapping.cleanupEmpty !== undefined) {
+          if (!mapping.cleanupEmpty || typeof mapping.cleanupEmpty !== 'object' || Array.isArray(mapping.cleanupEmpty)) {
+            throw new Error('Editor splitItems cleanupEmpty must specify children and sides.');
+          }
+          const cleanup = mapping.cleanupEmpty as Record<string, unknown>;
+          if (!Array.isArray(cleanup.children) || !cleanup.children.length ||
+              (cleanup.sides !== 'original' && cleanup.sides !== 'new' && cleanup.sides !== 'both')) {
+            throw new Error('Editor splitItems cleanupEmpty requires nonempty children and original, new or both sides.');
+          }
+          cleanupEmpty = { children: cleanup.children.map(element), sides: cleanup.sides };
+        }
+        return { container: element(mapping.container), item: element(mapping.item),
+          content: element(mapping.content), cleanupEmpty };
       });
+      const policies = new Map<string, string>();
+      for (const { container, item, cleanupEmpty } of this.splitItems) {
+        if (!cleanupEmpty) continue;
+        const key = JSON.stringify([container, item]);
+        const signature = JSON.stringify([cleanupEmpty.sides,
+          [...new Set(cleanupEmpty.children.map(child => JSON.stringify(child)))].sort()]);
+        if (policies.has(key) && policies.get(key) !== signature) {
+          throw new Error('Editor splitItems cleanupEmpty policies for the same container and item must agree.');
+        }
+        policies.set(key, signature);
+      }
     }
     if (object?.insertPositions !== undefined) {
       if (!Array.isArray(object.insertPositions)) throw new Error('Editor insertPositions must be an array.');
@@ -472,6 +502,12 @@ export class NodeConfiguration {
       left.name === right.name && left.namespaceURI === right.namespaceURI;
     return this.splitItems.some((mapping) => matches(mapping.container, container) &&
       matches(mapping.item, item) && (!content || matches(mapping.content, content)));
+  }
+
+  public getSplitCleanup(container: ElementMapping, item: ElementMapping): SplitItemMapping['cleanupEmpty'] {
+    return this.splitItems.find(mapping => mapping.cleanupEmpty &&
+      mapping.container.name === container.name && mapping.container.namespaceURI === container.namespaceURI &&
+      mapping.item.name === item.name && mapping.item.namespaceURI === item.namespaceURI)?.cleanupEmpty;
   }
 
   public getNodeHelp(): NodeConfig[] {

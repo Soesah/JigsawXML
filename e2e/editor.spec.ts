@@ -841,6 +841,73 @@ for (const processor of ['fallback', 'native'] as const) {
       });
     }
 
+    for (const sides of ['original', 'new', 'both'] as const) {
+      test(`cleans template-created amounts on ${sides} sides of field and parent splits`, async ({ localPage: page }) => {
+        const config = await page.evaluate(async sides => {
+          const response = await fetch('/recipe/config.json');
+          if (!response.ok) throw new Error('Recipe configuration could not be loaded');
+          const value = await response.json();
+          value.splitItems[0].cleanupEmpty.sides = sides;
+          value.splitItems.push({
+            container: { name: 'ingredients' }, item: { name: 'ingredient' }, content: { name: 'amount' },
+          });
+          return value;
+        }, sides);
+        for (const field of ['name', 'remark', 'amount'] as const) {
+          await mount(page, { config });
+          const ingredients = page.locator('.ingredient');
+          await selectText(ingredients.first().locator('.name'), 0, 0);
+          await page.locator('[data-action="insert"] summary').click();
+          await page.getByRole('button', { name: 'Ingredient (Ingredients)', exact: true }).click();
+          await expect(ingredients).toHaveCount(4);
+          const original = ingredients.first();
+          await expect(original.locator('.amount')).toBeEmpty();
+          await page.keyboard.type('Salt');
+          if (field === 'remark') {
+            await page.locator('[data-action="insert"] summary').click();
+            await page.getByRole('button', { name: 'Remark (Ingredient)', exact: true }).click();
+            await expect(original.locator('.remark')).toBeFocused();
+            await page.keyboard.type('Fresh');
+          } else if (field === 'amount') {
+            await selectText(original.locator('.amount'), 0, 0);
+            await page.keyboard.type('10');
+          }
+          const before = await save(page);
+          await selectText(original.locator(`.${field}`), 2, 2);
+          await page.keyboard.press('Enter');
+          await expect(ingredients).toHaveCount(5);
+          const next = ingredients.nth(1);
+          await expect(original.locator('.amount')).toHaveCount(field === 'amount' || sides === 'new' ? 1 : 0);
+          await expect(next.locator('.amount')).toHaveCount(sides === 'original' ? 1 : 0);
+          const focusField = field === 'amount' && sides !== 'original' ? 'name' : field;
+          const target = next.locator(`.${focusField}`);
+          await expect(target).toBeFocused();
+          await expect(target).toHaveText(field === 'name' ? 'lt' : field === 'remark' ? 'esh' : '');
+          const split = await save(page);
+          const originalAmount = field === 'amount' ? '<amount>10</amount>' : sides === 'new' ? '<amount/>' : '';
+          const nextAmount = sides === 'original' ? '<amount/>' : '';
+          expect(split).toContain(
+            `<ingredient><name>${field === 'name' ? 'Sa' : 'Salt'}</name>${originalAmount}` +
+            `${field === 'remark' ? '<remark>Fr</remark>' : ''}</ingredient>` +
+            `<ingredient>${field === 'name' ? '<name>lt</name>' : '<name/>'}${nextAmount}` +
+            `${field === 'remark' ? '<remark>esh</remark>' : ''}</ingredient>`);
+          await page.keyboard.type('!');
+          await expect(target).toHaveText(`!${field === 'name' ? 'lt' : field === 'remark' ? 'esh' : ''}`);
+          const typed = await save(page);
+          expect(typed).not.toBe(split);
+          await page.keyboard.press('ControlOrMeta+Z');
+          expect(await save(page)).toBe(split);
+          await page.keyboard.press('ControlOrMeta+Z');
+          expect(await save(page)).toBe(before);
+          await page.keyboard.press('ControlOrMeta+Shift+Z');
+          expect(await save(page)).toBe(split);
+          await page.keyboard.press('ControlOrMeta+Shift+Z');
+          expect(await save(page)).toBe(typed);
+          expect(await page.evaluate(() => window.harness.errors)).toEqual([]);
+        }
+      });
+    }
+
     test('inserts and splits ingredients using the configured template with atomic history', async ({ localPage: page }) => {
       await mount(page);
       const ingredients = page.locator('.jigsaw-content li.ingredient');
