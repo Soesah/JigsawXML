@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { matchingChoice, NodeConfiguration } from './node-configuration';
 import { SchemaType } from '../schema/definition/schema-definition';
 import { ComplexDocument } from '../document/complex-document';
@@ -12,6 +13,27 @@ const valueSchema = () => new ComplexDocument(parseXMLDocument('<doc/>'), parseX
   </xs:schema>`)).schema;
 
 describe('editor configuration', () => {
+  it.each([
+    ['docbook', 'guide.xml'], ['jats', 'article.xml'], ['dita', 'topic.xml'],
+  ])('labels every element and attribute used in the %s demo consistently', (demo, filename) => {
+    const config = new NodeConfiguration(JSON.parse(readFileSync(`demo/${demo}/config.json`, 'utf8')));
+    const source = parseXMLDocument(readFileSync(`demo/${demo}/${filename}`, 'utf8'));
+    for (const element of Array.from(source.getElementsByTagName('*'))) {
+      expect({ element: element.tagName, configured: config.hasNodeConfiguration(element.localName, element.namespaceURI) })
+        .toEqual({ element: element.tagName, configured: true });
+      for (const attribute of Array.from(element.attributes)) {
+        if (attribute.namespaceURI === 'http://www.w3.org/2000/xmlns/') continue;
+        expect(config.getAttributePrettyName(element.localName, element.namespaceURI,
+          attribute.localName, attribute.namespaceURI, 'UNCONFIGURED')).not.toBe('UNCONFIGURED');
+      }
+      expect(config.getAttributePrettyName(element.localName, element.namespaceURI, 'lang',
+        'http://www.w3.org/XML/1998/namespace', 'UNCONFIGURED')).toBe('Language');
+      const idNamespace = demo === 'docbook' ? 'http://www.w3.org/XML/1998/namespace' : null;
+      expect(config.getAttributePrettyName(element.localName, element.namespaceURI, 'id', idNamespace, 'UNCONFIGURED'))
+        .toBe(demo === 'docbook' ? 'XML ID' : 'ID');
+    }
+  });
+
   it('inherits global attribute fields by exact expanded name beneath node-specific settings', () => {
     const xmlNamespace = 'http://www.w3.org/XML/1998/namespace';
     const config = new NodeConfiguration({

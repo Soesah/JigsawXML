@@ -6,6 +6,7 @@ earlier dated sections describe pre-release development and use commit dates.
 ## Unreleased
 
 - Add shared attribute configuration defaults with namespace-exact matching and field-by-field element overrides, including explicit false values.
+- Label the elements and attributes used in the DITA, DocBook and JATS samples, with consistent shared ID, language and link labels.
 
 - Add a substantial scholarly JATS demo using official Publishing 1.3 declarations with an explicit MathML-disabled profile and generic presentation.
 

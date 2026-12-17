@@ -23,6 +23,13 @@ Each page supplies relative URLs for its XML, XSD, XSLT and editor configuration
 Save displays serialized model XML below the editor without persisting it;
 reloading restores the example. The editor library is under `src/jigsaw/`.
 
+The DITA, DocBook and JATS configurations label every element and attribute used
+in their sample XML. Shared ID, language and link labels use
+[global attribute defaults](configuration.md#global-attribute-defaults), so
+the same attribute keeps its name on different elements. Element-specific
+configuration can override individual fields without repeating the shared label.
+These labels do not imply additional schema or rendering support.
+
 ## Recipe and article examples
 
 The recipe is synthetic. The article demonstrates node labels, localized

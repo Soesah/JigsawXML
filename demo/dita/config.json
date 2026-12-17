@@ -1,6 +1,10 @@
 {
+  "attributes": [
+    { "attribute": "id", "name": "ID" },
+    { "attribute": "lang", "namespaceURI": "http://www.w3.org/XML/1998/namespace", "name": "Language" }
+  ],
   "nodes": [
-    { "node": "topic", "name": "Topic", "attributes": [{ "attribute": "id", "name": "Topic ID" }] },
+    { "node": "topic", "name": "Topic" },
     { "node": "title", "name": "Title", "roles": ["sectionHeading"] },
     { "node": "shortdesc", "name": "Short description" },
     { "node": "body", "name": "Body" },

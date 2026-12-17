@@ -1,17 +1,30 @@
 {
+  "attributes": [
+    { "attribute": "id", "namespaceURI": "http://www.w3.org/XML/1998/namespace", "name": "XML ID" },
+    { "attribute": "lang", "namespaceURI": "http://www.w3.org/XML/1998/namespace", "name": "Language" },
+    { "attribute": "href", "namespaceURI": "http://www.w3.org/1999/xlink", "name": "Link URL" }
+  ],
   "nodes": [
     { "node": "article", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Article", "attributes": [
-      { "attribute": "id", "namespaceURI": "http://www.w3.org/XML/1998/namespace", "name": "XML ID" },
       { "attribute": "version", "name": "DocBook version", "readOnly": true }
     ] },
     { "node": "info", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Article information" },
+    { "node": "subtitle", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Subtitle" },
+    { "node": "author", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Author" },
+    { "node": "personname", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Person name" },
+    { "node": "firstname", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Given name" },
+    { "node": "surname", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Family name" },
+    { "node": "date", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Date" },
+    { "node": "releaseinfo", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Release information" },
+    { "node": "abstract", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Abstract" },
     { "node": "title", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Title", "roles": ["sectionHeading"] },
     { "node": "section", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Section", "roles": ["section", "blockContainer"],
       "insertTemplate": "<section xmlns=\"http://docbook.org/ns/docbook\"><title>New section</title><para/></section>" },
     { "node": "para", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Paragraph", "roles": ["paragraph"], "placeholder": "Write a paragraph" },
     { "node": "emphasis", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Emphasis", "roles": ["italic"] },
     { "node": "literal", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Inline code", "roles": ["code"] },
-    { "node": "programlisting", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Program listing", "roles": ["codeBlock"] },
+    { "node": "programlisting", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Program listing", "roles": ["codeBlock"],
+      "attributes": [{ "attribute": "language", "name": "Programming language" }] },
     { "node": "itemizedlist", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Bulleted list", "roles": ["bulletList"],
       "insertTemplate": "<itemizedlist xmlns=\"http://docbook.org/ns/docbook\"><listitem><para/></listitem></itemizedlist>" },
     { "node": "orderedlist", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Numbered list", "roles": ["orderedList"],
@@ -20,6 +33,15 @@
       "insertTemplate": "<listitem xmlns=\"http://docbook.org/ns/docbook\"><para/></listitem>" },
     { "node": "link", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Link", "roles": ["link"],
       "linkAttribute": { "name": "href", "namespaceURI": "http://www.w3.org/1999/xlink" } },
+    { "node": "xref", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Cross-reference",
+      "attributes": [{ "attribute": "linkend", "name": "Target XML ID" }] },
+    { "node": "table", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Table" },
+    { "node": "tgroup", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Table grid",
+      "attributes": [{ "attribute": "cols", "name": "Columns" }] },
+    { "node": "thead", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Table header" },
+    { "node": "tbody", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Table body" },
+    { "node": "row", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Table row" },
+    { "node": "entry", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Table cell" },
     { "node": "note", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Note",
       "insertTemplate": "<note xmlns=\"http://docbook.org/ns/docbook\"><para/></note>" },
     { "node": "warning", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Warning",
@@ -27,7 +49,9 @@
     { "node": "appendix", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Appendix",
       "insertTemplate": "<appendix xmlns=\"http://docbook.org/ns/docbook\"><title>Appendix</title><para/></appendix>" },
     { "node": "bibliography", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Bibliography",
-      "insertTemplate": "<bibliography xmlns=\"http://docbook.org/ns/docbook\"><title>References</title><bibliomixed>Reference</bibliomixed></bibliography>" }
+      "insertTemplate": "<bibliography xmlns=\"http://docbook.org/ns/docbook\"><title>References</title><bibliomixed>Reference</bibliomixed></bibliography>" },
+    { "node": "bibliomixed", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Reference" },
+    { "node": "citetitle", "namespaceURI": "http://docbook.org/ns/docbook", "name": "Cited title" }
   ],
   "splitItems": [
     { "container": { "name": "itemizedlist", "namespaceURI": "http://docbook.org/ns/docbook" }, "item": { "name": "listitem", "namespaceURI": "http://docbook.org/ns/docbook" }, "content": { "name": "para", "namespaceURI": "http://docbook.org/ns/docbook" } },
