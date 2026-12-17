@@ -7,6 +7,9 @@ const demoAssets = [
   'recipe/config.json', 'recipe/recipe.css',
   'article/article.xml', 'article/article.xsd', 'article/article.xsl', 'article/article.css', 'article/config.json',
   'dita/topic.xml', 'dita/topic.xsl', 'dita/config.json', 'dita/oasis-dita-1.3/NOTICE.html',
+  'standards.css', 'docbook/guide.xml', 'docbook/guide.xsl', 'docbook/config.json',
+  ...readdirSync(fileURLToPath(new URL('./demo/docbook/oasis-docbook-5.0', import.meta.url)))
+    .map(name => `docbook/oasis-docbook-5.0/${name}`),
   ...readdirSync(fileURLToPath(new URL('./demo/dita/oasis-dita-1.3/base/xsd', import.meta.url)))
     .map(name => `dita/oasis-dita-1.3/base/xsd/${name}`),
 ];
@@ -32,6 +35,7 @@ export default defineConfig({
       fileURLToPath(new URL('./demo/recipe/recipe-demo.html', import.meta.url)),
       fileURLToPath(new URL('./demo/article/article-demo.html', import.meta.url)),
       fileURLToPath(new URL('./demo/dita/dita-demo.html', import.meta.url)),
+      fileURLToPath(new URL('./demo/docbook/docbook-demo.html', import.meta.url)),
     ] },
   },
 });

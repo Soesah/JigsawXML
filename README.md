@@ -54,10 +54,12 @@ npm ci
 npm run serve
 ```
 
-Open <http://127.0.0.1:8484/> for the recipe, article and DITA topic demos.
+Open <http://127.0.0.1:8484/> for the recipe, article, DITA topic and DocBook demos.
 The DITA demo uses the official OASIS DITA 1.3 Base topic schema, subject to the
 editor's partial XSD support.
 See the [demo guide](docs/dita-demo.md) for details and schema notices.
+The [standards demo guide](docs/standards-demos.md) covers the DocBook example
+and its validation and presentation limitations.
 
 ## Documentation
 

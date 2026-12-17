@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DocBook demo</title>
+    <link rel="stylesheet" href="../standards.css" />
+    <link rel="stylesheet" href="../demo.css" />
+  </head>
+  <body class="demo-shell">
+    <main class="demo-page">
+      <h1 class="demo-title">DocBook demo</h1>
+      <p class="demo-nav"><a href="../">All demos</a></p>
+      <p class="demo-intro">A technical article using the unmodified OASIS DocBook 5.0 XSD.
+        JigsawXML supports part of XSD, not full DocBook validation or Schematron.
+        CALS tables are displayed; table-structure commands are not configured.
+        <a href="./oasis-docbook-5.0/NOTICE.html">Schema notices</a>.
+        Save displays XML without persisting it.</p>
+      <p id="demo-error" role="alert"></p>
+      <jigsaw-xml></jigsaw-xml>
+      <section id="saved-section" hidden>
+        <h2 class="demo-heading" id="saved-heading">Saved XML</h2>
+        <textarea id="saved-xml" aria-labelledby="saved-heading" readonly rows="18" spellcheck="false"></textarea>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

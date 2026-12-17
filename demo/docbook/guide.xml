@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<article xmlns="http://docbook.org/ns/docbook" xmlns:xlink="http://www.w3.org/1999/xlink" version="5.0" xml:id="deployment-guide" xml:lang="en">
+  <info>
+    <title>Operating a resilient document service</title>
+    <subtitle>A practical guide to predictable releases and recoverable storage</subtitle>
+    <author><personname><firstname>Alex</firstname><surname>Example</surname></personname></author>
+    <date>2026-12-17</date>
+    <releaseinfo>Example operations handbook, revision 3</releaseinfo>
+    <abstract>
+      <para>This handbook describes a small document service operated by a distributed team. It follows a request from ingestion to durable storage, explains the deployment procedure, and records the recovery checks that matter when an incident interrupts normal work. The sample combines technical prose, commands, cross-references, lists, and a CALS table in a realistic DocBook article.</para>
+      <para>The architecture is intentionally modest: a stateless API, a queue, workers, and versioned object storage. The goal is not to introduce a new platform, but to show how explicit boundaries and observable state make an existing platform easier to operate.</para>
+    </abstract>
+  </info>
+  <section xml:id="architecture">
+    <title>Architecture and responsibilities</title>
+    <para>The service accepts structured documents from several publishing applications. An API request checks the envelope, stores the original bytes, and places a work item on the queue. Workers create previews independently, so a slow transformation does not hold an interactive request open.</para>
+    <para>The original document remains the source of truth. A preview is a disposable view, not a second editable copy. A document revision identifies one immutable input and the configuration used to process it. Operators can therefore explain which source produced a particular output without reconstructing the history from log messages.</para>
+    <itemizedlist>
+      <listitem><para>The API owns authentication, request validation, and the response returned to the calling application.</para></listitem>
+      <listitem><para>The queue owns delivery and retry timing. A worker must tolerate receiving the same revision more than once.</para></listitem>
+      <listitem><para>Object storage owns durable originals and generated artifacts. Retention rules distinguish the two classes.</para></listitem>
+      <listitem><para>The operations team owns service objectives, deployment approval, and evidence that restoration still works.</para></listitem>
+    </itemizedlist>
+    <section xml:id="boundaries">
+      <title>Define the failure boundaries</title>
+      <para>Each external dependency has a separate timeout and a bounded retry policy. A storage timeout should not be reported as a successful upload. Conversely, a preview failure should not make a correctly stored original disappear from the document list.</para>
+      <para>Use a correlation identifier to connect request, queue, and worker events. Do not copy document contents, access tokens, or signed download URLs into diagnostic logs. A useful event identifies the revision, the failed stage, and whether a retry is safe.</para>
+      <note><para>A retry is safe only when repeating the operation cannot create a second logical revision. Use the revision identifier as the idempotency key rather than relying on a filename supplied by a client.</para></note>
+    </section>
+  </section>
+  <section xml:id="configuration">
+    <title>Configuration and storage layout</title>
+    <para>Keep configuration separate from the deployed image. The release manifest records the image digest and the configuration revision together. Secrets come from the deployment environment and never belong in the repository or the document payload.</para>
+    <para>The storage layout groups originals and derived artifacts by immutable revision. Changing a preview stylesheet creates a new artifact generation; it does not overwrite the source. This convention makes it possible to compare two rendering versions and roll back a faulty transformation without restoring a database backup.</para>
+    <programlisting language="text">documents/
+  example-document/
+    revisions/
+      revision-0042/
+        original.xml
+        manifest.json
+        previews/
+          generation-03.html</programlisting>
+    <para>A manifest records the byte length, checksum, media type, and creation time of each artifact. The checksum is checked after transfer, not merely calculated before upload. The calling application receives a revision identifier only after the durable write is acknowledged.</para>
+    <table xml:id="operational-settings">
+      <title>Example operational settings</title>
+      <tgroup cols="3">
+        <thead><row><entry>Setting</entry><entry>Example value</entry><entry>Operational reason</entry></row></thead>
+        <tbody>
+          <row><entry>Request timeout</entry><entry>15 seconds</entry><entry>Return a clear outcome to the caller.</entry></row>
+          <row><entry>Worker concurrency</entry><entry>4 jobs</entry><entry>Leave capacity for diagnostics during a backlog.</entry></row>
+          <row><entry>Original retention</entry><entry>Policy controlled</entry><entry>Retain the authoritative revision independently of previews.</entry></row>
+          <row><entry>Restore exercise</entry><entry>Monthly</entry><entry>Detect expired access and incomplete procedures.</entry></row>
+        </tbody>
+      </tgroup>
+    </table>
+    <para>These values illustrate the documentation format rather than prescribing production limits. Measure representative documents and agree on the acceptable latency before choosing a timeout. Record why a value changed so that a later operator can distinguish a deliberate capacity decision from an accidental edit.</para>
+  </section>
+  <section xml:id="deployment">
+    <title>Deploy a release</title>
+    <para>A release is ready when the checked artifact, configuration revision, and migration notes can be identified unambiguously. The deployment operator should not rebuild the software while promoting it. Promotion moves an existing artifact through environments with environment-specific configuration.</para>
+    <orderedlist>
+      <listitem><para>Review the change summary and confirm that the previous release can still read newly written documents.</para></listitem>
+      <listitem><para>Apply backward-compatible storage changes and verify that the old application remains healthy.</para></listitem>
+      <listitem><para>Start a small number of new instances and process a representative test document.</para></listitem>
+      <listitem><para>Compare error rate, queue age, and preview latency with the baseline before moving all traffic.</para></listitem>
+      <listitem><para>Record the deployed artifact digest and the result of the post-deployment checks.</para></listitem>
+    </orderedlist>
+    <para>Use <literal>document-service status --revision revision-0042</literal> as an example of a diagnostic command that reports structured state. A command should return a nonzero exit code when a required stage failed, even if an earlier stage completed successfully.</para>
+    <warning><para>Do not remove the previous artifact until rollback has been exercised against the current data layout. A successful process restart is not evidence that an older application understands a newer persisted representation.</para></warning>
+    <section xml:id="verification">
+      <title>Verify the result</title>
+      <para>After promotion, upload a small valid document, request its preview, and download the stored original. Compare the downloaded checksum with the input. This single journey exercises the public API, queue, worker, and storage boundary without relying on an internal health endpoint.</para>
+      <para>Monitor at least one processing interval before closing the deployment window. A queue can conceal a broken worker while interactive requests continue to succeed. See <xref linkend="recovery"/> for the recovery procedure when the backlog grows unexpectedly.</para>
+    </section>
+  </section>
+  <section xml:id="recovery">
+    <title>Recover from an interrupted operation</title>
+    <para>Begin with observable state rather than a blanket retry. Identify the last acknowledged stage and confirm whether the original exists in durable storage. If the original is present, restore processing from that revision; do not ask the user to upload another copy merely because a preview is missing.</para>
+    <para>Pause automated retries when they amplify a dependency failure. Preserve failed work items with their revision identifiers, then resume a small batch after the dependency recovers. Compare the resulting artifact manifest with the expected generation before releasing the entire backlog.</para>
+    <para>A restoration exercise should use a separate destination and a documented access path. Restore a sample of originals, verify checksums, and generate previews with the recorded configuration. Include a document with non-ASCII text and one with a larger table so that the exercise tests more than an empty file.</para>
+    <para>Record the start time, evidence collected, actions taken, and remaining uncertainty in the incident log. Prefer a short statement such as <emphasis>original stored; preview generation pending</emphasis> to a generic success message. The distinction gives the next operator a safe starting point.</para>
+  </section>
+  <section xml:id="maintenance">
+    <title>Maintain the handbook</title>
+    <para>Review this guide whenever a dependency, storage policy, or release boundary changes. A runbook is useful only when an operator can execute it with the access and tools that are actually available. Remove obsolete commands rather than leaving contradictory alternatives in the main procedure.</para>
+    <para>During a scheduled exercise, ask someone who did not write the procedure to follow it. Capture ambiguous steps and missing observations as concrete revisions. Small corrections made after a calm exercise are less expensive than discovering the same gap during an outage.</para>
+    <para>The document format is based on <link xlink:href="https://docs.oasis-open.org/docbook/xml/5.0/">OASIS DocBook 5.0</link>. This original fictional guide is provided as editor test content, not as a service-level commitment or a production deployment policy.</para>
+  </section>
+  <bibliography>
+    <title>Further reading</title>
+    <bibliomixed xml:id="docbook-reference"><citetitle>DocBook: The Definitive Guide</citetitle>. Consult the DocBook documentation for the complete vocabulary and validation requirements.</bibliomixed>
+    <bibliomixed xml:id="operations-reference">Example Engineering Team. <citetitle>Recovery exercise record</citetitle>. Fictional internal handbook entry, 2026.</bibliomixed>
+  </bibliography>
+</article>

@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Add a larger technical DocBook demo using the unmodified OASIS 5.0 XSD, generic presentation and namespace-preserving editing.
+
 - Stop exploring insertion-default choices once ambiguity is established, checking direct paragraph defaults first to avoid recursive schema expansion.
 
 - Support token and XML name-list datatypes and validate ID references, including forward references, for standard document schemas.

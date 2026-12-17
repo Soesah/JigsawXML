@@ -9,6 +9,8 @@ const demoFiles = new Set(['/index.html',
   '/recipe/recipe-demo.html', '/recipe/recipe.xml', '/recipe/recipe.xsd', '/recipe/recipe.xsl', '/recipe/recipe.css', '/recipe/config.json',
   '/article/article-demo.html', '/article/article.xml', '/article/article.xsd', '/article/article.xsl', '/article/article.css', '/article/config.json',
   '/dita/dita-demo.html', '/dita/topic.xml', '/dita/topic.xsl', '/dita/config.json', '/dita/oasis-dita-1.3/NOTICE.html',
+  '/standards.css', '/docbook/docbook-demo.html', '/docbook/guide.xml', '/docbook/guide.xsl', '/docbook/config.json',
+  ...readdirSync(resolve(root, 'demo/docbook/oasis-docbook-5.0')).map(name => `/docbook/oasis-docbook-5.0/${name}`),
   ...readdirSync(resolve(root, 'demo/dita/oasis-dita-1.3/base/xsd')).map(name => `/dita/oasis-dita-1.3/base/xsd/${name}`)]);
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',

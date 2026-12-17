@@ -19,6 +19,7 @@ test('describes each demo and navigates back to the full listing', async ({ page
     { name: 'Recipe demo', description: /ingredients, steps and attributes/ },
     { name: 'Article demo', description: /nested sections, formatted text and tables/ },
     { name: 'DITA topic demo', description: /OASIS DITA 1\.3 Base schema/ },
+    { name: 'DocBook demo', description: /OASIS DocBook 5\.0 XSD/ },
   ];
   await page.goto('/');
   for (const demo of demos) {
