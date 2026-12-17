@@ -1,6 +1,6 @@
 # Jigsaw XML editor
 
-JigsawXML is a browser-only, framework-independent `<jigsaw-xml>` Web Component
+JigsawXML is a browser-based, framework-independent WYSIWYG XML Editor
 for editing XML with an XSD schema and an XSLT presentation. The XML model is
 the source of truth; the host handles persistence.
 
@@ -16,7 +16,7 @@ Install the published npm package:
 npm install @soesah/jigsaw-xml
 ```
 
-In a browser application with a bundler, register the element and load its CSS:
+In a browser application with a bundler, register the Web Component and load its CSS, then use the element and provide the necessary XML, Stylesheet and Schema:
 
 ```html
 <jigsaw-xml
@@ -52,8 +52,8 @@ npm run serve
 ```
 
 Open <http://127.0.0.1:8484/> for the recipe, article and DITA topic demos.
-Save displays XML without persisting it. The DITA demo uses the official OASIS
-DITA 1.3 Base topic schema, subject to the editor's partial XSD support.
+The DITA demo uses the official OASIS DITA 1.3 Base topic schema, subject to the
+editor's partial XSD support.
 See the [demo guide](docs/dita-demo.md) for details and schema notices.
 
 ## Documentation

@@ -1,6 +1,6 @@
 # JigsawXML documentation
 
-JigsawXML is a browser-only `<jigsaw-xml>` Web Component. The host provides
+JigsawXML is a browser-based WYSIWYG XML Editor. The host provides
 XML data, an XSD schema, an XSLT stylesheet and optional editor configuration.
 The XML model is the source of truth; XSD supplies the supported structural
 constraints, XSLT supplies the presentation, and configuration supplies labels,
