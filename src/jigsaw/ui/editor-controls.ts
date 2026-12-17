@@ -671,7 +671,7 @@ export class EditorControls {
     const cellTable = cellSection?.parentNode ?? null;
     if (cell && tableMapping && sameName(cellRow, tableMapping.row) &&
         (sameName(cellSection, tableMapping.header) || sameName(cellSection, tableMapping.body)) &&
-        sameName(cellTable, tableMapping.table)) {
+        sameName(cellTable, tableMapping.grid ?? tableMapping.table)) {
       const group = node('section', undefined, 'jigsaw-context-group');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', this.label('table'));

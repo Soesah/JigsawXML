@@ -3,6 +3,7 @@ import { isElement, isText } from './elements/complex-node-base';
 import { attributeFields, buildAttributes } from './attribute-edit';
 import { ElementMapping, NodeConfiguration, TableMapping } from '../node-config/node-configuration';
 import type { TableAction, TableFailure, TablePlan } from './table-edit';
+import type { CalsLayout } from './table-cals';
 
 interface Anchor {
   cell: ComplexNode;
@@ -21,7 +22,7 @@ interface Grid {
 const same = (node: ComplexNode, mapping: ElementMapping): boolean =>
   node.name.split(':').pop() === mapping.name && node.namespaceURI === mapping.namespaceURI;
 
-function grid(section: ComplexNode): Grid | 'size' | 'structure' {
+function grid(section: ComplexNode, cals?: CalsLayout): Grid | 'size' | 'structure' {
   const rows = section.elementChildNodes;
   if (rows.length > 100) return 'size';
   const slots: Anchor[][] = rows.map(() => []);
@@ -38,8 +39,11 @@ function grid(section: ComplexNode): Grid | 'size' | 'structure' {
         if (!Number.isSafeInteger(value) || value > 100) return 'size';
         return value >= 1 ? value : 'structure';
       };
-      const width = span('colspan');
-      const height = span('rowspan');
+      const coordinates = cals?.read(cell, c);
+      if (typeof coordinates === 'string') return coordinates;
+      if (coordinates) c = coordinates.column;
+      const width = coordinates?.width ?? span('colspan');
+      const height = coordinates?.height ?? span('rowspan');
       if (typeof width === 'string') return width;
       if (typeof height === 'string') return height;
       if (c + width > 100) return 'size';
@@ -54,21 +58,21 @@ function grid(section: ComplexNode): Grid | 'size' | 'structure' {
     }
   }
   const width = slots[0]?.length ?? 0;
-  if (!width || slots.some(row => row.length !== width ||
+  if (!width || (cals && width !== cals.width) || slots.some(row => row.length !== width ||
     Array.from({ length: width }, (_, index) => row[index]).some(item => !item))) return 'structure';
   return { rows, slots, anchors };
 }
 
-export function validTableGeometry(sections: ComplexNode[]): boolean {
-  const grids = sections.map(grid);
+export function validTableGeometry(sections: ComplexNode[], cals?: CalsLayout): boolean {
+  const grids = sections.map(section => grid(section, cals));
   return grids.length > 0 && grids.every((item): item is Grid => typeof item !== 'string') &&
     grids.every(item => item.slots[0].length === grids[0].slots[0].length);
 }
 
 export function planCells(action: TableAction, sections: ComplexNode[], section: ComplexNode, row: ComplexNode, cell: ComplexNode,
   mapping: TableMapping, create: (parent: ComplexNode, mapping: ElementMapping) => ComplexNode | null,
-  config?: NodeConfiguration): TablePlan | TableFailure {
-  const results = sections.map(grid);
+  config?: NodeConfiguration, cals?: CalsLayout): TablePlan | TableFailure {
+  const results = sections.map(section => grid(section, cals));
   const failure = results.find(item => typeof item === 'string');
   if (typeof failure === 'string') return failure;
   const grids = results.filter((item): item is Grid => typeof item !== 'string');
@@ -77,7 +81,14 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
   if (!currentGrid) return 'context';
   const current = currentGrid.anchors.find(item => item.cell === cell);
   if (!current) return 'context';
-  const spanAttributes = (target: ComplexNode, width: number, height: number) => {
+  if (cals && (action === 'deleteColumn' || action.startsWith('addColumn'))) {
+    const column = current.column + (action === 'addColumnAfter' ? current.width : 0);
+    if (action === 'deleteColumn' && cals.width <= 1) return 'schema';
+    const failure = cals.resize(column, action === 'deleteColumn');
+    if (failure) return failure;
+  }
+  const spanAttributes = (target: ComplexNode, width: number, height: number, column: number) => {
+    if (cals) return cals.attributes(target, column, width, height);
     const available = attributeFields(target, config);
     for (const [name, value] of [['colspan', width], ['rowspan', height]] as const) {
       const field = available.find(item => item.namespaceURI === null && item.name === name);
@@ -96,19 +107,23 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
   const makeCell = (parent: ComplexNode, currentSection: ComplexNode) => {
     const added = create(parent, same(currentSection, mapping.header) ? mapping.headerCell : mapping.cell);
     if (!added || added.attributes.some(attribute => attribute.namespaceURI === null &&
-        ['colspan', 'rowspan'].includes(attribute.name))) return null;
+        ['colspan', 'rowspan', 'namest', 'nameend', 'colname', 'morerows', 'spanname'].includes(attribute.name))) return null;
     return added;
   };
   if (action === 'deleteRow') {
     const index = currentGrid.rows.indexOf(row);
     if (currentGrid.rows.length <= 1) return 'schema';
     const anchored = currentGrid.anchors.filter(anchor => anchor.row === index);
-    if (row.childNodes.some(child => !isElement(child) && (!isText(child) || child.cdata)) ||
-        anchored.some(anchor => anchor.height === 1 && anchor.cell.hasXMLMetadata)) return 'metadata';
+    if (row.attributes.some(attribute => attribute.namespaceURI !== 'http://www.w3.org/2000/xmlns/') ||
+        row.childNodes.some(child => !isElement(child) && (!isText(child) || child.cdata)) ||
+        anchored.some(anchor => anchor.height === 1 && (anchor.cell.hasXMLMetadata ||
+          anchor.cell.attributes.some(attribute => attribute.namespaceURI !== null ||
+            !(cals ? ['namest', 'nameend', 'colname', 'morerows'] : ['rowspan', 'colspan']).includes(attribute.name)))))
+      return 'metadata';
     const affected = currentGrid.anchors.filter(anchor => anchor.row <= index && anchor.row + anchor.height > index);
     const attributes: NonNullable<TablePlan['attributes']> = [];
     for (const anchor of affected.filter(item => item.height > 1)) {
-      const updated = spanAttributes(anchor.cell, anchor.width, anchor.height - 1);
+      const updated = spanAttributes(anchor.cell, anchor.width, anchor.height - 1, anchor.column);
       if (!updated) return 'schema';
       attributes.push({ node: anchor.cell, attributes: updated });
     }
@@ -139,11 +154,13 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
       const affected = grid.anchors.filter(anchor => anchor.column <= column && anchor.column + anchor.width > column);
       for (const anchor of affected) {
         if (anchor.width > 1) {
-          const updated = spanAttributes(anchor.cell, anchor.width - 1, anchor.height);
+          const updated = spanAttributes(anchor.cell, anchor.width - 1, anchor.height, anchor.column);
           if (!updated) return 'schema';
           attributes.push({ node: anchor.cell, attributes: updated });
         } else {
-          if (anchor.cell.hasXMLMetadata) return 'metadata';
+          if (anchor.cell.hasXMLMetadata || anchor.cell.attributes.some(attribute => attribute.namespaceURI !== null ||
+              !(cals ? ['namest', 'nameend', 'colname', 'morerows'] : ['rowspan', 'colspan']).includes(attribute.name)))
+            return 'metadata';
           const parent = grid.rows[anchor.row];
           const children = parent.childNodes.filter(child => child !== anchor.cell);
           if (!parent.acceptsChildStructure(children)) return 'schema';
@@ -163,7 +180,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
     const crossing = currentGrid.anchors.filter(anchor => anchor.row < index && anchor.row + anchor.height > index);
     const attributes: NonNullable<TablePlan['attributes']> = [];
     for (const anchor of crossing) {
-      const updated = spanAttributes(anchor.cell, anchor.width, anchor.height + 1);
+      const updated = spanAttributes(anchor.cell, anchor.width, anchor.height + 1, anchor.column);
       if (!updated) return 'schema';
       attributes.push({ node: anchor.cell, attributes: updated });
     }
@@ -192,7 +209,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
       const grid = grids[part];
       const crossing = grid.anchors.filter(anchor => anchor.column < column && anchor.column + anchor.width > column);
       for (const anchor of crossing) {
-        const updated = spanAttributes(anchor.cell, anchor.width + 1, anchor.height);
+        const updated = spanAttributes(anchor.cell, anchor.width + 1, anchor.height, anchor.column);
         if (!updated) return 'schema';
         attributes.push({ node: anchor.cell, attributes: updated });
       }
@@ -215,7 +232,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
     const intoRows = action === 'splitRows';
     const count = intoRows ? current.height : current.width;
     if (count === 1) return 'boundary';
-    const attributes = spanAttributes(cell, intoRows ? current.width : 1, intoRows ? 1 : current.height);
+    const attributes = spanAttributes(cell, intoRows ? current.width : 1, intoRows ? 1 : current.height, current.column);
     if (!attributes) return 'schema';
     const changes: TablePlan['changes'] = [];
     if (intoRows) {
@@ -223,7 +240,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
         const target = currentGrid.rows[y];
         const added = makeCell(target, section);
         if (!added) return 'schema';
-        const attrs = spanAttributes(added, current.width, 1);
+        const attrs = spanAttributes(added, current.width, 1, current.column);
         if (!attrs) return 'schema';
         added.setAttributes(attrs);
         const children = [...target.childNodes];
@@ -240,7 +257,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
       for (let x = 1; x < current.width; x++) {
         const added = makeCell(target, section);
         if (!added) return 'schema';
-        const attrs = spanAttributes(added, 1, current.height);
+        const attrs = spanAttributes(added, 1, current.height, current.column + x);
         if (!attrs) return 'schema';
         added.setAttributes(attrs);
         children.splice(index++, 0, added);
@@ -253,7 +270,7 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
   if (action === 'splitCell') {
     if (current.width === 1 && current.height === 1) return 'boundary';
     if (current.width * current.height - 1 > 1000) return 'size';
-    const attributes = spanAttributes(cell, 1, 1);
+    const attributes = spanAttributes(cell, 1, 1, current.column);
     if (!attributes) return 'schema';
     const changes: TablePlan['changes'] = [];
     for (let y = current.row; y < current.row + current.height; y++) {
@@ -282,17 +299,19 @@ export function planCells(action: TableAction, sections: ComplexNode[], section:
     action === 'mergeDown' ? current.row + current.height : current.row;
   const other = currentGrid.slots[y]?.[x];
   if (!other || other === current) return 'boundary';
+  if (same(other.cell, mapping.headerCell) !== same(cell, mapping.headerCell)) return 'structure';
   if (horizontal
     ? other.row !== current.row || other.height !== current.height
     : other.column !== current.column || other.width !== current.width) return 'geometry';
   const survivor = action === 'mergeLeft' || action === 'mergeUp' ? other : current;
   const removed = survivor === current ? other : current;
   if (removed.cell.attributes.some(attribute => attribute.namespaceURI !== null ||
-      !['rowspan', 'colspan'].includes(attribute.name))) return 'attributes';
+      !(cals ? ['namest', 'nameend', 'colname', 'morerows'] : ['rowspan', 'colspan']).includes(attribute.name)))
+    return 'attributes';
   const width = horizontal ? current.width + other.width : current.width;
   const height = horizontal ? current.height : current.height + other.height;
   if (width > 100 || height > 100) return 'structure';
-  const attributes = spanAttributes(survivor.cell, width, height);
+  const attributes = spanAttributes(survivor.cell, width, height, survivor.column);
   if (!attributes) return 'schema';
   const remaining = removed.cell.parentNode!;
   const siblings = remaining.childNodes.filter(child => child !== removed.cell);

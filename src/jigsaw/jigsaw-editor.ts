@@ -26,7 +26,7 @@ import { ComplexAttribute } from './document/elements/complex-attribute';
 import { createInsertableNode, insertionIndex } from './document/insertable-nodes';
 import { firstEditableTemplateNode, prepareInsertionTemplate } from './document/insertion-template';
 import { flattenRichListItem, parseRichPaste, RichBlock, RichInline, RichList, RichPaste, RichPasteError } from './document/rich-paste';
-import { planTable, TableAction, TableFailure, TablePlan } from './document/table-edit';
+import { planTable, validMappedTableGeometry, TableAction, TableFailure, TablePlan } from './document/table-edit';
 import { validTableGeometry } from './document/table-cells';
 import { ensureXsltProcessor, transformDocument } from './util/xslt';
 import { markBuiltinAttributeDispatch } from './util/xslt-attribute-dispatch';
@@ -1056,6 +1056,7 @@ export class JigsawEditor extends EventEmitter {
         if (block.kind === 'text') return makeText(block.role, owner, block.children);
         if (block.kind === 'table') {
           if (!block.valid) return fail('the table has unsupported spans or sections.');
+          if (this.nodeConfig.getTableMapping()?.grid) return fail('pasting wrapped or CALS tables is not supported.');
           const table = mapped('table', owner);
           const sections: ComplexNode[] = [];
           for (const group of block.groups) {
@@ -1901,8 +1902,13 @@ export class JigsawEditor extends EventEmitter {
       ? { name: node.schema.name, namespaceURI: node.namespaceURI } : null;
     const isSection = (node: ComplexNode | null) => !!node &&
       (same(identity(node), table.header) || same(identity(node), table.body)) &&
-      same(identity(node.parentNode), table.table);
-    if (same(identity(parent), table.table)) return same(child, table.header) || same(child, table.body);
+      same(identity(node.parentNode), table.grid ?? table.table);
+    if (table.grid && same(child, table.grid)) return true;
+    if (same(identity(parent), table.grid ?? table.table)) {
+      return same(child, table.header) || same(child, table.body) ||
+        (table.model === 'cals' && child.namespaceURI === (table.grid ?? table.table).namespaceURI &&
+          ['colspec', 'spanspec'].includes(child.name));
+    }
     if (isSection(parent)) return same(child, table.row);
     return same(identity(parent), table.row) && isSection(parent.parentNode) &&
       (same(child, table.headerCell) || same(child, table.cell));
@@ -2374,17 +2380,35 @@ export class JigsawEditor extends EventEmitter {
   private tablePlan(action: TableAction, context: ComplexNode, rows?: number, columns?: number): TablePlan | TableFailure {
     const mapping = this.nodeConfig.getTableMapping();
     if (!mapping || !this.liveNode(context) || this.composing || this.runningHooks) return 'context';
-    const roles = Object.values(mapping);
+    const roles = [mapping.table, ...(mapping.grid ? [mapping.grid] : []),
+      mapping.header, mapping.body, mapping.row, mapping.headerCell];
+    if (mapping.cell.name !== mapping.headerCell.name || mapping.cell.namespaceURI !== mapping.headerCell.namespaceURI) {
+      roles.push(mapping.cell);
+    }
     if (new Set(roles.map(role => JSON.stringify([role.name, role.namespaceURI]))).size !== roles.length ||
-        roles.some(role => this.nodeConfig.getInsertTemplate(role.name, role.namespaceURI) !== undefined)) return 'schema';
+        [mapping.header, mapping.body, mapping.row, ...(!mapping.grid ? [mapping.table] : [])]
+          .some(role => this.nodeConfig.getInsertTemplate(role.name, role.namespaceURI) !== undefined)) return 'schema';
     const selection = action === 'insert' ? this.captureSelection() : null;
     const result = planTable(action, context, mapping,
-      (parent, role) => this.createInsertionNode(parent, role.name, role.namespaceURI), rows, columns, this.nodeConfig,
+      (parent, role) => {
+        const structure = [mapping.header, mapping.body, mapping.row].some(item =>
+          item.name === role.name && item.namespaceURI === role.namespaceURI);
+        if (!structure) return this.createInsertionNode(parent, role.name, role.namespaceURI);
+        const definitions = this.document.schema.childElements(parent.schema).filter(element =>
+          element.name === role.name && element.namespaceURI === role.namespaceURI);
+        if (definitions.length !== 1 || definitions[0].attributes.some(attribute =>
+          attribute.use === SchemaAttributeUse.Required)) return null;
+        const prefix = role.namespaceURI === parent.namespaceURI && parent.name.includes(':')
+          ? `${parent.name.split(':')[0]}:` : '';
+        return new ComplexNode(`${prefix}${role.name}`, parent, definitions[0], 0, role.namespaceURI);
+      }, rows, columns, this.nodeConfig,
       parent => this.preferredInsertionIndex(parent, selection));
     if (typeof result === 'string') return result;
     const root = this.cloneNode(this.document.root, null);
     this.stageTablePlan(root, result);
     if (!this.validStagedRoot(root)) return 'schema';
+    const focus = root.getComplexNode(result.focus.uuid);
+    if (!focus || !validMappedTableGeometry(focus, mapping)) return 'geometry';
     return result;
   }
 
@@ -2408,7 +2432,8 @@ export class JigsawEditor extends EventEmitter {
       const expected = plan.attributes?.find(item => item.node.uuid === change.id)?.attributes ??
         this.document.root.getComplexNode(change.id)?.attributes ?? [];
       const spans = (attributes: ComplexAttribute[]) => JSON.stringify(attributes.filter(attribute =>
-        attribute.namespaceURI === null && ['colspan', 'rowspan'].includes(attribute.name))
+        attribute.namespaceURI === null &&
+        ['colspan', 'rowspan', 'cols', 'colname', 'colnum', 'namest', 'nameend', 'morerows', 'spanname'].includes(attribute.name))
         .map(attribute => [attribute.name, attribute.value]).sort());
       if (spans(change.attributes) !== spans(expected)) {
         this.hookFailure = true;

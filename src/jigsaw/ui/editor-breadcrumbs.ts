@@ -171,7 +171,8 @@ export class EditorBreadcrumbs extends HTMLElement {
         const row = is(item, mapping.row) ? item : item.parentNode;
         const part = row?.parentNode ?? null;
         const inTable = is(row ?? null, mapping.row) &&
-          (is(part, mapping.header) || is(part, mapping.body)) && is(part?.parentNode ?? null, mapping.table);
+          (is(part, mapping.header) || is(part, mapping.body)) &&
+          is(part?.parentNode ?? null, mapping.grid ?? mapping.table);
         const tableActions = inTable && item === row ? ['addRowBefore', 'addRowAfter', 'deleteRow'] as const
           : inTable && (is(item, mapping.cell) || is(item, mapping.headerCell))
             ? ['addColumnBefore', 'addColumnAfter', 'deleteColumn'] as const : [];

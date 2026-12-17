@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Support nested table grids and CALS column counts, named columns and cell spans with schema-checked, metadata-preserving table commands.
 - Add shared attribute configuration defaults with namespace-exact matching and field-by-field element overrides, including explicit false values.
 - Label the elements and attributes used in the DITA, DocBook and JATS samples, with consistent shared ID, language and link labels.
 

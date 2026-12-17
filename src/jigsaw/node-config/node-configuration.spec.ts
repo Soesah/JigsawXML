@@ -14,6 +14,14 @@ const valueSchema = () => new ComplexDocument(parseXMLDocument('<doc/>'), parseX
 
 describe('editor configuration', () => {
   it.each([
+    { nodes: [{ node: 'table', name: 'Table', tableModel: 'html' }] },
+    { nodes: [{ node: 'table', name: 'Table', tableModel: 'cals', roles: {} }] },
+    { nodes: [{ node: 'grid', name: 'Grid', roles: ['tableGrid'] }] },
+  ])('rejects invalid table models and incomplete nested-grid roles', config => {
+    expect(() => new NodeConfiguration(config)).toThrow(/Editor table/);
+  });
+
+  it.each([
     ['docbook', 'guide.xml'], ['jats', 'article.xml'], ['dita', 'topic.xml'],
   ])('labels every element and attribute used in the %s demo consistently', (demo, filename) => {
     const config = new NodeConfiguration(JSON.parse(readFileSync(`demo/${demo}/config.json`, 'utf8')));

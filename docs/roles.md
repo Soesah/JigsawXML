@@ -63,8 +63,18 @@ structure. The [recipe](https://github.com/Soesah/JigsawXML/blob/develop/demo/re
 | `tableRow` | Row inside a mapped header or body; requires the complete table role set. |
 | `tableHeaderCell` | Header cell inside a mapped row; requires the complete table role set. |
 | `tableCell` | Body cell inside a mapped row; requires the complete table role set. |
+| `tableGrid` | Optional inner grid beneath the table wrapper, such as DocBook `tgroup` or JATS `table`. Header/body sections belong to this node. |
 
 Configuration rejects an incomplete table role set or an unpaired `section` and
 `sectionHeading`. Those two roles must identify distinct elements; when
 `paragraph` is configured, it must differ from both. Incomplete list role sets
 are accepted, but their dependent commands are unavailable.
+
+The `table` node may set `tableModel: "cals"` when `tableGrid` is configured.
+This opts into CALS column counts, named columns and spans rather than HTML
+`colspan`/`rowspan`. A CALS `entry` may carry both `tableHeaderCell` and
+`tableCell`; other table structure roles must identify distinct elements.
+The mapped `table` is the insertion wrapper. Existing grids of the same
+expanded name can also be edited under another schema-valid wrapper, such as
+DocBook `informaltable`. See [table commands](editing.md#table-commands) for
+the supported structures and refusal rules.

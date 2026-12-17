@@ -20,6 +20,7 @@ export interface NodeConfig extends ValueConfiguration {
   linkAttribute?: { name: string; namespaceURI?: string | null };
   /** Source attribute for the image role; defaults to the unqualified src attribute. */
   imageAttribute?: { name: string; namespaceURI?: string | null };
+  tableModel?: 'cals';
   help?: string;
   namespaceURI?: string | null;
   insertTemplate?: string | string[];
@@ -41,11 +42,12 @@ export const blockRoles = ['paragraph', 'heading1', 'heading2', 'heading3', 'hea
   'blockquote', 'codeBlock'] as const;
 export const listRoles = ['bulletList', 'orderedList', 'listItem'] as const;
 export const tableRoles = ['table', 'tableHeader', 'tableBody', 'tableRow', 'tableHeaderCell', 'tableCell'] as const;
+const optionalTableRoles = ['tableGrid'] as const;
 export const sectionRoles = ['section', 'sectionHeading'] as const;
 export type InlineRole = typeof inlineRoles[number];
 export type BlockRole = typeof blockRoles[number];
 export type TextEditorRole = InlineRole | BlockRole | typeof listRoles[number];
-export type TableRole = typeof tableRoles[number];
+export type TableRole = typeof tableRoles[number] | typeof optionalTableRoles[number];
 export type SectionRole = typeof sectionRoles[number];
 export type EditorRole = TextEditorRole | TableRole | SectionRole | 'link' | 'image' | 'blockContainer';
 export interface ElementMapping {
@@ -67,6 +69,8 @@ export interface InsertPositionConfiguration {
 }
 export interface TableMapping {
   table: ElementMapping;
+  grid?: ElementMapping;
+  model?: 'cals';
   header: ElementMapping;
   body: ElementMapping;
   row: ElementMapping;
@@ -162,8 +166,12 @@ export class NodeConfiguration {
       attributeKeys.add(key);
       return { ...attribute, ...options(attribute, `global\0${key}`) };
     });
-    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles, 'link', 'image', 'blockContainer'];
+    const supportedRoles: readonly string[] = [...inlineRoles, ...blockRoles, ...listRoles, ...tableRoles, ...optionalTableRoles, ...sectionRoles, 'link', 'image', 'blockContainer'];
     this.config = (nodes as NodeConfig[]).map(entry => {
+      if (entry.tableModel !== undefined &&
+          (entry.tableModel !== 'cals' || !Array.isArray(entry.roles) || !entry.roles.includes('table'))) {
+        throw new Error('Editor tableModel must be cals on the table role.');
+      }
       if (entry.linkAttribute !== undefined && (!Array.isArray(entry.roles) || !entry.roles.includes('link') ||
           !entry.linkAttribute || typeof entry.linkAttribute !== 'object' || Array.isArray(entry.linkAttribute) ||
           typeof entry.linkAttribute.name !== 'string' || !entry.linkAttribute.name || entry.linkAttribute.name.includes(':') ||
@@ -284,8 +292,11 @@ export class NodeConfiguration {
         return { parent, child, position: value.position };
       });
     }
-    if (tableRoles.some(role => this.roles[role]) && !tableRoles.every(role => this.roles[role])) {
+    if ([...tableRoles, ...optionalTableRoles].some(role => this.roles[role]) && !tableRoles.every(role => this.roles[role])) {
       throw new Error('Editor table roles must include table, tableHeader, tableBody, tableRow, tableHeaderCell and tableCell.');
+    }
+    if (this.config.some(entry => entry.tableModel === 'cals') && !this.roles.tableGrid) {
+      throw new Error('Editor CALS tables require a tableGrid role.');
     }
     if (sectionRoles.some(role => this.roles[role]) && !sectionRoles.every(role => this.roles[role])) {
       throw new Error('Editor section roles must include section and sectionHeading.');
@@ -313,9 +324,11 @@ export class NodeConfiguration {
   }
 
   public getTableMapping(): TableMapping | undefined {
-    const { table, tableHeader, tableBody, tableRow, tableHeaderCell, tableCell } = this.roles;
+    const { table, tableGrid, tableHeader, tableBody, tableRow, tableHeaderCell, tableCell } = this.roles;
     return table && tableHeader && tableBody && tableRow && tableHeaderCell && tableCell
-      ? { table, header: tableHeader, body: tableBody, row: tableRow, headerCell: tableHeaderCell, cell: tableCell }
+      ? { table, header: tableHeader, body: tableBody, row: tableRow, headerCell: tableHeaderCell, cell: tableCell,
+        ...(tableGrid ? { grid: tableGrid } : {}),
+        ...(this.config.some(entry => entry.tableModel === 'cals') ? { model: 'cals' as const } : {}) }
       : undefined;
   }
 
@@ -335,7 +348,7 @@ export class NodeConfiguration {
 
   public isBlockElement(name: string, namespaceURI: string | null): boolean {
     return this.isBlockContainer(name, namespaceURI) ||
-      [...blockRoles, ...listRoles, ...tableRoles, ...sectionRoles].some(role => {
+      [...blockRoles, ...listRoles, ...tableRoles, ...optionalTableRoles, ...sectionRoles].some(role => {
         const mapping = this.roles[role];
         return mapping?.name === name && mapping.namespaceURI === namespaceURI;
       });

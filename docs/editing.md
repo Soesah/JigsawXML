@@ -238,12 +238,42 @@ extends spans crossing the insertion boundary and creates unspanned cells for
 uncovered positions. Deletion shrinks spans crossing the removed row or column;
 when a removed row anchors a surviving span, its cell moves to the next row.
 The removed row's other cells or the removed column's unspanned cells are deleted.
-Unrecognized structural attributes, insertion templates on table elements, or
-unsupported structure also prevent these operations.
+Attributes on surviving tables, sections, rows and cells are preserved.
+Unsupported structure prevents these operations; deleting rows or cells with
+attributes other than managed span coordinates is refused rather than silently
+discarding metadata. Merging header and ordinary cell types is also refused.
 Deletion also refuses to discard XML comments, processing instructions and CDATA;
 metadata inside a surviving spanning cell moves with it.
+Insertion templates on sections and rows are refused. With `tableGrid`, wrapper
+and grid templates may supply required metadata and attributes; their initial
+grid rows are replaced by the requested size. Cell templates retain their
+contents and must not introduce spans.
 Generic insertion and deletion of mapped table sections, rows and cells are
 withheld; use the table row/column commands to avoid an irregular grid.
+
+For wrapped tables, assign `table` to the wrapper and `tableGrid` to its inner
+grid. The wrapper's title, caption, ID and footnotes are not table rows and remain
+untouched. The size picker creates the configured wrapper, not a bare grid.
+HTML-style grids use `colspan`/`rowspan` and may have `th` or `td` in either
+section. Direct rows without sections, multiple bodies, footers and column
+groups remain unsupported for structural commands.
+
+For CALS, set `tableModel: "cals"` on the table-role entry and map the inner
+`tgroup` to `tableGrid`. Map `entry` to both cell roles. A wrapper template must
+seed the required `tgroup/@cols` and any required title. Column edits update
+`cols`; horizontal spans use `namest`/`nameend` and vertical spans use
+`morerows`. Existing `colname` positions and ordered `colspec/@colnum` are
+resolved before editing. Missing column specifications/names are generated
+when column edits or named spans need them. Surviving specifications retain
+their widths and other metadata. Removing a specification with non-coordinate
+attributes or XML metadata is refused.
+
+Each rectangular CALS `tgroup` is edited independently, including in an
+`informaltable` or a table with multiple groups. Named `spanspec`/`spanname`,
+section-local column specifications, `entrytbl`, footers, gaps/overlaps and
+unresolved column names are explicitly refused. This is bounded CALS editing,
+not support for every DocBook table model. Wrapped/CALS rich-table paste is
+not mapped; use the size picker and cell editing instead.
 
 Row breadcrumb menus offer row actions; cell breadcrumb menus offer column
 actions. The cell context menu offers merge and split direction submenus. Merging uses a
