@@ -5,6 +5,7 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Add reproducible production-library benchmarks for the actual DITA, DocBook and JATS demos, with native/fallback phase timings and exact XML/history checks.
 - Apply mapped inline formats to the whole word at a collapsed caret, preserving Unicode boundaries, existing markup, caret position and undo/redo; skip empty or ambiguous word ranges.
 - Avoid rebuilding closed insertion menus and planning closed toolbar table commands on every keystroke, improving DocBook and JATS typing without deferring edit validation.
 - Support nested table grids and CALS column counts, named columns and cell spans with schema-checked, metadata-preserving table commands.

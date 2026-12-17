@@ -162,6 +162,90 @@ measurements. Complete staged validation and other repeated UI work remain
 significant costs; neither these numbers nor the optimization imply an improvement
 for every schema or document.
 
+### Standards-demo benchmark
+
+After `npm run build`, run `node scripts/benchmark-standards.mjs` for DITA,
+DocBook and JATS, or add `--match=docbook` to select one. The benchmark serves
+the actual built demo HTML, styles, XML, schema graph, stylesheet and config
+from an owned random loopback port. It replaces only the demo bootstrap with
+the production `dist/lib` import and the same resource properties. External
+requests fail the run; the server and browser close on success or failure.
+No schemas or sample documents are simplified for measurement.
+
+The default is Chromium with explicitly forced XSLT fallback. Use
+`--engine=firefox --processor=native` or `--engine=webkit --processor=native`
+to measure native XSLT; requesting native on an engine without it fails rather
+than silently measuring fallback. Each demo gets one warmup, then three fresh
+component initializations in the same page (`--samples=1` through `20`).
+Local resources are served with `no-store`; these are warm browser/library and
+filesystem observations, not cold browser launch or internet-loading timings.
+JSON lines include machine/browser/revision metadata, samples, medians and
+resource durations/decoded sizes.
+
+The workload measures `ready`, two actual typed keys at the first and last
+editable paragraphs without generated read-only descendants, Insert-menu
+opening, paragraph insertion, Enter splitting, undo/redo and serialization.
+DocBook uses narrative paragraphs, not bibliography entries rendered as `p`.
+DocBook and JATS also type into a mapped table cell, open table controls and
+add a body row; DITA has no table mapping in this demo, so no artificial table
+case is substituted. Exact expected XML is checked after typing, structural
+counts/text after insertion and splitting, exact snapshots after undo/redo,
+and the complete original XML after undoing every typed character.
+
+Edit latencies run from the automation request through the first animation
+frame after `documentchange`; menu timings include click automation and waiting
+for visible actions. Deterministic DOM caret setup and two-frame settling occur
+outside those latency windows. These are not isolated handler or paint timings.
+Do not run benchmarks concurrently with builds, tests or other benchmarks.
+
+`--phases` wraps existing production methods in the served response only,
+including schema graph resolution, schema parsing, document validation,
+XSLT, rendering, UI construction, planning and updates. Instrumentation fails
+explicitly if the production bindings change; it never alters built files or
+the public API. Phase windows extend two frames beyond the measured event to
+capture subsequent UI updates; setup and verification are excluded.
+`milliseconds` is inclusive, including nested calls (and promise settlement for
+async methods), so totals must not be added. `synchronousSelfMs` subtracts only
+instrumented synchronous children; it is not async self time or a CPU profile.
+Firefox timer precision can report zero for short operations. Use ordinary
+runs, not phase-instrumented runs, for latency comparisons.
+
+At baseline `a175ac9`, on an Apple M4 Pro, macOS arm64, Node 24.23.0,
+Chromium 160 fallback / Firefox 162 native produced these three-sample
+medians in milliseconds. Each pair is Chromium / Firefox:
+
+| Demo | Ready | First paragraph next key | Last paragraph next key | Cell key | Add row |
+|---|---:|---:|---:|---:|---:|
+| DITA | 57.8 / 69 | 16.3 / 13 | 16.2 / 16 | N/A | N/A |
+| DocBook | 76.1 / 104 | 15.9 / 23 | 17.0 / 22 | 66.9 / 140 | 108.7 / 176 |
+| JATS | 51.7 / 68 | 16.8 / 21 | 16.2 / 20 | 62.2 / 136 | 102.7 / 171 |
+
+Across these cases Insert-menu opening was 57-106 ms, paragraph insertion
+51-71 ms, Enter splitting 15-31 ms, undo 45-54 ms and redo 46-70 ms.
+Serialization was 0-0.1 ms at available timer precision. These are noisy local
+observations and automation/frame boundaries contribute substantially.
+
+Separate instrumented runs gave these startup medians. Schema graph resolution
+includes loading imported/included resources plus XML parsing/cloning, but
+excludes the four initial resource requests. Resource bytes/counts include
+those initial XML/XSD/XSL/config requests. Startup phase values overlap/nest
+and are not additive:
+
+| Demo | Resource bytes / requests | Schema graph ms | Schema parser ms | Initial XML validation ms | All three XSLT transforms ms | DOM renderer ms | UI construction ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| DITA | 313,790 / 19 | 23.3 / 31 | 23.5 / 27 | 0.7 / 1 | 1.6 / 1 | 0.1 / 1 | 1.4 / 2 |
+| DocBook | 785,778 / 6 | 14.3 / 28 | 41.3 / 50 | 1.8 / 5 | 4.2 / 2 | 0.8 / 1 | 3.1 / 4 |
+| JATS | 457,191 / 9 | 15.3 / 21 | 16.0 / 22 | 2.2 / 3 | 5.9 / 1 | 0.8 / 2 | 2.8 / 5 |
+
+The clear avoidable editing cost was closed breadcrumb row/cell menus:
+one table-cell key caused 30 prospective table plans, and adding a row caused
+31 (one actual command plus 30 hidden-menu checks). Breadcrumb rendering
+consumed 85.9 / 179 ms for DocBook and 65.4 / 148 ms for JATS in the cell-key
+phase windows. Visible block-movement eligibility also clones and validates
+staged documents repeatedly; that remains a correctness-sensitive cost.
+Paragraph typing performed no XSLT or full component render. Startup was
+primarily schema loading/parsing rather than XSLT or DOM construction.
+
 ## Presentation wrappers
 
 The renderer accepts safe noninteractive HTML presentation wrappers inside
