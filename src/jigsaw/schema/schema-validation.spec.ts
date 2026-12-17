@@ -357,6 +357,43 @@ describe('simple types', () => {
     expect(() => check(xsd, '<doc/>')).toThrow(/required/);
   });
 
+  it('collapses token values for validation without changing their serialized spelling', () => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:attribute name="value"><xs:simpleType>
+      <xs:restriction base="xs:token"><xs:enumeration value="first second"/></xs:restriction>
+      </xs:simpleType></xs:attribute></xs:complexType></xs:element>`);
+    const document = xml('<doc value="  first   second  "/>');
+    validateDocument(document, new SchemaParser().parse(xsd));
+    expect(document.documentElement.getAttribute('value')).toBe('  first   second  ');
+    expect(() => check(xsd, '<doc value="first third"/>')).toThrow(/enumeration/);
+  });
+
+  it('checks single and list ID references against the complete document, including forward references', () => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:sequence>
+      <xs:element name="item" maxOccurs="unbounded"><xs:complexType>
+      <xs:attribute name="id" type="xs:ID"/><xs:attribute name="ref" type="xs:IDREF"/>
+      <xs:attribute name="refs" type="xs:IDREFS"/></xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc><item ref="later" refs="later  earlier" id="earlier"/><item id="later"/></doc>')).not.toThrow();
+    for (const attrs of ['ref="missing"', 'refs="exists missing"', 'refs=""', 'ref="bad:name"', 'refs="exists 2bad"']) {
+      expect(() => check(xsd, `<doc><item id="exists" ${attrs}/></doc>`)).toThrow(/reference|XML name|NCName/i);
+    }
+    for (const constraint of ['default', 'fixed']) {
+      expect(() => check(schema(`<xs:element name="doc"><xs:complexType>
+        <xs:attribute name="ref" type="xs:IDREF" ${constraint}="target"/>
+        </xs:complexType></xs:element>`), '<doc/>')).toThrow(/ID reference values/);
+    }
+  });
+
+  it('counts list items rather than characters in token-list facets', () => {
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:attribute name="value"><xs:simpleType>
+      <xs:restriction base="xs:NMTOKENS"><xs:length value="2"/></xs:restriction>
+      </xs:simpleType></xs:attribute></xs:complexType></xs:element>`);
+    expect(() => check(xsd, '<doc value=" first:token  second "/>')).not.toThrow();
+    for (const value of ['', 'one', 'one two three', 'one !bad']) {
+      expect(() => check(xsd, `<doc value="${value}"/>`)).toThrow();
+    }
+  });
+
   it('accepts named attribute aliases and explicitly rejects unsupported extended facets and element values', () => {
     const alias = schema(`<xs:simpleType name="Money"><xs:restriction base="xs:decimal"/></xs:simpleType>
       <xs:element name="doc"><xs:complexType><xs:attribute name="price" type="Money"/></xs:complexType></xs:element>`);

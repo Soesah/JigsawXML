@@ -32,7 +32,12 @@ are rejected.
 Named model groups and references are supported. A limited `xs:redefine`
 supports a single self-reference in model or attribute groups when the target
 schema has no dependencies. `xs:language`, `xs:NCName` and `xs:NMTOKEN`, and
-string unions are supported; `xs:ID` attributes must be unique across the document.
+string unions are supported; `xs:token` uses whitespace-collapsed value comparisons
+without changing stored text. `xs:NMTOKENS` and `xs:IDREFS` require nonempty
+whitespace-separated lists, and list length facets count items. `xs:ID` attributes
+must be unique across the document; `xs:IDREF` and `xs:IDREFS` targets must exist
+in the complete document, including forward references. Reference types in
+unions and default/fixed reference values are unsupported.
 ID-typed element content is unsupported. Optional attribute defaults are checked
 but not inserted into the model. Fixed values are supported for string,
 integer, boolean and decimal attributes and for supported string and integer

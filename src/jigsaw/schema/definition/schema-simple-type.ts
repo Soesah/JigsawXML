@@ -5,7 +5,8 @@ export interface SchemaSimpleType {
     SchemaType.Duration | SchemaType.DateTime | SchemaType.Time | SchemaType.Date;
   restrictions: SchemaValueFacets[];
   whitespace?: 'collapse';
-  lexical?: 'language' | 'NCName' | 'NMTOKEN' | 'ID';
+  lexical?: 'language' | 'NCName' | 'NMTOKEN' | 'ID' | 'IDREF';
+  list?: 'IDREF' | 'NMTOKEN';
   union?: SchemaSimpleType[];
 }
 
@@ -139,15 +140,19 @@ export function validateSimpleValue(value: string, simpleType: SchemaSimpleType)
   const normalized = number ? value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') : normalize(value);
   const nameStart = 'A-Z_a-z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u02ff\\u0370-\\u037d\\u037f-\\u1fff\\u200c-\\u200d\\u2070-\\u218f\\u2c00-\\u2fef\\u3001-\\ud7ff\\uf900-\\ufdcf\\ufdf0-\\ufffd\\u{10000}-\\u{effff}';
   const nameChar = `${nameStart}\\-.0-9\\u00b7\\u0300-\\u036f\\u203f-\\u2040`;
-  if ((simpleType.lexical === 'NCName' || simpleType.lexical === 'ID') &&
+  if ((simpleType.lexical === 'NCName' || simpleType.lexical === 'ID' || simpleType.lexical === 'IDREF') &&
       !new RegExp(`^[${nameStart}][${nameChar}]*$`, 'u').test(normalized)) return 'must be an XML NCName';
   if (simpleType.lexical === 'NMTOKEN' &&
       !new RegExp(`^[:${nameChar}]+$`, 'u').test(normalized)) return 'must be an XML NMTOKEN';
   if (simpleType.lexical === 'language' &&
       !/^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/.test(normalized)) return 'must be an XML language tag';
+  if (simpleType.list && (!normalized || normalized.split(' ').some(item =>
+    validateSimpleValue(item, { type: SchemaType.String, restrictions: [], lexical: simpleType.list })))) {
+    return 'must be a nonempty list of XML names';
+  }
   if (number && !/^[+-]?[0-9]+$/.test(normalized)) return 'must be an integer';
   const numeric = number ? BigInt(normalized) : null;
-  const length = Array.from(normalized).length;
+  const length = simpleType.list ? normalized.split(' ').length : Array.from(normalized).length;
   for (const facets of simpleType.restrictions) {
     if (facets.enumeration && !facets.enumeration.some((candidate) =>
       number ? BigInt(candidate.trim()) === numeric : normalize(candidate) === normalized)) return 'does not match an enumeration value';

@@ -1,6 +1,6 @@
 import { SchemaAttributeUse, SchemaType } from './definition/schema-definition';
 import { SchemaElement } from './definition/schema-element';
-import { validateElementValue, validateFixedValue, validateSimpleValue } from './definition/schema-simple-type';
+import { SchemaSimpleType, validateElementValue, validateFixedValue, validateSimpleValue } from './definition/schema-simple-type';
 import { SchemaDocument } from './schema-document';
 import { acceptsSchemaChildren, hasUnsupportedContent } from './definition/schema-complex-type';
 
@@ -17,13 +17,23 @@ export function validateDocument(document: Document, schema: SchemaDocument): vo
     throw new Error(`Invalid document root '${root?.nodeName ?? ''}'`);
   }
 
-  validateElement(root, schema);
+  validateTree(root, schema, undefined, true);
 }
 
 /** Validates an element subtree against its declaration in the supported XSD subset. */
 export function validateElement(root: Element, schema: SchemaDocument, definition?: SchemaElement): void {
+  validateTree(root, schema, definition, false);
+}
+
+function validateTree(root: Element, schema: SchemaDocument, definition: SchemaElement | undefined, resolveReferences: boolean): void {
   if (schema.validationIssues.length) throw new Error(schema.validationIssues[0]);
   const ids = new Set<string>();
+  const references = new Set<string>();
+  const collectReference = (value: string, type: SchemaSimpleType): void => {
+    if (type.lexical === 'IDREF' || type.list === 'IDREF') {
+      value.replace(/[ \t\r\n]+/g, ' ').trim().split(' ').forEach(reference => references.add(reference));
+    }
+  };
   const validate = (node: Element, definition: SchemaElement): void => {
     for (const attribute of definition.attributes) {
       if (attribute.unsupportedReason && !attribute.simpleType) {
@@ -46,6 +56,7 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
       const error = def.fixedValue === undefined ? validateSimpleValue(attribute.value, type)
         : validateFixedValue(attribute.value, def.fixedValue, type);
       if (error) throw new Error(`Attribute '${attribute.name}' ${error}`);
+      collectReference(attribute.value, type);
       if (type.lexical === 'ID') {
         const id = attribute.value.replace(/[ \t\r\n]+/g, ' ').trim();
         if (ids.has(id)) throw new Error(`Duplicate XML ID '${id}'`);
@@ -61,6 +72,7 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
       if (!type) throw new Error(`Unsupported type for element '${node.nodeName}'`);
       const error = validateElementValue(node.textContent ?? '', type, definition.fixedValue);
       if (error) throw new Error(`Element '${node.nodeName}' ${error}`);
+      collectReference(node.textContent ?? '', type);
       return;
     }
 
@@ -80,4 +92,9 @@ export function validateElement(root: Element, schema: SchemaDocument, definitio
     children.forEach((child, index) => validate(child, childDefinitions[index]));
   };
   validate(root, definition ?? schema.getElement(root.localName, root.namespaceURI));
+  if (resolveReferences) {
+    for (const reference of references) {
+      if (!ids.has(reference)) throw new Error(`Unresolved XML ID reference '${reference}'`);
+    }
+  }
 }

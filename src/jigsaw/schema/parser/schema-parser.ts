@@ -630,9 +630,14 @@ export class SchemaParser {
       if (name.name === 'integer') return { type: SchemaType.Number, restrictions: [] };
       if (name.name === 'positiveInteger') return { type: SchemaType.Number, restrictions: [{ minInclusive: '1' }] };
       if (name.name === 'anyURI') return { type: SchemaType.String, restrictions: [], whitespace: 'collapse' };
-      if (['language', 'NCName', 'NMTOKEN', 'ID'].includes(name.name)) {
+      if (name.name === 'token') return { type: SchemaType.String, restrictions: [], whitespace: 'collapse' };
+      if (name.name === 'IDREFS' || name.name === 'NMTOKENS') {
         return { type: SchemaType.String, restrictions: [], whitespace: 'collapse',
-          lexical: name.name as 'language' | 'NCName' | 'NMTOKEN' | 'ID' };
+          list: name.name === 'IDREFS' ? 'IDREF' : 'NMTOKEN' };
+      }
+      if (['language', 'NCName', 'NMTOKEN', 'ID', 'IDREF'].includes(name.name)) {
+        return { type: SchemaType.String, restrictions: [], whitespace: 'collapse',
+          lexical: name.name as 'language' | 'NCName' | 'NMTOKEN' | 'ID' | 'IDREF' };
       }
       if (allowBoolean && name.name === 'boolean') return { type: SchemaType.Boolean, restrictions: [] };
       const attributeTypes: Record<string, SchemaType.Decimal | SchemaType.Float | SchemaType.Duration |
@@ -662,8 +667,9 @@ export class SchemaParser {
       const types = (union.getAttribute('memberTypes') ?? '').trim().split(/\s+/).filter(Boolean)
         .map(member => this.resolveSimpleType(union, member, [...ancestors, node], allowBoolean));
       types.push(...parts.map(part => this.parseSimpleType(part, [...ancestors, node], allowBoolean)));
-      if (!types.length || types.some(type => type.type !== SchemaType.String || type.lexical === 'ID')) {
-        throw new Error('Only unions of string types are supported');
+      if (!types.length || types.some(type => type.type !== SchemaType.String ||
+          type.lexical === 'ID' || type.lexical === 'IDREF' || type.list === 'IDREF')) {
+        throw new Error('Only unions of non-reference string types are supported');
       }
       return { type: SchemaType.String, restrictions: [], union: types };
     }
@@ -749,7 +755,7 @@ export class SchemaParser {
     if (inline) simpleType = this.parseSimpleType(inline, [], true);
     else if (type && (resolvedType?.namespaceURI === SCHEMA_NAMESPACE_URI &&
       ['string', 'integer', 'positiveInteger', 'anyURI', 'boolean', 'decimal', 'float', 'duration', 'dateTime', 'time', 'date',
-        'language', 'NCName', 'NMTOKEN', 'ID'].includes(resolvedType.name) ||
+        'language', 'NCName', 'NMTOKEN', 'ID', 'IDREF', 'IDREFS', 'NMTOKENS', 'token'].includes(resolvedType.name) ||
       resolvedType?.namespaceURI !== SCHEMA_NAMESPACE_URI && resolvedType &&
         this.findNamedType(typeContext, 'xs:simpleType', resolvedType.name, resolvedType.namespaceURI))) {
       simpleType = this.resolveSimpleType(typeContext, type, [], true);
@@ -759,6 +765,10 @@ export class SchemaParser {
     const globalFixed = typeContext.getAttribute('fixed');
     const fixed = ownFixed ?? globalFixed;
     const defaultValue = el.getAttribute('default') ?? typeContext.getAttribute('default');
+    if ((defaultValue !== null || fixed !== null) &&
+        (simpleType?.lexical === 'IDREF' || simpleType?.list === 'IDREF')) {
+      throw new Error('Default or fixed ID reference values are not supported');
+    }
     if (fixed !== null && defaultValue !== null) throw new Error(`Conflicting value constraints on attribute '${resolvedName.name}'`);
     if (defaultValue !== null && (use === 'required' || !simpleType || simpleType.lexical === 'ID' ||
         validateSimpleValue(defaultValue, simpleType))) {
