@@ -1,6 +1,6 @@
 # XML model and round-tripping
 
-XML, not editable HTML, is the source of truth. Save serializes the model, and
+XML is the source of truth. Save serializes the model, and
 edits and undo/redo preserve supported XML nodes and attributes. Supply it as
 the `xml` content property or `xml-url`; see [integration](integration.md).
 Serialization need not preserve attribute order or quote style.
