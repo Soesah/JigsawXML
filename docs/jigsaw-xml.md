@@ -17,7 +17,7 @@ sanitizer; XML and stylesheets must be trusted.
 - [Editing behavior and keyboard controls](editing.md)
 - [Integration, resource loading and security](integration.md)
 - [Custom element API and events](editor-api.md)
-- [Demo pages and DITA topic](dita-demo.md)
+- [Demo pages and standards profiles](standards-demos.md)
 - [Development, testing and releases](development.md)
 
 Start with [installation](../README.md#installation) or the

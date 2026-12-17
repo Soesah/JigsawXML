@@ -1,7 +1,67 @@
-# DocBook and scholarly document demos
+# Demo pages and standards profiles
 
-Run `npm run serve`, then choose DocBook or JATS from the listing, or open
-`/docbook/docbook-demo.html` or `/jats/jats-demo.html`.
+## Run the demos
+
+Use Node.js 20.19+ or 22.12+:
+
+```sh
+npm ci
+npm run serve
+```
+
+Open <http://127.0.0.1:8484/> to choose a demo, or visit a page directly:
+
+| Demo | Page | Source and fixtures |
+| --- | --- | --- |
+| Recipe | `/recipe/recipe-demo.html` | `demo/recipe/` |
+| Article | `/article/article-demo.html` | `demo/article/` |
+| DITA topic | `/dita/dita-demo.html` | `demo/dita/` |
+| DocBook | `/docbook/docbook-demo.html` | `demo/docbook/` |
+| JATS | `/jats/jats-demo.html` | `demo/jats/` |
+
+Each page supplies relative URLs for its XML, XSD, XSLT and editor configuration.
+Save displays serialized model XML below the editor without persisting it;
+reloading restores the example. The editor library is under `src/jigsaw/`.
+
+## Recipe and article examples
+
+The recipe is synthetic. The article demonstrates node labels, localized
+placeholders, attribute help, formatting and table roles. Its table cells support
+context-menu merge/split and a schema-defined alignment attribute. Its sample
+image uses an external URL. The article's `<codeblock>` maps directly to an
+editable `<pre>`: Enter inserts a line break without splitting the XML node,
+preserving line breaks and indentation.
+
+## DITA 1.3 Base topic
+
+The DITA demo loads the unmodified
+[OASIS DITA 1.3 Base topic schema](https://docs.oasis-open.org/dita/dita/v1.3/os/part1-base/base-grammars/schema-url/base/xsd/basetopic.xsd)
+and its relative dependencies from `demo/dita/oasis-dita-1.3/base/xsd/`.
+See the adjacent
+[schema notices](../demo/dita/oasis-dita-1.3/NOTICE.html).
+JigsawXML supports only part of that schema: for example, elements matched by
+wildcards are refused. This is not a complete DITA validator; validate production
+documents separately with the appropriate official grammar.
+
+The original sample in `demo/dita/topic.xml` contains a topic ID, title,
+short description, body, sections, lists and an empty paragraph. The empty
+paragraph has a localized visual placeholder and stays empty in saved XML until
+edited. `config.json` supplies node labels and roles; `topic.xsl` maps selected
+supported topic elements to article-styled HTML.
+
+The `section` element uses the opt-in `blockContainer` role so that block-only
+section instances support paragraph editing despite their mixed XSD type.
+Sections containing direct text or other non-block content retain mixed-content
+behavior. This does not change the DITA schema or imply support for all mixed
+DITA elements. Enter in a final empty paragraph can create a following section
+containing a new empty paragraph, which receives focus. The demo also prefers
+inserting a section title first.
+
+Configured DITA elements appear directly in Insert and breadcrumb menus;
+other schema-valid insertion choices are available under More. The example
+stylesheet and role configuration do not cover every element in the official
+grammar. An accepted element is not necessarily rendered as an editable surface;
+unsupported content is refused rather than silently treated as unconstrained.
 
 ## DocBook 5.0
 
@@ -15,8 +75,7 @@ The original sample has article metadata, an abstract, nested sections, ordered
 and unordered lists, a program listing, a CALS table, notes and warnings,
 cross-references, links and a bibliography. The self-contained XSLT 1.0 and
 shared `demo/standards.css` provide a deliberately generic presentation, not
-the upstream DocBook XSL distribution. Save displays model XML on the page;
-reloading restores the example.
+the upstream DocBook XSL distribution.
 
 Paragraphs, headings, inline emphasis/code, program listings and list paragraph
 content have editable mappings. Unsupported presentation mappings remain
