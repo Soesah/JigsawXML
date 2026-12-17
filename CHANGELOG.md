@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Index global schema declarations once per parse instead of repeatedly scanning the full schema, reducing DocBook startup time.
+
 - Support notation metadata and namespace-only imports within explicitly located schema graphs; reject abstract heads with no concrete substitution members.
 
 - Add a larger technical DocBook demo using the unmodified OASIS 5.0 XSD, generic presentation and namespace-preserving editing.

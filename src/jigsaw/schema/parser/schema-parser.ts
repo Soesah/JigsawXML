@@ -52,6 +52,7 @@ export class SchemaParser {
   private abstractElements: Array<AbstractElement & { namespaceURI: string | null }> = [];
   private schema!: Document;
   private schemas = new Map<string | null, Document>();
+  private globalDeclarations = new Map<Document, Map<string, Element>>();
   private imports = new Map<string | null, Set<string | null>>();
   private parsedElements = new Map<Element, SchemaElement>();
   private parsedGroups = new Map<Element, SchemaComplexType>();
@@ -85,7 +86,7 @@ export class SchemaParser {
     }
     const document = this.schemas.get(namespace);
     if (!document) throw new Error('Imported schema namespace is unavailable.');
-    return this.getChildElements(document.documentElement, kind).find(child => child.getAttribute('name') === name);
+    return this.globalDeclarations.get(document)?.get(`${kind}|${name}`);
   }
 
   private schemaTag(el: Element): string {
@@ -116,6 +117,7 @@ export class SchemaParser {
     this.parsedElements.clear();
     this.parsedGroups.clear();
     this.parsedTypes.clear();
+    this.globalDeclarations.clear();
     this.schema = schema;
     this.schemas = new Map();
     this.imports = imports;
@@ -124,8 +126,13 @@ export class SchemaParser {
       const namespace = document.documentElement.getAttribute('targetNamespace') || null;
       if (this.schemas.has(namespace)) throw new Error('Duplicate schema namespace.');
       this.schemas.set(namespace, document);
+      const declarations = new Map<string, Element>();
+      this.globalDeclarations.set(document, declarations);
       const notations = new Set<string>();
       this.getChildElements(document.documentElement).forEach((child) => {
+        const name = child.getAttribute('name');
+        const key = `${this.schemaTag(child)}|${name}`;
+        if (name && !declarations.has(key)) declarations.set(key, child);
         if (this.schemaTag(child) === 'xs:notation') {
           const name = child.getAttribute('name');
           if (!name || validateSimpleValue(name, { type: SchemaType.String, lexical: 'NCName', restrictions: [] }) ||

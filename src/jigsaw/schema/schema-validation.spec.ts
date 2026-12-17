@@ -10,6 +10,24 @@ const schema = (body: string, extra = '') => xml(
 const check = (xsd: Document, source: string) => validateDocument(xml(source), new SchemaParser().parse(xsd));
 
 describe('document schema validation', () => {
+  it('indexes global declarations without rescanning the schema root for every reference', () => {
+    const names = Array.from({ length: 80 }, (_, i) => `item${i}`);
+    const xsd = schema(`<xs:element name="doc"><xs:complexType><xs:choice maxOccurs="unbounded">
+      ${names.map(name => `<xs:element ref="${name}"/>`).join('')}
+      </xs:choice></xs:complexType></xs:element>
+      ${names.map(name => `<xs:element name="${name}" type="xs:string"/>`).join('')}`);
+    const reads = jest.spyOn(xsd.documentElement, 'childNodes', 'get');
+    try {
+      const parser = new SchemaParser();
+      const parsed = parser.parse(xsd);
+      expect(() => validateDocument(xml('<doc><item0/><item79>text</item79></doc>'), parsed)).not.toThrow();
+      expect(reads.mock.calls.length).toBeLessThan(20);
+      const replacement = parser.parse(schema('<xs:element name="other" type="xs:string"/>'));
+      expect(() => validateDocument(xml('<other/>'), replacement)).not.toThrow();
+      expect(() => validateDocument(xml('<doc/>'), replacement)).toThrow();
+    } finally { reads.mockRestore(); }
+  });
+
   it('denies abstract heads without substitutions in required, optional and choice content', () => {
     const head = '<xs:element name="disabled" abstract="true" type="xs:string"/>';
     const wrap = (particle: string) => schema(`${head}<xs:element name="doc"><xs:complexType>
