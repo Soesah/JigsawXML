@@ -5,6 +5,8 @@ earlier dated sections describe pre-release development and use commit dates.
 
 ## Unreleased
 
+- Stop exploring insertion-default choices once ambiguity is established, checking direct paragraph defaults first to avoid recursive schema expansion.
+
 - Support token and XML name-list datatypes and validate ID references, including forward references, for standard document schemas.
 
 - Add local release preparation commands for patch, minor and major versions, with changelog rotation, synchronized npm manifests and a guarded release commit.

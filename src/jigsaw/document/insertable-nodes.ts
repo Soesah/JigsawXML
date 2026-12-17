@@ -57,11 +57,22 @@ export function createInsertableNode(
           result.push(...children);
         }
       } else if (item.type === SchemaContentTypes.Choice) {
-        const options = item.structure.map(build).filter((value): value is ComplexNode[] => value !== null);
         const containsPreferred = (child: ComplexNode): boolean => !!preferred &&
           ((child.schema.name === preferred.name && child.namespaceURI === preferred.namespaceURI) ||
             child.elementChildNodes.some(containsPreferred));
-        const matching = options.filter(option => option.some(containsPreferred));
+        const directPreferred = (candidate: SchemaComplexTypeStructure): number =>
+          preferred && isSchemaElementOccurance(candidate) && candidate.name === preferred.name &&
+          (candidate.namespaceURI ?? null) === preferred.namespaceURI ? 1 : 0;
+        const alternatives = [...item.structure].sort((a, b) => directPreferred(b) - directPreferred(a));
+        const options: ComplexNode[][] = [];
+        const matching: ComplexNode[][] = [];
+        for (const candidate of alternatives) {
+          const option = build(candidate);
+          if (!option) continue;
+          options.push(option);
+          if (option.some(containsPreferred)) matching.push(option);
+          if (matching.length > 1 || (!preferred && options.length > 1)) return null;
+        }
         const selected = options.length === 1 ? options[0] : matching.length === 1 ? matching[0] : null;
         if (!selected) return null;
         result.push(...selected);
