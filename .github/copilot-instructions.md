@@ -1,5 +1,3 @@
-Keep JigsawXML's UI styling similar to [JigsawMD](https://github.com/Soesah/JigsawMD).
-
 # JigsawXML
 
 JigsawXML is a browser-only, framework-independent `<jigsaw-xml>` Web Component.
@@ -87,7 +85,7 @@ and avoid unnecessary dependencies. Use the existing npm scripts and lockfile.
   Context menus and the toolbar must agree on schema eligibility.
 - Configure semantic behavior with roles on node entries, not the removed
   top-level `mappings` or `table` configuration. Keep the
-  [role reference](../src/jigsaw/readme.md#semantic-node-roles) and demos in
+  [role reference](../docs/roles.md) and demos in
   sync when changing roles or their dependencies.
 - Insert new structural elements near the caret at a schema-valid boundary,
   without splitting existing content. A full-block selection may replace the
