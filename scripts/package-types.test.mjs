@@ -22,11 +22,10 @@ test('the installed tarball supports strict side-effect, named and CSS imports i
       assert.equal(existsSync(join(packageDir, 'docs', `${name}.md`)), true, `missing ${name} guide`);
     }
     writeFileSync(join(dir, 'consumer.ts'), `
-      import { JigsawXML, JigsawElement, englishMessages, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration,
+      import { JigsawXML, englishMessages, type JigsawSaveDetail, type JigsawErrorDetail, type EditorConfiguration,
         type TranslationCatalog, type TranslationKey, type ChangeHook, type JigsawPickerCapabilities,
         type JigsawPickerSearchDetail, type JigsawChangeDetail, type JigsawDirtyChangeDetail } from '@soesah/jigsaw-xml';
       const editor: JigsawXML = document.createElement('jigsaw-xml');
-      const legacy: JigsawElement = editor;
       editor.xml = '<doc/>';
       editor.schema = '<schema/>';
       editor.stylesheet = '<stylesheet/>';

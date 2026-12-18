@@ -10,7 +10,7 @@ and avoid unnecessary dependencies. Use the existing npm scripts and lockfile.
 
 - `src/jigsaw/jigsaw-xml.ts` owns component lifecycle, asynchronous readiness,
   instance-scoped selection restoration and public events; `src/jigsaw/index.ts`
-  exports the library. Preserve the deprecated `JigsawElement` aliases.
+  exports the library.
 - `jigsaw-editor.ts` implements model commands and history; `document/` owns XML
   nodes; `schema/` parses supported XSD; `renderer/` maps XSLT output back to model
   nodes. Use the active `schema/` implementation.

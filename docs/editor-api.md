@@ -110,8 +110,7 @@ available through its Attributes button. The editor does not sanitize URLs or
 HTML, or fetch CMS assets on the host's behalf.
 
 For TypeScript consumers, the element class and event map are exported as
-`JigsawXML` and `JigsawXMLEventMap`. `JigsawElement` and
-`JigsawElementEventMap` are also exported as aliases.
+`JigsawXML` and `JigsawXMLEventMap`.
 
 ### Host change hooks
 

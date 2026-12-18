@@ -1,6 +1,6 @@
 import { JigsawEditor } from './jigsaw-editor';
 import './jigsaw-xml';
-import { JigsawElement, JigsawXML } from './index';
+import { JigsawXML } from './index';
 import { EditorControls } from './ui/editor-controls';
 
 jest.mock('./jigsaw-xml.css', () => '');
@@ -83,7 +83,6 @@ it('accepts validation feedback only for the current revision and clears it on a
 
 it('registers the renamed class and preserves the previous package export', () => {
   expect(customElements.get('jigsaw-xml')).toBe(JigsawXML);
-  expect(JigsawElement).toBe(JigsawXML);
 });
 
 it('keeps canonical locale and copied translation catalogs isolated by instance', () => {

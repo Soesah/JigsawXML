@@ -8,7 +8,3 @@ export type { TranslationCatalog, TranslationDictionary, TranslationKey } from '
 export { englishMessages } from './i18n';
 export type { ExpandedName, ChangeAttribute, ChangeSnapshot, ChangeOperation, ChangeHook } from './change-hook';
 export type { JigsawPickerKind, JigsawPickerItem, JigsawPickerCapabilities, JigsawPickerSearchDetail } from './picker';
-/** @deprecated Use JigsawXML. */
-export { JigsawXML as JigsawElement } from './jigsaw-xml';
-/** @deprecated Use JigsawXMLEventMap. */
-export type { JigsawXMLEventMap as JigsawElementEventMap } from './jigsaw-xml';
